@@ -11,6 +11,10 @@ and Linux x86_64). Run after any change to dsp/, decode or the model graphs:
     uv run python dsp/check.py --collection    # also every scanned track and every file given with --files
     uv run python dsp/check.py --files-from mixes.txt   # files listed one per line (names with spaces are fine)
     uv run python dsp/check.py --collection --steps linear   # only the step you changed: much faster
+    .venv/bin/python dsp/check.py --collection --steps decode --stems <stems folder>
+                                               # after scripts/dsp-ffmpeg-mac.sh: the Rust decoder against
+                                               # Essentia and PyAV, and the stem reader against PyAV
+                                               # (not `uv run`, which would put the release wheel back)
 
 Each step is compared bit for bit, except where ours computes libm calls more exactly than Essentia's macOS build (the
 mel's log10, the key's and the BPM's: math.rs): those may differ by a float step there, so they pass within a
@@ -145,7 +149,9 @@ def _decode_diff(ref, path: str) -> str | None:
     else what differs."""
     from dj_track_analyzer import analysis as a
 
-    x, sr, nch = a._av_decode(a.pyav(), Path(path))
+    x, sr, nch = a.decode(Path(path))  # the app's decoder: Rust when the module has it, else PyAV
+    if hasattr(a.dsp(), "decode_audio") and (diff := _rust_vs_pyav(a, path, x, sr, nch)):
+        return diff
     if (sr, nch) != ref[1:]:
         return f"rate/channels {sr:g}/{nch} vs {ref[1]:g}/{ref[2]}"
     if len(ref[0]) == len(x) + 1152 and path.lower().endswith(".mp3") and np.array_equal(x, ref[0][1152:]):
@@ -156,6 +162,67 @@ def _decode_diff(ref, path: str) -> str | None:
         d = np.abs(x.astype(np.float64) - ref[0])
         return f"{int((d > 0).sum())} values differ, at most {d.max():.2g}"
     return None
+
+
+def _same_bits(x, y) -> bool:
+    x, y = np.ascontiguousarray(x, np.float32), np.ascontiguousarray(y, np.float32)
+    return x.shape == y.shape and np.array_equal(x.view(np.uint32), y.view(np.uint32))
+
+
+def _rust_vs_pyav(a, path: str, x, sr, nch) -> str | None:
+    """None if the Rust decoder's output (x, sr, nch) is PyAV's bit for bit (stage 1 of docs/RUST.md), else what
+    differs."""
+    y, sr2, nch2 = a._av_decode(a.pyav(), Path(path))
+    if (sr, nch) != (sr2, nch2):
+        return f"Rust vs PyAV: rate/channels {sr:g}/{nch} vs {sr2:g}/{nch2}"
+    if x.shape != y.shape:
+        return f"Rust vs PyAV: length {len(x)} vs {len(y)}"
+    if not _same_bits(x, y):
+        d = np.abs(x.astype(np.float64) - y)
+        return f"Rust vs PyAV: {int((x.view(np.uint32) != y.view(np.uint32)).sum())} values differ, at most {d.max():.2g}"
+    return None
+
+
+def _check_stems(path: str) -> str | None:
+    """None if the Rust decoder reads the stem file as standalone's PyAV reader does, bit for bit."""
+    from dj_track_analyzer import analysis as a, standalone
+
+    try:
+        mine = standalone.decode_stems(Path(path))
+    except Exception as err:
+        try:
+            standalone.av_decode_stems(a.pyav(), Path(path))
+        except Exception as err2:
+            return f"both fail (Rust: {err}; PyAV: {err2}): {path}"
+        return f"DIFFERENT (Rust failed: {err}): {path}"
+    ref = standalone.av_decode_stems(a.pyav(), Path(path))
+    if (mine is None) != (ref is None):
+        return f"DIFFERENT (stems found by {'PyAV' if mine is None else 'Rust'} only): {path}"
+    bad = [i for i, (x, y) in enumerate(zip(mine or [], ref or [])) if not _same_bits(x, y)]
+    if bad:
+        return f"DIFFERENT (stems {', '.join(str(i + 1) for i in bad)}): {path}"
+    return None
+
+
+def stems(root: str, workers: int) -> int:
+    """Every *.stem.mp4 under root, read by the Rust decoder and by PyAV."""
+    from dj_track_analyzer import analysis as a
+
+    if not hasattr(a.dsp(), "decode_stems"):
+        print("stems: skipped (this track_analyzer_dsp has no Rust decoder: scripts/dsp-ffmpeg-mac.sh builds one)")
+        return 0
+    paths = sorted(str(p) for p in Path(root).rglob("*.stem.mp4"))
+    print(f"stems: {len(paths)} files, {workers} at a time", flush=True)
+    bad = 0
+    with ProcessPoolExecutor(workers) as ex:
+        for i, msg in enumerate(ex.map(_check_stems, paths), 1):
+            if msg:
+                print(msg, flush=True)
+                bad += msg.startswith("DIFFERENT")
+            if i % 25 == 0 or i == len(paths):
+                print(f"[{i}/{len(paths)}] stem files checked", flush=True)
+    print(f"stems: {len(paths) - bad} of {len(paths)} identical" + (f", {bad} different" if bad else ""))
+    return bad
 
 
 def test_files(e) -> int:
@@ -670,12 +737,17 @@ def main() -> None:
     ap.add_argument("--files-from", help="a text file with more audio files, one path per line")
     ap.add_argument("--steps", nargs="+", choices=STEPS, default=list(STEPS), help="only these steps (default: all)")
     ap.add_argument("--workers", type=int, help="processes for tracks (default 6; 2 with nets: ~5 GB each)")
+    ap.add_argument("--stems", metavar="DIR", help="also every *.stem.mp4 under DIR: the Rust decoder against PyAV")
     ap.add_argument("--mix-workers", type=int, help="processes for files over 12 minutes (default 2, ~1.3 GB each; 1 with nets)")
     args = ap.parse_args()
     nets = "nets" in args.steps  # every model twice per process, one copy per TensorFlow
     args.workers = args.workers or (2 if nets else 6)
     args.mix_workers = args.mix_workers or (1 if nets else 2)
     print("steps:", " ".join(args.steps), f"({args.workers} processes for tracks, {args.mix_workers} for mixes)", flush=True)
+    if "decode" in args.steps:
+        from dj_track_analyzer import analysis as a
+
+        print("decoder:", a.decoder(), "(Rust: also compared with PyAV bit for bit)" if "Rust" in a.decoder() else "", flush=True)
     with ProcessPoolExecutor(1) as ex:  # its own process, so the models it loads don't stay in this one
         bad = ex.submit(test_signals, args.steps).result()
     paths = list(args.files)
@@ -688,6 +760,8 @@ def main() -> None:
         paths += [p for (p,) in con.execute("SELECT path FROM tracks") if Path(p).exists()]
     if paths:
         bad += files(paths, args.steps, args.workers, args.mix_workers)
+    if args.stems:
+        bad += stems(args.stems, args.workers)
     sys.exit(1 if bad else 0)
 
 

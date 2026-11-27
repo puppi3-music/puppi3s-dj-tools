@@ -12,4 +12,10 @@ crate-type = ["cdylib"]
 
 [dependencies]
 dsp = { path = "../../dsp" }
+audio = { path = "../audio", optional = true }
 pyo3 = { version = "0.30.1", features = ["extension-module"] }
+
+[features]
+# the Rust decoder (crates/audio), linked to FFmpeg 8.1: scripts/dsp-ffmpeg-mac.sh builds it on a Mac. Off in the
+# release wheels until the FFmpeg build to ship is chosen (docs/RUST.md), so they decode with PyAV.
+ffmpeg = ["dep:audio"]

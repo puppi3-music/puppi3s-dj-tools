@@ -189,3 +189,46 @@ The trial:
     wheels bundle the same version there, so the same probe should carry over.
   - For stage 1: `ffmpeg-next` 8.1 covers it, with raw `ffi` for the fields it doesn't wrap (`pkt_timebase`,
     `thread_type` with both kinds, `ch_layout`, `extended_data`).
+- **Stage 1, decoding (November 2026): done. The Rust decoder is bit-identical with PyAV on every file.**
+  - Code: `crates/audio` (ffmpeg-next 8.1.0), the probe C decoder as a library: `decode` is `analysis._av_decode`,
+    and `decode_stems` is `standalone.decode_stems`. The stem reader takes streams 1 to 4 of a stem file through
+    PyAV's AudioResampler graph to mono float at 44.1 kHz in one pass, with PyAV's default decoder threads
+    (slice), and fails on invalid data as PyAV does. The crate is a workspace member but not a default member,
+    so a plain `cargo build` or `cargo test` doesn't need FFmpeg.
+  - Bindings: an optional `ffmpeg` feature of `crates/py` adds `decode_audio`, `decode_stems` and
+    `ffmpeg_version`. Samples come back as a bytearray, which numpy wraps writable with no copy. Errors are
+    FileNotFoundError for a missing file and ValueError otherwise.
+  - Python: `analysis.decode` and `standalone.decode_stems` use the Rust decoder when the module has it, and
+    PyAV otherwise. `analysis.decoder()` says which one is in use. The PyAV code stays as `_av_decode` and
+    `av_decode_stems`, the reference.
+  - Not switched on yet: the release wheels are built without the feature, so the app still decodes with PyAV.
+    Switching on waits for the FFmpeg-to-ship decision (Risks). Linking against the PyAV wheel's own libraries
+    in CI is possible for the transition: its dylibs on macOS, and `av.libs/` with hashed names on Linux and
+    Windows.
+  - Build on a Mac: `sh scripts/dsp-ffmpeg-mac.sh` builds the module into `.venv` on PyAV's FFmpeg 8.1.2 dylibs.
+    It takes the headers from the `ffmpeg@8` bottle, checks that libavcodec's major.minor matches, and points
+    the install names at `av/.dylibs` through `@loader_path`. `sh scripts/dsp-ffmpeg-mac.sh test` runs
+    `cargo test -p audio`. Afterwards use `.venv/bin/python`: `uv run` or `uv sync` puts the release wheel
+    back.
+  - Checks:
+    - `dsp/check.py --steps decode` now checks the app's decoder against Essentia. When that decoder is Rust,
+      it also checks Rust against PyAV bit for bit. `--stems DIR` checks every stem file against PyAV.
+    - A check of the check: one flipped bit in a track, and 1e-9 added to one stem, were both reported.
+    - `tests/test_decode.py` covers 17 formats and layouts encoded with PyAV (s16, s32, f32, f64, u8, mono
+      8 kHz, 5.1 and s64 PCM, FLAC 16 and 24-bit, ALAC, AIFF, MP3 stereo and mono, AAC, Opus, Vorbis), a
+      damaged MP3, a missing and a junk file, and a made-up stem file. It is skipped without the decoder.
+    - Rust tests decode hand-written WAVs (s16 scaling, mono, u8 through the resampler).
+    - pytest: 274 passed, 6 skipped.
+  - Gate (MacBook Pro M1 Pro, FFmpeg 8.1.2 from PyAV 18.1): `check.py --collection --files-from <53 mixes>
+    --steps decode --stems <stems folder>` took 11.5 minutes.
+    - 544 files (the collection, plus 53 recordings from the external drive, 42 of them over 12 minutes):
+      543 identical and 1 close. The close one is the known MP3 whose LAME Info frame Essentia decodes as
+      audio.
+    - Rust against PyAV: bit-identical on all 544 files, and on the synthetic format files (the AAC, Vorbis and
+      Opus ones differ from Essentia only as before).
+    - 491 of 491 stem files identical.
+  - Time:
+    - Per track (20 tracks): Rust 0.36 s, PyAV 0.39 s.
+    - An hour-long FLAC mix: 3.0 s against 3.5 s.
+    - A stem file: 1.25 s against 1.86 s. PyAV builds a numpy array per frame there, which is where the
+      difference comes from.

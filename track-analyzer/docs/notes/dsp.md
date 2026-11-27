@@ -44,7 +44,16 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
   for bit on 507/508 files (stage 2; the other: FFmpeg 2.8 decoded one MP3's LAME Info frame as 1152 samples of audio,
   current FFmpeg doesn't, as `traktor.audio_offset` assumes); raw frame bytes converted ~1M samples at a time (per-frame
   numpy was slower than Essentia), FLAC/ALAC frame threads; >2 channels via PyAV's resampler = `ffmpeg -ac 2` bits.
-  Opus length = sum of packet durations (FFmpeg 2.8's). Every model graph goes through `analysis.Graph` (= TensorflowPredict:
+  Opus length = sum of packet durations (FFmpeg 2.8's).
+  Rust decoder (docs/RUST.md stage 1): `crates/audio` repeats `_av_decode` and `standalone.decode_stems` FFmpeg
+  call for call (ffmpeg-next 8.1); `crates/py`'s `ffmpeg` feature adds `decode_audio`/`decode_stems`/`ffmpeg_version`
+  to the module, and `analysis.decode`/`standalone.decode_stems` use them when they're there (`analysis.decoder()`
+  says which), else PyAV. Release wheels are built without it until the FFmpeg build to ship is chosen. On a Mac,
+  `sh scripts/dsp-ffmpeg-mac.sh` builds it into .venv on PyAV's own FFmpeg 8.1.2 dylibs (headers from the
+  `ffmpeg@8` bottle, install names pointed at `av/.dylibs`; `... test` runs `cargo test -p audio`); run things with
+  `.venv/bin/python`, since `uv run`/`uv sync` put the release wheel back. `check.py --steps decode` then checks it
+  against Essentia and PyAV (bit for bit), `--stems DIR` every stem file against PyAV; `tests/test_decode.py`
+  checks 17 formats/layouts, a damaged MP3 and a stem file. Every model graph goes through `analysis.Graph` (= TensorflowPredict:
   run({in: x}) → {out: y}; inputs lose size-1 axes after the batch, outputs padded to 4 axes) or `Head` (= TensorflowPredict2D,
   64 rows per run, the last shorter: one batch per track is off by 2e-6): Python `tensorflow==2.15.0`
   (`analysis.tensorflow()`; pyproject.toml also names tensorflow-macos/-intel: uv's lock misses them); bit-identical

@@ -242,6 +242,54 @@ fn _max_agreement(candidates: Vec<Vec<f32>>) -> (Vec<f32>, f32) {
     bpm::max_agreement(&candidates)
 }
 
+// ---------------------------------------------------------------------------------------------------
+// Decoding (crates/audio, FFmpeg): only in a module built with the `ffmpeg` feature (docs/RUST.md stage 1).
+// ---------------------------------------------------------------------------------------------------
+
+/// Float32 samples as a new (writable) bytearray, the Vec freed before numpy wraps it.
+#[cfg(feature = "ffmpeg")]
+fn f32_bytearray(py: Python<'_>, x: Vec<f32>) -> PyResult<Py<PyAny>> {
+    let b = pyo3::types::PyByteArray::new_with(py, x.len() * 4, |dst: &mut [u8]| {
+        for (d, v) in dst.chunks_exact_mut(4).zip(&x) {
+            d.copy_from_slice(&v.to_le_bytes());
+        }
+        Ok(())
+    })?;
+    Ok(b.into_any().unbind())
+}
+
+#[cfg(feature = "ffmpeg")]
+fn audio_err(e: audio::Error) -> PyErr {
+    match e {
+        audio::Error::NotFound(s) => pyo3::exceptions::PyFileNotFoundError::new_err(s),
+        audio::Error::Other(s) => PyValueError::new_err(s),
+    }
+}
+
+/// `analysis._av_decode` in Rust: (interleaved stereo float32 as a bytearray, rate, channels at most 2, packets
+/// skipped as damaged).
+#[cfg(feature = "ffmpeg")]
+#[pyfunction]
+fn decode_audio(py: Python<'_>, path: std::path::PathBuf) -> PyResult<(Py<PyAny>, f64, usize, usize)> {
+    let d = py.detach(|| audio::decode(&path)).map_err(audio_err)?;
+    Ok((f32_bytearray(py, d.stereo)?, d.sample_rate as f64, d.channels, d.skipped))
+}
+
+/// `standalone.decode_stems` in Rust: the 4 stems (streams 1-4) as mono float32 bytearrays at `rate`, or None.
+#[cfg(feature = "ffmpeg")]
+#[pyfunction]
+fn decode_stems(py: Python<'_>, path: std::path::PathBuf, rate: u32) -> PyResult<Option<Vec<Py<PyAny>>>> {
+    let s = py.detach(|| audio::decode_stems(&path, rate)).map_err(audio_err)?;
+    s.map(|v| v.into_iter().map(|x| f32_bytearray(py, x)).collect()).transpose()
+}
+
+/// The FFmpeg version the decoder runs on.
+#[cfg(feature = "ffmpeg")]
+#[pyfunction]
+fn ffmpeg_version() -> String {
+    audio::ffmpeg_version()
+}
+
 #[pymodule]
 fn track_analyzer_dsp(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(loudness_ebur128, m)?)?;
@@ -260,5 +308,11 @@ fn track_analyzer_dsp(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(_max_agreement, m)?)?;
     m.add_function(wrap_pyfunction!(_key_hpcps, m)?)?;
     m.add_function(wrap_pyfunction!(_key_frame_steps, m)?)?;
+    #[cfg(feature = "ffmpeg")]
+    {
+        m.add_function(wrap_pyfunction!(decode_audio, m)?)?;
+        m.add_function(wrap_pyfunction!(decode_stems, m)?)?;
+        m.add_function(wrap_pyfunction!(ffmpeg_version, m)?)?;
+    }
     Ok(())
 }

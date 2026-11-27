@@ -257,10 +257,19 @@ def piece(A: dict, B: dict, run: dict, report: dict, name: str = NAMES[0], link:
 
 
 def decode_stems(f: Path) -> list[np.ndarray] | None:
-    """The 4 stems of a stem file (streams 1-4: drums, bass, other, vocals) as mono 44.1 kHz, read in one pass."""
-    from .analysis import pyav
+    """The 4 stems of a stem file (streams 1-4: drums, bass, other, vocals) as mono 44.1 kHz, read in one pass.
+    By the Rust module when it was built with its decoder (the same steps, bit for bit: docs/RUST.md stage 1)."""
+    from .analysis import dsp, pyav
 
-    av = pyav()
+    m = dsp()
+    if hasattr(m, "decode_stems"):
+        got = m.decode_stems(str(f), SR)
+        return None if got is None else [np.frombuffer(b, np.float32) for b in got]
+    return av_decode_stems(pyav(), f)
+
+
+def av_decode_stems(av, f: Path) -> list[np.ndarray] | None:
+    """decode_stems with PyAV (dsp/check.py compares the two)."""
     with av.open(str(f), metadata_errors="replace") as c:
         ss = list(c.streams.audio)[1:5]
         if len(ss) < 4:

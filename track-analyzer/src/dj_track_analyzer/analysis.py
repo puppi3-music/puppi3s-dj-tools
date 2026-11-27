@@ -1348,8 +1348,27 @@ _CHUNK = 1 << 20  # samples per channel gathered as raw bytes before converting 
 
 def decode(p: Path) -> tuple[np.ndarray, float, int]:
     """(stereo float32 (n, 2) at the file's own rate, the rate, the file's channel count), as Essentia's
-    AudioLoader gave it, bit for bit, read with PyAV (current FFmpeg)."""
+    AudioLoader gave it, bit for bit, read with current FFmpeg: by the Rust module when it was built with its
+    decoder (crates/audio, the same steps on the same FFmpeg, bit for bit: docs/RUST.md stage 1), else PyAV."""
+    m = dsp()
+    if hasattr(m, "decode_audio"):
+        return rust_decode(m, p)
     return _av_decode(pyav(), p)
+
+
+def decoder() -> str:
+    """Which decoder `decode` uses: "Rust (FFmpeg <version>)" or "PyAV (FFmpeg <version>)"."""
+    m = dsp()
+    if hasattr(m, "decode_audio"):
+        return f"Rust (FFmpeg {m.ffmpeg_version()})"
+    return f"PyAV (FFmpeg {pyav().ffmpeg_version_info})"
+
+
+def rust_decode(m, p: Path) -> tuple[np.ndarray, float, int]:
+    """`_av_decode` in Rust (m: the module built with its decoder). The samples come as a bytearray, wrapped
+    without a copy."""
+    buf, sr, nch, _skipped = m.decode_audio(str(p))
+    return np.frombuffer(buf, np.float32).reshape(-1, 2), sr, nch
 
 
 def _av_decode(av, p: Path) -> tuple[np.ndarray, float, int]:
