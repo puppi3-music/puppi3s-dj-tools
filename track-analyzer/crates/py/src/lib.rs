@@ -3,6 +3,8 @@
 //! the GIL released.
 
 mod glue;
+#[cfg(feature = "core")]
+mod pipeline;
 
 use dsp::loudness::{self, Contract};
 use dsp::{bpm, fft4096, fftw, key, musicnn, resample};
@@ -495,5 +497,7 @@ fn track_analyzer_dsp(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_class::<TfSession>()?;
         m.add_function(wrap_pyfunction!(tf_version, m)?)?;
     }
+    #[cfg(feature = "core")]
+    m.add_function(wrap_pyfunction!(pipeline::analyze_core, m)?)?;
     Ok(())
 }

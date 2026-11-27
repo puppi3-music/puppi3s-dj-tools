@@ -420,3 +420,37 @@ The trial:
     - cache: 515 paths' keys, 2,820 JSON texts, 515 paths read (494 hits), 913 rows pruned the same, 1,877 rows put
       the same, 493 of 493 current rows as the app wrote them.
     - glue: 501 of 501 files identical (491 tracks, 10 mixes of 26 to 66 minutes).
+- **Stage 4b, `analyze_file` (November 2026): done. The whole result and the cache rows identical on 521 runs.**
+  - Code: `crates/analysis/src/pipeline.rs` (its `core` feature: the decoder and the nets; `crates/py`'s `core` feature,
+    built by `scripts/dsp-rust-mac.sh`) is `analyze_file` up to the highlights: decode, loudness, BPM, key, KeyCNN,
+    EffNet and its heads, MAEST from the cache or run, the cache rows, styles, genres, moods, instruments, extras, and
+    the timeline, its segments' BPM and key on a rayon pool of AudioPool's size (`_pool_workers()`).
+    - Bindings (`crates/py/src/pipeline.rs`): `analyze_core(path, opts, models, rules, con, hooks)`, the work with the
+      GIL released. `_core_models()` hands over the loaded `TfSession`s and tensor names (loading stays Python's);
+      `_CoreHooks` is the way back, each hook taking the GIL: progress, the meter, key recovery's length, the cache's
+      commits, MAEST loaded on first use and `_maest["why"]`, KeyCNN's Python reference for audio the net refuses, my
+      genres, the colour, Rubber Band. What a hook returns goes into the result as the same Python object.
+    - The result is an insertion-ordered value tree with ints apart from floats; a mix's timeline comes back apart, so
+      Python puts the highlights before it, and with the arrays the steps after it need (`_mix_steps`,
+      `_standalone_steps`, shared by both routes, still on AudioPool). A track needs no AudioPool any more.
+    - Errors as in Python: one that Python raises as RuntimeError inside the style step (a net's error, "empty input",
+      a hook's RuntimeError, a non-Python store error) becomes `styles_error` with the result so far; anything else
+      propagates. MAEST catches everything per track, as `run_maest`.
+    - Python's own arithmetic kept: EffNet's float32 patch count, `(frames - mean) / (2·std)` in float32, KeyCNN's
+      softmax over numpy's pairwise float64 sum, `f"{score:.2f}"` (Rust's formatting is exact, ties to even), slices
+      as Python clamps them. MAEST's block choice copies `np.argsort` with a stable sort: the same as numpy's for up
+      to 16 blocks, where its sort is an insertion sort; exact ties past that (silent 30 s blocks among the top 3 of
+      an 8-minute track) are not covered.
+  - Checks:
+    - `dsp/check.py --steps analyze` (not in the default steps): each file in one process through the Python route
+      (`analyze_file(python=True)`) and `analyze_core`, each with its own fresh cache.db, then `analyze_core` again on
+      the Python-written cache (MAEST from the cache); the `json.dumps` texts (analysis_seconds and analysed_at left
+      out) and the two files' rows (before the third run, which replaces rows) must be identical. Tracks get Traktor's
+      BPM as `genre_bpm` (as `scan`); 20 tracks also go through a tempo view at 145 (as `tempo scan`: its cache version,
+      Rubber Band, `own_bpm`); mixes get a timeline, 2 highlights and their tracklist (`tracklist.prepare(..., "auto")`).
+    - A check of the check (`--plant`): a float one step off, two keys swapped, a JSON digit, a cache row 1e-9 off
+      were all reported.
+    - Rust tests: 6 in crates/analysis with `core` (`sh scripts/dsp-rust-mac.sh test`); pytest: 307 passed, 6 skipped.
+  - Gate (MacBook Pro M1 Pro, 1 h 52 min): `check.py --collection --files-from <the 10 latest mixes> --steps analyze`:
+    521 of 521 runs identical (491 tracks, 20 of them also at 145, 10 mixes of 26 to 66 minutes, every one with its
+    tracklist), the cached-MAEST route included. No `CACHE_VERSION` change.

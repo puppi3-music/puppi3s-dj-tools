@@ -24,6 +24,10 @@ and Linux x86_64). Run after any change to dsp/, decode or the model graphs:
     .venv/bin/python dsp/check.py --collection --files-from mixes.txt --steps glue
                                                # the analysis glue in Rust (crates/analysis) against numpy,
                                                # on each file's own model outputs (docs/RUST.md stage 4a)
+    .venv/bin/python dsp/check.py --collection --files-from mixes.txt --steps analyze
+                                               # analyze_file through analyze_core (crates/analysis's pipeline)
+                                               # against its Python route: the whole result and the cache rows
+                                               # (docs/RUST.md stage 4b; hours, so not in the default steps)
 
 Each step is compared bit for bit, except where ours computes libm calls more exactly than Essentia's macOS build (the
 mel's log10, the key's and the BPM's: math.rs): those may differ by a float step there, so they pass within a
@@ -48,13 +52,14 @@ import numpy as np
 # signals): the mels in float steps, EffNet's embeddings and the key's strength in absolute value.
 TOL = {"mel": 1, "effnet": 1e-5, "key": 1e-5}
 STEPS = ("loudness", "mono", "resample", "linear", "decode", "mel", "effnet", "nets", "key", "bpm", "keycnn", "groove",
-         "glue", "cache")
+         "glue", "cache", "analyze")
 # keycnn / groove (docs/RUST.md stage 3): the Rust spectrogram and every groove feature within FEAT_TOL of the reference
 # (relative above 1), the same KeyCNN key. FEATURE_STATS=<file> appends each file's largest differences as JSON lines.
 FEAT_TOL = 1e-5
 FEATURE_STEPS = {"keycnn", "groove", "glue"}
 # glue / cache (docs/RUST.md stage 4a): identical, no tolerance. cache needs no audio and runs once, in this process.
-STAGE4_STEPS = {"glue", "cache"}
+STAGE4_STEPS = {"glue", "cache", "analyze"}
+SLOW_STEPS = {"analyze"}  # only when asked for (--steps analyze): the whole analysis three times per file
 # Test files for decoding: (name, ffmpeg output options, rate, channels). AAC, Vorbis and Opus come out of
 # current FFmpeg's rewritten decoders about 1 in 10 million different (stage 0): printed, not counted.
 CODECS = [(f"{c}.wav", ["-c:a", c], sr, 2) for c in ("pcm_u8", "pcm_s16le", "pcm_s24le", "pcm_s32le", "pcm_f32le", "pcm_f64le")
@@ -1109,18 +1114,162 @@ def files(paths: list[str], steps, workers: int, mix_workers: int) -> int:
     return bad
 
 
+# ---- analyze (stage 4b) ----------------------------------------------------------------------------------------
+
+PLANTS = ("float", "order", "digit", "row")
+TEMPO_VIEW_BPM = 145.0
+
+
+def _first_json_diff(x, y, where="") -> str:
+    """Where two json.loads results first differ: a key path, a key order, a value."""
+    if isinstance(x, dict) and isinstance(y, dict):
+        if list(x) != list(y):
+            return f"{where or 'result'} keys {list(x)[:12]} vs {list(y)[:12]}"
+        for k in x:
+            if (d := _first_json_diff(x[k], y[k], f"{where}.{k}")):
+                return d
+        return ""
+    if isinstance(x, list) and isinstance(y, list):
+        if len(x) != len(y):
+            return f"{where} {len(x)} vs {len(y)} items"
+        for i, (u, v) in enumerate(zip(x, y)):
+            if (d := _first_json_diff(u, v, f"{where}[{i}]")):
+                return d
+        return ""
+    return "" if repr(x) == repr(y) and type(x) is type(y) else f"{where} {x!r} vs {y!r}"
+
+
+def _plant(kind: str, text: str, db) -> str:
+    """One planted difference in the Rust side's output (or its cache rows)."""
+    import json
+
+    r = json.loads(text)
+    if kind == "float":
+        r["loudness"]["integrated_lufs"] = float(np.nextafter(r["loudness"]["integrated_lufs"], 0))
+    elif kind == "order":
+        k0, k1 = list(r)[:2]
+        r = {k1: r[k1], k0: r[k0], **{k: v for k, v in r.items() if k not in (k0, k1)}}
+    elif kind == "digit":
+        return text.replace('"duration": "', '"duration": "1', 1)
+    elif kind == "row":
+        con = sqlite3.connect(db)
+        con.execute("UPDATE emb SET duration = duration + 1e-9 WHERE rowid = (SELECT MIN(rowid) FROM emb)")
+        con.commit()
+        con.close()
+    return json.dumps(r, ensure_ascii=False)
+
+
+def _analyze_check(job) -> str | None:
+    """One file through analyze_file twice, each with its own fresh cache.db: the Python route (python=True) and
+    analyze_core; then analyze_core again on the cache the Python route wrote (MAEST from the cache). The json.dumps
+    texts must be identical (analysis_seconds and analysed_at left out) and so must the two cache files' rows."""
+    import json
+    import tempfile
+
+    path, kw, view, plant = job
+    from dj_track_analyzer import analysis as a
+
+    if not hasattr(a.dsp(), "analyze_core"):
+        return f"skipped (a module without analyze_core: scripts/dsp-rust-mac.sh builds it): {path}"
+    base = _analyze_check.__dict__.setdefault("base", a.CACHE_VERSION)  # this process's own, before any view
+    a.CACHE_VERSION = view or base
+    off = []
+    with tempfile.TemporaryDirectory(prefix="check-analyze-") as tmp:
+        dbs = [Path(tmp, "python.db"), Path(tmp, "rust.db")]
+
+        def run(db, **more) -> str:
+            a.CACHE_DB = db
+            r = a.analyze_file(path, **kw, **more)
+            r.pop("analysis_seconds", None)
+            r.pop("analysed_at", None)
+            return json.dumps(r, ensure_ascii=False)
+
+        try:
+            ref = run(dbs[0], python=True)
+        except Exception as err:  # unreadable here = not a difference; say so
+            return f"skipped ({type(err).__name__}: {err}): {path}"
+        got = run(dbs[1])
+        if plant:
+            got = _plant(plant, got, dbs[1])
+        if (rows := _rows(dbs[0])) != (rows2 := _rows(dbs[1])):  # before the third run, which replaces python.db's rows
+            off.append(f"cache rows: {_first_diff(rows, rows2)}")
+        again = run(dbs[0])
+        for con in getattr(a._db_local, "cons", {}).values():
+            con.close()
+        a._db_local.__dict__.pop("cons", None)
+        for name, text in (("result", got), ("result from the cache", again)):
+            if text != ref:
+                where = _first_json_diff(json.loads(ref), json.loads(text)) or "the same values, other text"
+                off.append(f"{name}: {where}")
+    what = "tempo view" if view else "mix" if "tracklist" in kw else "track"
+    return f"DIFFERENT {what} ({'; '.join(off)}): {path}" if off else None
+
+
+def analyze_files(paths: list[str], collection_too: bool, tempo_tracks: int, workers: int, mix_workers: int,
+                  plant: str | None) -> int:
+    """The analyze gate: tracks with Traktor's BPM as genre_bpm (as `scan`), every --tempo-tracks'th of them also
+    through a tempo view at TEMPO_VIEW_BPM (as `tempo scan`), mixes with a timeline, 2 highlights and, where there is a
+    history file, their tracklist (as `analyze --highlights --tracklist auto`)."""
+    from dj_track_analyzer import analysis as a, collection, tempo, tracklist as tl
+
+    rows = {}
+    if collection_too:
+        con = sqlite3.connect(collection.DB)
+        con.row_factory = sqlite3.Row
+        rows = {r["path"]: r for r in con.execute("SELECT path, bpm, traktor_bpm FROM tracks")}
+        con.close()
+    long = [p for p in paths if _is_long(p)]
+    tracks = [p for p in paths if p not in set(long)]
+    jobs = [(p, {"timeline": False, "genre_bpm": rows[p]["traktor_bpm"] if p in rows else None}, None, plant) for p in tracks]
+    step = max(1, len(tracks) // tempo_tracks) if tempo_tracks else 0
+    view = f"{tempo.BASE_CACHE_VERSION}|tempo-{TEMPO_VIEW_BPM:g}|{tempo.VIEW_STRETCH}"
+    for p in tracks[::step][:tempo_tracks] if step else []:
+        src = (rows[p]["traktor_bpm"] or rows[p]["bpm"]) if p in rows else None
+        if src:
+            jobs.append((p, {"timeline": False, "genre_bpm": TEMPO_VIEW_BPM, "tempo": (src, TEMPO_VIEW_BPM),
+                             "own_bpm": rows[p]["bpm"]}, view, plant))
+    mix_jobs = []
+    for p in long:
+        kw = {"highlights": 2}
+        try:
+            kw["tracklist"] = tl.prepare(p, "auto", None)
+        except (tl.NoHistory, SystemExit) as err:
+            print(f"no tracklist for {Path(p).name} ({err})", flush=True)
+        mix_jobs.append((p, kw, None, plant))
+    bad = done = 0
+    total = len(jobs) + len(mix_jobs)
+    for name, group, n, every in (("tracks", jobs, workers, 10), ("mixes", mix_jobs, mix_workers, 1)):
+        if not group:
+            continue
+        print(f"analyze {name}: {len(group)} runs, {n} at a time", flush=True)
+        with ProcessPoolExecutor(n) as ex:
+            for i, msg in enumerate(ex.map(_analyze_check, group), 1):
+                if msg:
+                    print(msg, flush=True)
+                    bad += msg.startswith("DIFFERENT")
+                if i % every == 0 or i == len(group):
+                    print(f"[{done + i}/{total}] analysed", flush=True)
+        done += len(group)
+    print(f"analyze: {total - bad} of {total} identical ({len(jobs)} track runs, {len(mix_jobs)} mixes)"
+          + (f", {bad} different" if bad else ""), flush=True)
+    return bad
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--collection", action="store_true", help="also every track in collection.db")
     ap.add_argument("--files", nargs="*", default=[], help="more audio files (mixes at 48 kHz, ...)")
     ap.add_argument("--files-from", help="a text file with more audio files, one path per line")
-    ap.add_argument("--steps", nargs="+", choices=STEPS, default=list(STEPS), help="only these steps (default: all)")
+    ap.add_argument("--steps", nargs="+", choices=STEPS, default=[s for s in STEPS if s not in SLOW_STEPS],
+                    help="only these steps (default: all but analyze)")
+    ap.add_argument("--tempo-tracks", type=int, default=20, help="analyze: tracks also checked through a tempo view (default 20)")
+    ap.add_argument("--plant", choices=PLANTS, help="analyze: plant this difference in the Rust result (a check of the check)")
     ap.add_argument("--workers", type=int, help="processes for tracks (default 6; 2 with nets: ~5 GB each)")
     ap.add_argument("--stems", metavar="DIR", help="also every *.stem.mp4 under DIR: the Rust decoder against PyAV")
     ap.add_argument("--mix-workers", type=int, help="processes for files over 12 minutes (default 2, ~1.3 GB each; 1 with nets)")
     args = ap.parse_args()
-    nets = "nets" in args.steps  # every model twice per process, one copy per TensorFlow
-    args.workers = args.workers or (2 if nets else 6)
+    nets = bool({"nets", "analyze"} & set(args.steps))  # every model (twice with nets: one copy per TensorFlow)
+    args.workers = args.workers or (2 if "nets" in args.steps else 3 if nets else 6)
     args.mix_workers = args.mix_workers or (1 if nets else 2)
     print("steps:", " ".join(args.steps), f"({args.workers} processes for tracks, {args.mix_workers} for mixes)", flush=True)
     if "decode" in args.steps:
@@ -1147,8 +1296,10 @@ def main() -> None:
 
         con = sqlite3.connect(collection.DB)
         paths += [p for (p,) in con.execute("SELECT path FROM tracks") if Path(p).exists()]
-    if paths and set(args.steps) - {"cache"}:
+    if paths and set(args.steps) - {"cache", "analyze"}:
         bad += files(paths, args.steps, args.workers, args.mix_workers)
+    if paths and "analyze" in args.steps:
+        bad += analyze_files(paths, args.collection, args.tempo_tracks, args.workers, args.mix_workers, args.plant)
     if args.stems:
         bad += stems(args.stems, args.workers)
     sys.exit(1 if bad else 0)

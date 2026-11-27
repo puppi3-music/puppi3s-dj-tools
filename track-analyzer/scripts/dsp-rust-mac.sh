@@ -5,8 +5,9 @@
 #   from Homebrew's ffmpeg@8 bottle (fetched, never installed; its libraries are not used).
 # - the model graphs (crates/nets, the `tf` feature; stage 2), on the TensorFlow 2.15 C API of the .venv's
 #   tensorflow-macos wheel (tensorflow/libtensorflow_cc.2.dylib, the same file Python TF loads).
+# - analyze_core (crates/analysis's pipeline, the `core` feature; stage 4b), which needs both.
 #   sh scripts/dsp-rust-mac.sh           build and install into .venv (`uv sync` puts the release wheel back)
-#   sh scripts/dsp-rust-mac.sh test      cargo test -p audio -p nets
+#   sh scripts/dsp-rust-mac.sh test      cargo test -p audio -p nets, and -p analysis with its pipeline
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 py="$root/.venv/bin/python"
@@ -37,12 +38,13 @@ ln -sf "$tfdir/libtensorflow_framework.2.dylib" "$tf/libtensorflow_framework.dyl
 
 if [ "${1:-}" = test ]; then
   cd "$root" && FFMPEG_DIR="$ff" LIBTENSORFLOW="$tf" DYLD_LIBRARY_PATH="$dylibs:$tfdir" \
-    cargo test -q --release -p audio -p nets
+    cargo test -q --release -p audio -p nets && FFMPEG_DIR="$ff" LIBTENSORFLOW="$tf" \
+    DYLD_LIBRARY_PATH="$dylibs:$tfdir" cargo test -q --release -p analysis --features core
   exit
 fi
 
 (cd "$root/dsp" && FFMPEG_DIR="$ff" LIBTENSORFLOW="$tf" VIRTUAL_ENV="$root/.venv" \
-  maturin develop -q --release --uv --features ffmpeg,tf)
+  maturin develop -q --release --uv --features ffmpeg,tf,core)
 so=$("$py" -c 'import glob, sysconfig; print(*glob.glob(sysconfig.get_paths()["platlib"] + "/track_analyzer_dsp/*.so"))')
 rel=$("$py" -c 'import os, sys; print(os.path.relpath(sys.argv[1], os.path.dirname(sys.argv[2])))' "$dylibs" "$so")
 # the wheel's dylibs keep delocate's placeholder install names (/DLC/av/.dylibs/...): point the module at the files

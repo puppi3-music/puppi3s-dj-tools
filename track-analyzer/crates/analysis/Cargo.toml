@@ -7,3 +7,14 @@ publish = false
 
 # The analysis pipeline's own arithmetic (docs/RUST.md stage 4): numpy's and Python's exact steps, plain Rust.
 [dependencies]
+dsp = { path = "../../dsp", optional = true }
+features = { path = "../features", optional = true }
+store = { path = "../store", optional = true }
+audio = { path = "../audio", optional = true }
+nets = { path = "../nets", optional = true }
+rayon = { version = "1.12.0", optional = true }
+
+[features]
+# analyze_core (stage 4b, pipeline.rs): needs the decoder (FFmpeg) and the model graphs (TensorFlow C), so it is built
+# with crates/py's `core` feature (scripts/dsp-rust-mac.sh), not in the release wheels yet
+core = ["dep:dsp", "dep:features", "dep:store", "dep:audio", "dep:nets", "dep:rayon"]

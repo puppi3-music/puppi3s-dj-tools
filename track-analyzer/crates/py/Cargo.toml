@@ -27,3 +27,5 @@ ffmpeg = ["dep:audio"]
 # tensorflow-macos wheel's library. Off in the release wheels until the libtensorflow to ship is chosen (docs/RUST.md),
 # so they run the graphs on Python TensorFlow.
 tf = ["dep:nets"]
+# analyze_core (crates/analysis's pipeline, docs/RUST.md stage 4b): needs both of the above
+core = ["ffmpeg", "tf", "analysis/core"]

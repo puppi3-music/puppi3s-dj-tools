@@ -68,3 +68,15 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
   folder, so Python TF and the module share one copy in a process. Release wheels are built without it until the
   libtensorflow to ship is chosen. `check.py --steps nets` then compares each graph with Essentia and Python TF bit for
   bit; `tests/test_nets.py` compares small graphs made with Python TF.
+  Rust analysis (docs/RUST.md stage 4b): `crates/analysis`'s `pipeline` (its `core` feature, which needs the decoder and
+  the nets; `crates/py`'s `core` feature, built by `scripts/dsp-rust-mac.sh`) is `analyze_file` up to the highlights:
+  decode, stretch hook, loudness, BPM, key, KeyCNN, EffNet and its heads, MAEST (from the cache or run), the cache rows,
+  styles, genres, moods, instruments, extras, and the timeline with its segments' BPM and key on `_pool_workers()`
+  threads. `analyze_file` calls `analyze_core` when the module has it (`python=True`: the Python route, the reference);
+  `_core_models()` hands over the loaded sessions, and `_CoreHooks` is the way back for progress lines, key recovery's
+  length, MAEST loaded on first use (and `_maest["why"]`), my genres, the colour and Rubber Band. A mix comes back with
+  its timeline apart (highlights go before it) and the arrays the steps after it need (`_mix_steps`,
+  `_standalone_steps`, still Python, in an AudioPool); a track needs no AudioPool any more. An error inside the style
+  step that Python would raise as RuntimeError becomes `styles_error`, as `except RuntimeError` there. `check.py
+  --steps analyze` runs both routes on each file with its own fresh cache.db (and Rust again on the Python-written one,
+  MAEST from the cache) and compares the json.dumps text and the cache rows; `--plant` checks the check.

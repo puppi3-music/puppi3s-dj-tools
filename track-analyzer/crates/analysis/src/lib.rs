@@ -4,6 +4,8 @@
 //! [`np`].
 
 pub mod np;
+#[cfg(feature = "core")]
+pub mod pipeline;
 
 use np::{mean_f32, median_f32, percentile_f32, py_round, py_round_int};
 use std::collections::{HashMap, HashSet};

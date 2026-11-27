@@ -1922,7 +1922,7 @@ def analyze_file(path: str, segment_seconds: float | None = None, timeline: bool
                  clip_seconds: float = 40.0, own_bpm: float | None = None, clip_mood: float = 0.0,
                  standalone: bool = True, standalone_separate: bool = False,
                  standalone_multi: bool = True, standalone_solo: bool = True,
-                 standalone_near_db: float | None = None) -> dict:
+                 standalone_near_db: float | None = None, python: bool = False) -> dict:
     """tracklist: (plays, history path, recording start) from tracklist.py, for a mix: adds a per-track
     report and judges genres at the tracks' own BPMs. genre_bpm: a BPM to judge the genre rules by instead of the measured one (scan passes
     Traktor's, which the user may have corrected by hand). tempo: (track's BPM, BPM to play it at)
@@ -1931,7 +1931,9 @@ def analyze_file(path: str, segment_seconds: float | None = None, timeline: bool
     being worked on to stderr (the `analyze` command). clip_mood: weight of how party / aggressive a clip sounds in
     the highlights' score (tracklist.highlights' energy_weight). standalone: with a tracklist, find the standalone
     pieces (standalone.py); standalone_separate: there, separate tracks without a stem file with Demucs (slow);
-    standalone_near_db: how far below its own level a track still counts as playing (default standalone.NEAR_DB)."""
+    standalone_near_db: how far below its own level a track still counts as playing (default standalone.NEAR_DB).
+    Up to the timeline this runs in Rust when the module has analyze_core (crates/analysis's pipeline, docs/RUST.md
+    stage 4b), with hooks back here for what is still Python's; python=True runs the Python reference (dsp/check.py)."""
     def say(msg: str) -> None:
         if progress:
             log(f"[{time.time() - t0:5.1f}s] {msg}")
@@ -1939,6 +1941,34 @@ def analyze_file(path: str, segment_seconds: float | None = None, timeline: bool
     p = resolve_audio(path)
     t0 = time.time()
     say(f"decoding {p.name}")
+    core = None if python else getattr(dsp(), "analyze_core", None)
+    if core is not None:
+        result, timeline, st = core(str(p), _core_opts(segment_seconds, timeline, genre_bpm, tempo, own_bpm),
+                                    _core_models(), _genre_rules(), _db(), _CoreHooks(p, say))
+        if st is not None:  # a mix: the steps after the timeline, in Python (stage 12)
+            mono44 = np.frombuffer(st["mono44"], dtype=np.float32)
+            acts = None if st["acts"] is None else np.frombuffer(st["acts"][0], dtype=np.float32).reshape(-1, st["acts"][1])
+            mood_p = None if st["moods"] is None else {k: np.frombuffer(v, dtype=np.float32) for k, v in st["moods"].items()}
+            genre_bpm = genre_bpm if st["genre_bpm"] is None else st["genre_bpm"]
+            if highlights:
+                from . import tracklist as tl
+
+                short, duration = np.frombuffer(st["short"], dtype=np.float32), st["duration"]
+                result["highlights"] = tl.highlights(short, duration, highlights, clip_seconds,
+                                                     energy=tl.mood_energy(mood_p, duration), energy_weight=clip_mood)
+        if timeline is not None:
+            result["timeline"] = timeline
+        if st is not None:
+            extra = {"mono22": resample_medium(mono44, 44100, GROOVE_SR)}
+            with AudioPool(mono44, extra=extra) as pool:
+                _mix_steps(result, pool, extra["mono22"], st["scores"], genre_bpm, acts, st["duration"], tracklist, mood_p, say)
+            extra = None
+            _standalone_steps(result, mono44, tracklist, say, standalone, standalone_separate, standalone_multi,
+                              standalone_solo, standalone_near_db)
+        result["analysis_seconds"] = round(time.time() - t0, 1)
+        result["analysed_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        return result
+
     stereo, mono44, mono16, sr = load_audio(p, tempo)
     duration = len(mono44) / 44100.0
     is_mix = duration >= MIX_THRESHOLD_SEC
@@ -2064,29 +2094,147 @@ def analyze_file(path: str, segment_seconds: float | None = None, timeline: bool
                     result["dj_genre"] = dj_genre(scores, mix_bpm)
                     result["genre_basis"]["bpm"] = mix_bpm
             if is_mix:
-                say(f"measuring the groove ({pool.workers} processes)")
-                groove_measure(result, pool, extra["mono22"])
-                groove_headline(result, scores, genre_bpm or result.get("genre_basis", {}).get("bpm"))
-            if tracklist and is_mix:
-                from . import tracklist as tl
-
-                say("checking against the tracklist")
-                tl.check(result, pool, acts, scores, duration, *tracklist, moods=mood_p)
+                _mix_steps(result, pool, extra["mono22"], scores, genre_bpm, acts, duration, tracklist, mood_p, say)
         extra = None  # the 22.05 kHz copy (~0.6 GB for a 2 h mix) isn't needed past here
-    if standalone and tracklist and is_mix and result.get("tracklist"):
+    if is_mix:
+        _standalone_steps(result, mono44, tracklist, say, standalone, standalone_separate, standalone_multi,
+                          standalone_solo, standalone_near_db)
+    result["analysis_seconds"] = round(time.time() - t0, 1)
+    result["analysed_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    return result
+
+
+def _mix_steps(result: dict, pool, mono22, scores, genre_bpm, acts, duration: float, tracklist, mood_p, say) -> None:
+    """A mix's steps after the timeline, in the pool: the groove, the headline checked against it, the tracklist."""
+    say(f"measuring the groove ({pool.workers} processes)")
+    groove_measure(result, pool, mono22)
+    groove_headline(result, scores, genre_bpm or result.get("genre_basis", {}).get("bpm"))
+    if tracklist:
+        from . import tracklist as tl
+
+        say("checking against the tracklist")
+        tl.check(result, pool, acts, scores, duration, *tracklist, moods=mood_p)
+
+
+def _standalone_steps(result: dict, mono44, tracklist, say, standalone: bool, separate: bool, multi: bool, solo: bool,
+                      near_db: float | None) -> None:
+    """A mix's standalone pieces (with a tracklist), and the SoundCloud timestamps for the set they link to."""
+    if standalone and tracklist and result.get("tracklist"):
         from . import standalone as sa
 
-        result["standalone"] = sa.find(result, mono44, separate_missing=standalone_separate, say=say,
-                                      multi=standalone_multi, solo=standalone_solo,
-                                      **({} if standalone_near_db is None else {"near_db": standalone_near_db}))
+        result["standalone"] = sa.find(result, mono44, separate_missing=separate, say=say, multi=multi, solo=solo,
+                                      **({} if near_db is None else {"near_db": near_db}))
         if any(result["standalone"].get(k) for k in ("picks", "shorts", "solo_picks", "solo_shorts")):  # SoundCloud timestamps for the full set the pieces link to
             from . import tracklist as tl
 
             result["standalone"]["timestamps"] = tl.chapters(result, 0)
 
-    result["analysis_seconds"] = round(time.time() - t0, 1)
-    result["analysed_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    return result
+
+def _pool_workers() -> int:
+    """AudioPool's process count (as `scan`); also analyze_core's timeline threads."""
+    return max(1, min(5, (os.cpu_count() or 4) // 2))
+
+
+def _core_opts(segment_seconds, timeline, genre_bpm, tempo, own_bpm) -> dict:
+    """analyze_file's arguments and the settings it reads, for analyze_core."""
+    from . import tracklist as tl
+
+    num = lambda v: None if v is None else float(v)  # noqa: E731
+    return {"segment_seconds": num(segment_seconds), "timeline": bool(timeline),
+            "genre_bpm": float(genre_bpm) if genre_bpm else None,
+            "tempo": (float(tempo[0]), float(tempo[1])) if tempo else None, "own_bpm": float(own_bpm) if own_bpm else None,
+            "bpm_min": BPM_MIN, "bpm_max": BPM_MAX, "bpm_range": f"{BPM_MIN:g}-{BPM_MAX:g}",
+            "mix_threshold": MIX_THRESHOLD_SEC, "use_maest": USE_MAEST, "maest_blocks": max(1, MAEST_BLOCKS),
+            "maest_weight": MAEST_WEIGHT, "main_section_db": MAIN_SECTION_DB, "silence": tl.SILENCE,
+            "cache_version": CACHE_VERSION, "workers": _pool_workers(), "my_genre_model": my_genre_model() is not None}
+
+
+def _core_models() -> dict:
+    """The loaded models as analyze_core runs them: their TensorFlow C sessions and tensor names. styles: the
+    message of style_models()'s RuntimeError when they aren't downloaded. MAEST loads on first use (_CoreHooks.maest)."""
+    from . import keycnn
+
+    def head(h):
+        return h._sess._sess, h.input, h.output
+
+    try:
+        m = style_models()
+        styles = (m["embed"]._sess._sess, _tensor(EFFNET_INPUT), _tensor(EFFNET_OUTPUT), *head(m["styles"]), list(m["classes"]))
+    except RuntimeError as err:
+        return {"styles": str(err), "moods": [], "instruments": None, "voice": None, "extras": [],
+                "keynet": keycnn._rust_net(), "keys": [(keycnn.key_name(i), keycnn.camelot_of(i)) for i in range(24)]}
+    im, vm = instrument_model(), voice_model()
+    return {"styles": styles, "moods": [(name, *head(model), idx) for name, (model, idx) in mood_models().items()],
+            "instruments": (*head(im), instrument_classes()) if im is not None else None,
+            "voice": (*head(vm[0]), vm[1]) if vm is not None else None,
+            "extras": [(h, *head(model)) for h, model in extra_heads().items()],
+            "keynet": keycnn._rust_net(), "keys": [(keycnn.key_name(i), keycnn.camelot_of(i)) for i in range(24)]}
+
+
+class _CoreHooks:
+    """analyze_core's way back into Python (crates/py/src/pipeline.rs): progress, the cache key's recovery length,
+    MAEST loaded on first use and its state, and the steps still in Python (my genres, colour, the tempo stretch)."""
+
+    def __init__(self, p: Path, say):
+        self.p, self.say = p, say
+
+    @staticmethod
+    def log(msg: str) -> None:
+        log(msg)
+
+    @staticmethod
+    def meter(line: str, last: bool) -> None:  # as AudioPool.measure's
+        sys.stderr.write(f"\r{line}" + ("\n" if last else ""))
+        sys.stderr.flush()
+
+    @staticmethod
+    def stretch(buf, sr: float, src: float, dst: float) -> np.ndarray:
+        out = stretch(np.frombuffer(buf, dtype=np.float32).reshape(-1, 2), sr, src, dst)
+        return np.ascontiguousarray(out, dtype=np.float32)
+
+    def recover_length(self) -> float | None:
+        return _recover_length(self.p)
+
+    @staticmethod
+    def maest():
+        m = maest_model()
+        return None if m is None else (m["model"]._sess._sess, _tensor(m["input"]), _tensor(m["pred"]), _tensor(m["emb"]))
+
+    @staticmethod
+    def maest_classes() -> list[str]:
+        return maest_classes()
+
+    @staticmethod
+    def maest_why() -> str | None:
+        return _maest.get("why")
+
+    @staticmethod
+    def maest_failed(err: str) -> None:  # as run_maest's except
+        _maest["why"] = f"failed on this track: {err}"
+        log(f"MAEST failed on this track ({err}); its genre uses EffNet only")
+
+    @staticmethod
+    def key_logits(buf) -> list[float]:
+        from . import keycnn
+
+        return keycnn.logits(np.frombuffer(buf, dtype=np.float32), python=True).tolist()
+
+    @staticmethod
+    def my_genre(buf):
+        e = np.frombuffer(buf, dtype=np.float32)
+        mine = predict_my_genre(e)
+        nearest = predict_my_genre(e, top=1, nearest=True)
+        return mine or None, nearest[0] if nearest else None
+
+    @staticmethod
+    def segment_my_genre(buf) -> str | None:
+        mine = predict_my_genre(np.frombuffer(buf, dtype=np.float32), top=1)
+        return f"{mine[0]['genre']} {mine[0]['confidence']:.2f}" if mine else None
+
+    @staticmethod
+    def color(emb, acts, info: dict, maest, instruments, extra):
+        f = lambda b: None if b is None else np.frombuffer(b, dtype=np.float32)  # noqa: E731
+        return predict_color(f(emb), f(acts), info, f(maest), instruments, extra) or None
 
 
 # BPM and key of stretches of one long recording (a mix's timeline segments, its tracks), measured in
@@ -2142,7 +2290,7 @@ class AudioPool:
     def __init__(self, mono44: np.ndarray, workers: int | None = None, extra: dict[str, np.ndarray] | None = None):
         self.mono44 = mono44
         self.extra = extra or {}
-        self.workers = workers or max(1, min(5, (os.cpu_count() or 4) // 2))  # as `scan`
+        self.workers = workers or _pool_workers()
         self._pool = self._dir = None
 
     def __enter__(self):

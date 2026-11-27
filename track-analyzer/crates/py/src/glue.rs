@@ -12,7 +12,7 @@ use store::{BoxError, Sql, Value};
 // ---- cache.db --------------------------------------------------------------------------------------------------
 
 /// Python's sqlite3 connection as the store's SQL backend (one SQLite per process).
-struct PyCon<'py>(Bound<'py, PyAny>);
+pub(crate) struct PyCon<'py>(pub(crate) Bound<'py, PyAny>);
 
 fn boxed(e: PyErr) -> BoxError {
     Box::new(e)
@@ -74,7 +74,7 @@ impl Sql for PyCon<'_> {
     }
 }
 
-fn store_err(e: store::Error) -> PyErr {
+pub(crate) fn store_err(e: store::Error) -> PyErr {
     match e {
         store::Error::Io(e) => e.into(),
         store::Error::Backend(b) => match b.downcast::<PyErr>() {
@@ -86,7 +86,7 @@ fn store_err(e: store::Error) -> PyErr {
 }
 
 /// `length()` -> the file's audio length or None, called only when there are rows to recover from.
-fn length_fn<'a, 'py>(f: &'a Bound<'py, PyAny>) -> impl FnMut() -> Result<Option<f64>, BoxError> + 'a {
+pub(crate) fn length_fn<'a, 'py>(f: &'a Bound<'py, PyAny>) -> impl FnMut() -> Result<Option<f64>, BoxError> + 'a {
     move || f.call0().and_then(|v| v.extract::<Option<f64>>()).map_err(boxed)
 }
 
@@ -362,7 +362,7 @@ pub fn top_styles<'py>(py: Python<'py>, scores: &Bound<'py, PyDict>, n: usize, m
 
 /// dj_genres.json's rules, read once (`GenreRules(rules dict)`), for `dj_genre`.
 #[pyclass(frozen)]
-pub struct GenreRules(Vec<analysis::Rule>);
+pub struct GenreRules(pub(crate) Vec<analysis::Rule>);
 
 #[pymethods]
 impl GenreRules {
