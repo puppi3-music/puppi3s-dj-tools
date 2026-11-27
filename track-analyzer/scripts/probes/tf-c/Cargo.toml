@@ -1,0 +1,12 @@
+# Probe A of docs/RUST.md stage 0 (TF 2.15 C against Python TF 2.15). Its own workspace: not part of the
+# track analyzer's build, and it needs libtensorflow (the Dockerfile here has it). See run.sh.
+[package]
+name = "tf-c-probe"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[profile.release]
+opt-level = 3

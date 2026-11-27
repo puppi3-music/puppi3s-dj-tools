@@ -108,4 +108,24 @@ The trial:
   - Check: the old and new wheels were built side by side (Linux arm64, Docker) and every function was
     called on seeded test signals. That is 30 fingerprints, covering loudness in every contraction, both
     resamplers, mels, FFTs, key with its steps, and BPM with its parts. All identical.
-- **Stage 0, probes A to C:** not started.
+- **Stage 0, probe A (November 2026): TF 2.15 C on Linux x86_64 is bit-identical with Python TF 2.15.**
+  - Code: `scripts/probes/tf-c/` (`run.sh <tracks.txt> <work dir>`). It is its own Cargo workspace, outside the
+    build. `dump.py` decodes each track as the app does, runs `analysis.Graph`/`Head` and records every tensor
+    fed to a session and every tensor it returned. The Rust side (raw C API, about 20 `extern "C"` functions, no
+    crate) imports the same `.pb` files with no prefix and default session options, feeds the same bytes and
+    compares the outputs.
+  - Setup: Docker linux/amd64 (emulated by Rosetta on Apple Silicon: AVX2, no AVX-512), 10 CPUs.
+    `libtensorflow-cpu-linux-x86_64-2.15.0` from Google against the `tensorflow==2.15.0` wheel, numpy 1.26.4,
+    PyAV 18.1, `track-analyzer-dsp` 0.5.0.
+  - Result: 20 tracks of the test collection (3 to 8 min each) gave 292 session runs: 116 EffNet batches of 64
+    patches (`discogs-effnet-bs64-1`), 116 style-head batches (`genre_discogs400`, 64 rows each except a shorter
+    last one), and 60 MAEST patches with both outputs (predictions and layer-7 embeddings). Every output was identical in shape and bytes.
+  - Time per track, inside the session run (emulated, so only the ratio counts): C 19.5 s, Python 20.1 s.
+    EffNet took 2.3 s against 2.6 s, MAEST 17.2 s against 17.5 s, the style head 0.01 s. Loading the graphs
+    took 0.2 s (EffNet) and 0.7 s (MAEST). Both libraries warn the same way about `grad_x`/`grad_y` attributes
+    in MAEST's `BatchMatMulV2` nodes; the warning is harmless.
+  - Not covered: real x86 hardware with AVX-512, where oneDNN may pick other kernels. Both libraries are TF 2.15
+    and should pick the same kernels on the same CPU, but that is not checked. A rerun on a native Linux x86_64
+    machine would settle it.
+  - For stage 1: the raw C API was enough and small. The `tensorflow` crate is still an option for `nets`.
+- **Stage 0, probes B and C:** not started.
