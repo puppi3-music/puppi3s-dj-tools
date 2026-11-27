@@ -13,6 +13,8 @@ crate-type = ["cdylib"]
 [dependencies]
 dsp = { path = "../../dsp" }
 features = { path = "../features" }
+store = { path = "../store" }
+analysis = { path = "../analysis" }
 audio = { path = "../audio", optional = true }
 nets = { path = "../nets", optional = true }
 pyo3 = { version = "0.30.1", features = ["extension-module"] }

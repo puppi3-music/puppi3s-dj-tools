@@ -125,6 +125,20 @@ def dsp():
     return _dsp
 
 
+def _rust(name: str, python: bool = False):
+    """The Rust version of an analysis.py step (crates/store, crates/analysis; docs/RUST.md stage 4), or None with
+    python=True (the reference, for dsp/check.py and the tests) or on a module built before stage 4."""
+    return None if python else getattr(dsp(), name, None)
+
+
+def _mask_u8(mask: np.ndarray) -> np.ndarray:
+    return np.ascontiguousarray(mask, dtype=bool).view(np.uint8)
+
+
+def _f32(x) -> bool:
+    return isinstance(x, np.ndarray) and x.dtype == np.float32
+
+
 _av = None
 
 
@@ -335,8 +349,11 @@ EFFNET_HOP = 62 * 256
 EFFNET_WIN = 128 * 256
 
 
-def window_energy_db(mono16: np.ndarray, n: int, hop: int = EFFNET_HOP, win: int = EFFNET_WIN) -> np.ndarray:
+def window_energy_db(mono16: np.ndarray, n: int, hop: int = EFFNET_HOP, win: int = EFFNET_WIN,
+                     python: bool = False) -> np.ndarray:
     """Mean power (dB) of each EffNet window; windows past the end are -120, the last ones may be partial."""
+    if _f32(mono16) and (f := _rust("window_energy_db", python)):
+        return np.frombuffer(f(np.ascontiguousarray(mono16), n, hop, win), dtype=np.float32)
     x = np.asarray(mono16, dtype=np.float64)
     csum = np.concatenate([[0.0], np.cumsum(x * x)])
     start = np.arange(n) * hop
@@ -347,8 +364,10 @@ def window_energy_db(mono16: np.ndarray, n: int, hop: int = EFFNET_HOP, win: int
     return out
 
 
-def main_section_mask(energy_db: np.ndarray) -> np.ndarray:
+def main_section_mask(energy_db: np.ndarray, python: bool = False) -> np.ndarray:
     """True for windows in the track's main (loud) part; quiet intros/breakdowns are False."""
+    if _f32(energy_db) and (f := _rust("main_section_mask", python)):
+        return np.frombuffer(f(np.ascontiguousarray(energy_db), MAIN_SECTION_DB), dtype=np.bool_).copy()
     if len(energy_db) < 8:
         return np.ones(len(energy_db), dtype=bool)
     ref = np.percentile(energy_db, 90)
@@ -358,14 +377,41 @@ def main_section_mask(energy_db: np.ndarray) -> np.ndarray:
     return mask
 
 
-def pooled_effnet(mono16: np.ndarray):
+def masked_rows_mean(m: np.ndarray, mask: np.ndarray, python: bool = False):
+    """m[mask].mean(axis=0) (numpy adds the rows one after another in float32)."""
+    if _f32(m) and m.ndim == 2 and len(m) and mask.any() and (f := _rust("masked_rows_mean", python)):
+        return np.frombuffer(f(np.ascontiguousarray(m), _mask_u8(mask)), dtype=np.float32)
+    return m[mask].mean(axis=0)
+
+
+def masked_mean(x: np.ndarray, mask: np.ndarray, python: bool = False):
+    """x[mask].mean() of a 1-D array (numpy's pairwise float32 sum)."""
+    if _f32(x) and mask.any() and (f := _rust("masked_mean", python)):
+        return np.float32(f(np.ascontiguousarray(x), _mask_u8(mask)))
+    return x[mask].mean()
+
+
+def mean1d(x: np.ndarray, python: bool = False):
+    """x.mean() of a 1-D array."""
+    if _f32(x) and len(x) and (f := _rust("mean_f32", python)):
+        return np.float32(f(np.ascontiguousarray(x)))
+    return x.mean()
+
+
+def pooled_effnet(mono16: np.ndarray, python: bool = False):
     """EffNet embeddings/styles averaged over the main section.
     Returns (emb, acts, emb_mean, acts_mean, coverage, mask)."""
     emb, acts = run_style_model(mono16)
-    mask = main_section_mask(window_energy_db(mono16, len(acts)))
+    return pool_effnet(mono16, emb, acts, python=python)
+
+
+def pool_effnet(mono16: np.ndarray, emb: np.ndarray, acts: np.ndarray, python: bool = False):
+    """pooled_effnet's averaging, on EffNet's outputs."""
+    mask = main_section_mask(window_energy_db(mono16, len(acts), python=python), python=python)
     if not mask.any():
         mask[:] = True
-    return emb, acts, emb[mask].mean(axis=0), acts[mask].mean(axis=0), float(mask.mean()), mask
+    return (emb, acts, masked_rows_mean(emb, mask, python), masked_rows_mean(acts, mask, python), float(mask.mean()),
+            mask)
 
 
 _moods: dict = {}
@@ -400,11 +446,11 @@ def mood_patches(emb: np.ndarray) -> dict:
     return out
 
 
-def run_moods(emb: np.ndarray, mask: np.ndarray, patches: dict | None = None) -> dict:
+def run_moods(emb: np.ndarray, mask: np.ndarray, patches: dict | None = None, python: bool = False) -> dict:
     """Mood scores 0-1 (share of the main section that sounds aggressive, happy, ...). A head that fails
     on this track is left out for this track only (the cache then counts it as missing, see deep_missing)."""
     patches = mood_patches(emb) if patches is None else patches
-    return {m: round(float(p[mask].mean()), 3) for m, p in patches.items()}
+    return {m: round(float(masked_mean(p, mask, python)), 3) for m, p in patches.items()}
 
 
 def moods_missing(cached: dict | None) -> bool:
@@ -487,7 +533,7 @@ def instruments_missing(cached: dict | None) -> bool:
     return not set(instrument_features()) <= set(cached or {})
 
 
-def run_instruments(emb: np.ndarray, mask: np.ndarray) -> dict | None:
+def run_instruments(emb: np.ndarray, mask: np.ndarray, python: bool = False) -> dict | None:
     """Instrument scores 0-1 over the main section, for all 40 instruments, plus vocals over the
     whole track. None if neither model is available."""
     out = {}
@@ -495,14 +541,14 @@ def run_instruments(emb: np.ndarray, mask: np.ndarray) -> dict | None:
     if model is not None:
         try:
             p = np.asarray(model(emb), dtype=np.float32).reshape(len(emb), -1)
-            out.update({c: round(float(v), 3) for c, v in zip(instrument_classes(), p[mask].mean(axis=0))})
+            out.update({c: round(float(v), 3) for c, v in zip(instrument_classes(), masked_rows_mean(p, mask, python))})
         except Exception as err:  # this track only; a load failure (instrument_model) is what turns it off
             log(f"instrument model failed on this track ({err})")
     voice = voice_model()
     if voice is not None:
         try:
             v = np.asarray(voice[0](emb), dtype=np.float32).reshape(len(emb), -1)[:, voice[1]]
-            out.update(vocals=round(float(v.mean()), 3), vocal_share=round(float((v > 0.5).mean()), 3))
+            out.update(vocals=round(float(mean1d(v, python)), 3), vocal_share=round(float((v > 0.5).mean()), 3))
         except Exception as err:  # this track only
             log(f"vocals model failed on this track ({err})")
     return out or None
@@ -522,13 +568,15 @@ def extra_heads() -> dict:
     return _instr["extra"]
 
 
-def energy_arc(short_term: np.ndarray) -> dict:
+def energy_arc(short_term: np.ndarray, python: bool = False) -> dict:
     """How the track's energy moves, from the short-term loudness (10 values per second):
     drop_lift_db: loudest moments above the typical level; intro_sec: time to reach full energy;
     breakdown_share / longest_break_sec: time spent 6 dB+ below the loud parts (not counting the
     intro/outro); dynamics_db: loud parts minus quiet parts. Silence (below -70 LUFS) counts as quiet where it
     is part of the track: silence before the music adds to intro_sec, a silent gap is a break. Silence after the
     music is file padding, left out (all the silence in a test collection of ~470 tracks was at the end)."""
+    if (f := _rust("energy_arc", python)):
+        return f(np.ascontiguousarray(short_term, dtype=np.float32))
     s_all = np.asarray(short_term, dtype=np.float32)
     sound = np.isfinite(s_all) & (s_all > -70)
     s = s_all[sound]
@@ -559,12 +607,12 @@ def energy_arc(short_term: np.ndarray) -> dict:
     }
 
 
-def run_extras(emb: np.ndarray, short_term: np.ndarray) -> dict:
+def run_extras(emb: np.ndarray, short_term: np.ndarray, python: bool = False) -> dict:
     """Approachability/engagement (whole track) + energy arc."""
-    out = energy_arc(short_term)
+    out = energy_arc(short_term, python)
     for h, model in extra_heads().items():
         try:
-            out[h] = round(float(np.asarray(model(emb), dtype=np.float32).reshape(len(emb), -1)[:, 0].mean()), 3)
+            out[h] = round(float(mean1d(np.asarray(model(emb), dtype=np.float32).reshape(len(emb), -1)[:, 0], python)), 3)
         except Exception as err:  # this track only; extras_missing then asks for it again
             log(f"{h} model failed on this track ({err})")
     return out
@@ -902,8 +950,13 @@ def maest_classes() -> list[str]:
     return _maest["classes"]
 
 
-def label_scores(effnet_mean: np.ndarray, maest_mean: np.ndarray | None = None) -> dict[str, float]:
-    """Blend both models into one {"Electronic---Hard Trance": score} map."""
+def label_scores(effnet_mean: np.ndarray, maest_mean: np.ndarray | None = None, python: bool = False) -> dict[str, float]:
+    """Blend both models into one {"Electronic---Hard Trance": score} map, in a fixed order: EffNet's classes, then
+    the ones only MAEST has (a set's order changes with each process's string hashes: docs/notes/bugs.md)."""
+    if (f := _rust("label_scores", python)):
+        maest = None if maest_mean is None else np.ascontiguousarray(maest_mean, dtype=np.float64)
+        return f(style_models()["classes"], np.ascontiguousarray(effnet_mean, dtype=np.float64),
+                 maest_classes() if maest is not None else None, maest, MAEST_WEIGHT)
     e = dict(zip(style_models()["classes"], map(float, effnet_mean)))
     if maest_mean is None:
         return e
@@ -911,11 +964,11 @@ def label_scores(effnet_mean: np.ndarray, maest_mean: np.ndarray | None = None) 
     # MAEST scores run higher than EffNet's (~1.3x on this collection), so a style only one model
     # knows (Neo Trance, UK Funky, ...) stands in for the missing one at this track's EffNet/MAEST
     # ratio over the shared styles, instead of counting unblended and scoring a bit high.
-    shared = set(e) & set(m)
+    shared = [lab for lab in e if lab in m]
     m_sum = sum(m[lab] for lab in shared)
     ratio = sum(e[lab] for lab in shared) / m_sum if m_sum > 0 else 1.0
     out = {}
-    for lab in set(e) | set(m):
+    for lab in [*e, *(lab for lab in m if lab not in e)]:
         if lab in shared:
             out[lab] = (1 - MAEST_WEIGHT) * e[lab] + MAEST_WEIGHT * m[lab]
         elif lab in m:
@@ -998,7 +1051,9 @@ _db_ready: dict = {}
 _db_local = threading.local()  # one open connection per thread and cache file (sqlite3 connections are per thread)
 
 
-def _db() -> sqlite3.Connection:
+def _db(python: bool = False) -> sqlite3.Connection:
+    """This thread's connection to CACHE_DB, its tables created or brought up to date on first use (in Rust when the
+    module has it: crates/store, on this same connection, so the process has one SQLite)."""
     cons = _db_local.__dict__.setdefault("cons", {})
     con = cons.get(str(CACHE_DB))
     if con is not None and CACHE_DB.exists():
@@ -1008,6 +1063,10 @@ def _db() -> sqlite3.Connection:
     HOME.mkdir(parents=True, exist_ok=True)
     con = cons[str(CACHE_DB)] = sqlite3.connect(CACHE_DB, timeout=60)  # several scan workers may write at once
     if _db_ready.get(str(CACHE_DB)):
+        return con
+    if (f := _rust("cache_schema", python)):
+        f(con, CACHE_VERSION)
+        _db_ready[str(CACHE_DB)] = True
         return con
     con.execute(
         "CREATE TABLE IF NOT EXISTS emb (k TEXT PRIMARY KEY, path TEXT, duration REAL,"
@@ -1031,7 +1090,7 @@ def _db() -> sqlite3.Connection:
         for table in ("emb", "deep"):
             for k, path in con.execute(f"SELECT k, path FROM {table} WHERE ver IS NULL").fetchall():
                 try:
-                    if os.path.exists(path) and _cache_key(Path(path)) == k:
+                    if os.path.exists(path) and _cache_key(Path(path), python=True) == k:
                         con.execute(f"UPDATE {table} SET ver=? WHERE k=?", (CACHE_VERSION, k))
                 except OSError:
                     pass
@@ -1057,19 +1116,27 @@ def _audio_length(p: Path) -> float | None:
 STRETCH: dict[str, float] = {}
 
 
-def _recover_key(con: sqlite3.Connection, p: Path, key: str) -> bool:
+def _recover_length(p: Path) -> float | None:
+    """The file's audio length to match cached durations against (a tempo view's cache holds the stretched length)."""
+    length = _audio_length(p)
+    if length is not None and "|tempo-" in CACHE_VERSION:  # STRETCH stays filled while the native one is read (base_cache)
+        length /= STRETCH.get(str(p), 1.0)
+    return length
+
+
+def _recover_key(con: sqlite3.Connection, p: Path, key: str, python: bool = False) -> bool:
     """A tag edit (ours, Traktor's, any tagger's) changes a file's size and date, and with them the
     cache key, although the audio is the same. If this path has a cached analysis from this version
     whose duration matches the file's audio length, move it to the new key. True if recovered."""
+    if (f := _rust("cache_recover", python)):
+        return f(con, str(p), CACHE_VERSION, key, lambda: _recover_length(p))
     rows = con.execute("SELECT k, duration FROM emb WHERE path=? AND ver=? ORDER BY rowid DESC",
                        (str(p), CACHE_VERSION)).fetchall()
     if not rows:
         return False
-    length = _audio_length(p)
+    length = _recover_length(p)
     if length is None:
         return False
-    if "|tempo-" in CACHE_VERSION:  # a view's cache; STRETCH stays filled while the native one is read (base_cache)
-        length /= STRETCH.get(str(p), 1.0)
     for old, duration in rows:
         if duration is not None and abs(duration - length) < 0.25:  # decoders agree within ~0.05 s
             con.execute("UPDATE OR REPLACE emb SET k=? WHERE k=?", (key, old))
@@ -1079,7 +1146,7 @@ def _recover_key(con: sqlite3.Connection, p: Path, key: str) -> bool:
     return False
 
 
-def prune_cache(missing_for_good, never_read=lambda path: False) -> int:
+def prune_cache(missing_for_good, never_read=lambda path: False, python: bool = False) -> int:
     """Drop cache rows nothing can reach any more: rows from another cache version (keys include it, and
     _recover_key only looks at this version's), rows for files that are gone for good (missing_for_good(path),
     which spares drives that aren't plugged in), and a file's older keys once its current key has a row. A
@@ -1087,8 +1154,11 @@ def prune_cache(missing_for_good, never_read=lambda path: False) -> int:
     of a path scans never read: never_read(path) (Syncthing conflict copies) or the decomposed spelling of a
     path whose composed spelling has rows too (macOS opens both; scans use the composed one). Returns the
     number of rows dropped (emb + deep)."""
+    if (f := _rust("cache_prune", python)):
+        with _db() as con:
+            return f(con, CACHE_VERSION, missing_for_good, never_read)
     dropped = 0
-    with _db() as con:
+    with _db(python) as con:
         for table in ("emb", "deep"):
             rows = con.execute(f"SELECT k, path, ver FROM {table}").fetchall()
             paths = {path for _k, path, _v in rows}
@@ -1097,7 +1167,7 @@ def prune_cache(missing_for_good, never_read=lambda path: False) -> int:
             current = {}  # path -> its current key (None: gone or unreadable)
             for path in paths - unused:
                 try:
-                    current[path] = _cache_key(Path(path))
+                    current[path] = _cache_key(Path(path), python=True)
                 except OSError:
                     current[path] = None
             have = {k for k, _p, _v in rows}
@@ -1117,20 +1187,27 @@ def prune_cache(missing_for_good, never_read=lambda path: False) -> int:
 
 
 def _get(sql: str, p: Path):
+    """The Python reference of the cache reads (the Rust ones: crates/store)."""
     try:
-        key = _cache_key(p)
+        key = _cache_key(p, python=True)
     except FileNotFoundError:
         return None  # the file is gone: nothing cached for it counts
-    with _db() as con:
+    with _db(python=True) as con:
         row = con.execute(sql, (key,)).fetchone()
-        if row is None and _recover_key(con, p, key):
+        if row is None and _recover_key(con, p, key, python=True):
             row = con.execute(sql, (key,)).fetchone()
     return row
 
 
-def deep_get(p: Path):
+def deep_get(p: Path, python: bool = False):
     """Cached (MAEST embedding or None, moods dict, instruments dict or None, extras dict or None)
     for a file, or None if not cached. Extras: approachability, engagement, energy arc."""
+    if (f := _rust("cache_deep_get", python)):
+        with _db() as con:
+            row = f(con, str(p), CACHE_VERSION, lambda: _recover_length(p))
+        if row is None:
+            return None
+        return (np.frombuffer(row[0], dtype=np.float32) if row[0] is not None else None, *row[1:])
     row = _get("SELECT maest, moods, instruments, extra FROM deep WHERE k=?", p)
     if not row:
         return None
@@ -1139,8 +1216,12 @@ def deep_get(p: Path):
             json.loads(row[3]) if row[3] else None)
 
 
-def maest_cached(p: Path) -> tuple[np.ndarray, np.ndarray] | None:
+def maest_cached(p: Path, python: bool = False) -> tuple[np.ndarray, np.ndarray] | None:
     """Cached (MAEST style scores, MAEST embedding), so a rescan doesn't run MAEST again."""
+    if (f := _rust("cache_maest_get", python)):
+        with _db() as con:
+            row = f(con, str(p), CACHE_VERSION, lambda: _recover_length(p))
+        return None if row is None else (np.frombuffer(row[0], dtype=np.float32), np.frombuffer(row[1], dtype=np.float32))
     row = _get("SELECT maest_styles, maest FROM deep WHERE k=?", p)
     if not row or not row[0] or not row[1]:
         return None
@@ -1148,20 +1229,24 @@ def maest_cached(p: Path) -> tuple[np.ndarray, np.ndarray] | None:
 
 
 def deep_put(p: Path, maest: np.ndarray | None, moods: dict, instruments: dict | None = None,
-             extra: dict | None = None, maest_styles: np.ndarray | None = None) -> None:
+             extra: dict | None = None, maest_styles: np.ndarray | None = None, python: bool = False) -> None:
     def blob(a):
         return a.astype(np.float32).tobytes() if a is not None else None
 
-    with _db() as con:
+    if (f := _rust("cache_deep_put", python)):
+        with _db() as con:
+            f(con, str(p), CACHE_VERSION, blob(maest), moods, instruments, extra, blob(maest_styles))
+        return
+    with _db(python) as con:
         if maest is None or maest_styles is None:  # keep MAEST results cached earlier for the same audio
-            old = con.execute("SELECT maest, maest_styles FROM deep WHERE k=?", (_cache_key(p),)).fetchone()
+            old = con.execute("SELECT maest, maest_styles FROM deep WHERE k=?", (_cache_key(p, python=True),)).fetchone()
             if old and maest is None and old[0]:
                 maest = np.frombuffer(old[0], dtype=np.float32)
             if old and maest_styles is None and old[1]:
                 maest_styles = np.frombuffer(old[1], dtype=np.float32)
         con.execute("INSERT OR REPLACE INTO deep (k, path, maest, moods, instruments, extra, maest_styles, ver)"
                     " VALUES (?,?,?,?,?,?,?,?)",
-                    (_cache_key(p), str(p), blob(maest), json.dumps(moods),
+                    (_cache_key(p, python=True), str(p), blob(maest), json.dumps(moods),
                      json.dumps(instruments) if instruments else None, json.dumps(extra) if extra else None,
                      blob(maest_styles), CACHE_VERSION))
 
@@ -1193,24 +1278,34 @@ def deep_features(p: Path):
     return maest, moods, instruments, extra
 
 
-def _cache_key(p: Path) -> str:
+def _cache_key(p: Path, python: bool = False) -> str:
+    if (f := _rust("cache_key", python)):
+        return f(str(p), CACHE_VERSION)
     st = p.stat()
     raw = f"{CACHE_VERSION}|{p}|{st.st_size}|{int(st.st_mtime)}"
     return hashlib.sha1(raw.encode()).hexdigest()
 
 
-def cache_get(p: Path):
+def cache_get(p: Path, python: bool = False):
+    if (f := _rust("cache_emb_get", python)):
+        with _db() as con:
+            row = f(con, str(p), CACHE_VERSION, lambda: _recover_length(p))
+        return None if row is None else (row[0], np.frombuffer(row[1], dtype=np.float32), np.frombuffer(row[2], dtype=np.float32))
     row = _get("SELECT duration, embedding, styles FROM emb WHERE k=?", p)
     if not row:
         return None
     return row[0], np.frombuffer(row[1], dtype=np.float32), np.frombuffer(row[2], dtype=np.float32)
 
 
-def cache_put(p: Path, duration: float, emb: np.ndarray, styles: np.ndarray) -> None:
-    with _db() as con:
+def cache_put(p: Path, duration: float, emb: np.ndarray, styles: np.ndarray, python: bool = False) -> None:
+    if (f := _rust("cache_emb_put", python)):
+        with _db() as con:
+            f(con, str(p), CACHE_VERSION, float(duration), emb.astype(np.float32).tobytes(), styles.astype(np.float32).tobytes())
+        return
+    with _db(python) as con:
         con.execute(
             "INSERT OR REPLACE INTO emb (k, path, duration, embedding, styles, ver) VALUES (?,?,?,?,?,?)",
-            (_cache_key(p), str(p), duration, emb.astype(np.float32).tobytes(),
+            (_cache_key(p, python=True), str(p), duration, emb.astype(np.float32).tobytes(),
              styles.astype(np.float32).tobytes(), CACHE_VERSION),
         )
 
@@ -1576,7 +1671,9 @@ def run_style_model(mono16: np.ndarray):
     return emb, acts
 
 
-def top_styles(scores: dict[str, float], n: int = 5, min_score: float = 0.05):
+def top_styles(scores: dict[str, float], n: int = 5, min_score: float = 0.05, python: bool = False):
+    if (f := _rust("top_styles", python)):
+        return f(scores, n, min_score)
     out = []
     for label, score in sorted(scores.items(), key=lambda kv: -kv[1])[:n]:
         if out and score < min_score:
@@ -1625,8 +1722,10 @@ def loudness(stereo: np.ndarray, sr: float):
     return np.frombuffer(short, dtype=np.float32).copy(), float(integrated), float(lra)
 
 
-def energy_curve(short_term: np.ndarray, duration: float, points: int = 16):
+def energy_curve(short_term: np.ndarray, duration: float, points: int = 16, python: bool = False):
     """Coarse short-term loudness curve: shows intro / build / peak / breakdown."""
+    if _f32(short_term) and (f := _rust("energy_curve", python)):
+        return f(np.ascontiguousarray(short_term), float(duration), points)
     if len(short_term) == 0:
         return []
     chunks = np.array_split(short_term, min(points, len(short_term)))
@@ -1648,8 +1747,16 @@ def dj_rules() -> dict:
     mtime = ((st := path.stat()).st_mtime_ns, st.st_size) if path.exists() else 0
     if _rules_cache.get("key") != (str(path), mtime):
         rules = json.loads(path.read_text())["genres"] if path.exists() else {}
-        _rules_cache.update(key=(str(path), mtime), rules=rules)
+        _rules_cache.update(key=(str(path), mtime), rules=rules, rust=None)
     return _rules_cache["rules"]
+
+
+def _genre_rules():
+    """dj_rules() read into the Rust module once per change of the file."""
+    rules = dj_rules()
+    if _rules_cache.get("rust") is None:
+        _rules_cache["rust"] = dsp().GenreRules(rules)
+    return _rules_cache["rust"]
 
 
 # A genre's usual BPM range is a guide, not a wall: outside it the score fades down to 60% over
@@ -1665,8 +1772,10 @@ def bpm_fit(bpm: float | None, lo: float, hi: float) -> float:
     return 1.0 - 0.4 * min(1.0, off / BPM_MARGIN)
 
 
-def dj_genre(scores: dict[str, float], bpm: float | None, top: int = 3):
+def dj_genre(scores: dict[str, float], bpm: float | None, top: int = 3, python: bool = False):
     """Name the track in DJ terms using the pretrained Discogs scores + BPM. No training."""
+    if _rust("GenreRules", python):
+        return _genre_rules().dj_genre(scores, bpm, top)
     score_of = {split_style(c)[0]: v for c, v in scores.items() if c.startswith("Electronic---")}
     out = []
     for name, rule in dj_rules().items():

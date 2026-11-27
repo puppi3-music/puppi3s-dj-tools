@@ -62,3 +62,6 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
   (`resample_medium`). Found on a 96 kHz Traktor recording (2026-10-31); no collection track was affected.
 - `mix_suggestions` same genre = exact genre name (genre/genre_2/my_genre, the columns it always searched), as the Smartlists; `search(genre=)`
   stays a substring search over genres, styles and the genre tag.
+- `label_scores` looped over `set(e) | set(m)` and summed the EffNet/MAEST ratio over a set: string hashes are random
+  per process, so MAEST-only styles' scores changed in their last bits from run to run, and exactly tied scores in
+  `top_styles` came out in a random order. Fixed order now: EffNet's classes, then MAEST's (docs/RUST.md stage 4).

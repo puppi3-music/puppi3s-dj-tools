@@ -2,6 +2,8 @@
 //! docs/RUST.md). Arrays come in as float32 buffers and are read without copying where possible; the work runs with
 //! the GIL released.
 
+mod glue;
+
 use dsp::loudness::{self, Contract};
 use dsp::{bpm, fft4096, fftw, key, musicnn, resample};
 use pyo3::buffer::PyBuffer;
@@ -362,7 +364,6 @@ fn _halve(py: Python<'_>, x: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
 // ---------------------------------------------------------------------------------------------------
 
 /// Float32 samples as a new (writable) bytearray, the Vec freed before numpy wraps it.
-#[cfg(any(feature = "ffmpeg", feature = "tf"))]
 fn f32_bytearray(py: Python<'_>, x: Vec<f32>) -> PyResult<Py<PyAny>> {
     let b = pyo3::types::PyByteArray::new_with(py, x.len() * 4, |dst: &mut [u8]| {
         for (d, v) in dst.chunks_exact_mut(4).zip(&x) {
@@ -482,6 +483,7 @@ fn track_analyzer_dsp(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(groove_window, m)?)?;
     m.add_function(wrap_pyfunction!(_groove_spectra, m)?)?;
     m.add_function(wrap_pyfunction!(_halve, m)?)?;
+    glue::register(m)?;
     #[cfg(feature = "ffmpeg")]
     {
         m.add_function(wrap_pyfunction!(decode_audio, m)?)?;

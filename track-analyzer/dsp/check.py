@@ -19,6 +19,11 @@ and Linux x86_64). Run after any change to dsp/, decode or the model graphs:
     .venv/bin/python dsp/check.py --collection --files-from mixes.txt --steps keycnn groove
                                                # KeyCNN and groove_genre in Rust (crates/features) against
                                                # their librosa + numpy reference, on the app's own decode
+    .venv/bin/python dsp/check.py --steps cache            # cache.db through the Rust store (crates/store) against
+                                               # analysis.py's sqlite3 code, on copies of the real cache.db
+    .venv/bin/python dsp/check.py --collection --files-from mixes.txt --steps glue
+                                               # the analysis glue in Rust (crates/analysis) against numpy,
+                                               # on each file's own model outputs (docs/RUST.md stage 4a)
 
 Each step is compared bit for bit, except where ours computes libm calls more exactly than Essentia's macOS build (the
 mel's log10, the key's and the BPM's: math.rs): those may differ by a float step there, so they pass within a
@@ -42,11 +47,14 @@ import numpy as np
 # Within these, a step whose libm calls are more exact than Essentia's passes (it differs by up to ~3e-7 on test
 # signals): the mels in float steps, EffNet's embeddings and the key's strength in absolute value.
 TOL = {"mel": 1, "effnet": 1e-5, "key": 1e-5}
-STEPS = ("loudness", "mono", "resample", "linear", "decode", "mel", "effnet", "nets", "key", "bpm", "keycnn", "groove")
+STEPS = ("loudness", "mono", "resample", "linear", "decode", "mel", "effnet", "nets", "key", "bpm", "keycnn", "groove",
+         "glue", "cache")
 # keycnn / groove (docs/RUST.md stage 3): the Rust spectrogram and every groove feature within FEAT_TOL of the reference
 # (relative above 1), the same KeyCNN key. FEATURE_STATS=<file> appends each file's largest differences as JSON lines.
 FEAT_TOL = 1e-5
-FEATURE_STEPS = {"keycnn", "groove"}
+FEATURE_STEPS = {"keycnn", "groove", "glue"}
+# glue / cache (docs/RUST.md stage 4a): identical, no tolerance. cache needs no audio and runs once, in this process.
+STAGE4_STEPS = {"glue", "cache"}
 # Test files for decoding: (name, ffmpeg output options, rate, channels). AAC, Vorbis and Opus come out of
 # current FFmpeg's rewritten decoders about 1 in 10 million different (stage 0): printed, not counted.
 CODECS = [(f"{c}.wav", ["-c:a", c], sr, 2) for c in ("pcm_u8", "pcm_s16le", "pcm_s24le", "pcm_s32le", "pcm_f32le", "pcm_f64le")
@@ -697,9 +705,11 @@ def _features_diff(steps, path: str) -> tuple[list[str], list[str]]:
     from dj_track_analyzer import analysis as a
     from dj_track_analyzer.groove_genre import groove_genre as gg
 
-    _, mono44, _, _ = a.load_audio(Path(path))
+    stereo, mono44, mono16, sr = a.load_audio(Path(path))
     long = len(mono44) > 12 * 60 * 44100
     out, stats = [], {"path": path}
+    if "glue" in steps:
+        out += _glue_diff(path, stereo, mono16, sr, len(mono44) / 44100, long)
     if "keycnn" in steps:
         seg = 180 * 44100
         parts = [(i, i + seg) for i in range(0, len(mono44), seg) if len(mono44) - i >= 10 * 44100] if long else [(0, len(mono44))]
@@ -728,6 +738,252 @@ def _features_diff(steps, path: str) -> tuple[list[str], list[str]]:
         with open(f, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(stats) + "\n")
     return out, []
+
+
+def _same(x, y) -> bool:
+    """Identical: arrays to the bit (and dtype), everything else by == on its repr (dict order included, NaN = NaN)."""
+    if isinstance(x, np.ndarray) or isinstance(y, np.ndarray):
+        x, y = np.asarray(x), np.asarray(y)
+        return x.dtype == y.dtype and x.shape == y.shape and x.tobytes() == y.tobytes()
+    if isinstance(x, (tuple, list)) and isinstance(y, (tuple, list)):
+        return type(x) is type(y) and len(x) == len(y) and all(_same(u, v) for u, v in zip(x, y))
+    return repr(x) == repr(y)
+
+
+def _cached_maest(a, path: str):
+    """MAEST's style scores from the real cache.db, read-only (no MAEST run, no key recovery writes)."""
+    import sqlite3
+
+    try:
+        con = sqlite3.connect(f"file:{a.CACHE_DB}?mode=ro", uri=True)
+        row = con.execute("SELECT maest_styles FROM deep WHERE k=?", (a._cache_key(Path(path), python=True),)).fetchone()
+        con.close()
+    except (OSError, sqlite3.Error):
+        return None
+    return np.frombuffer(row[0], dtype=np.float32) if row and row[0] else None
+
+
+def _glue_diff(path: str, stereo, mono16, sr, duration: float, long: bool) -> list[str]:
+    """The analysis glue in Rust against numpy + Python, on this file's own EffNet outputs and loudness: the main
+    section and pooled means, moods, instruments, extras, energy curve, blended styles (with MAEST's cached scores
+    when there are some), top styles and DJ genres at a range of BPMs, and the same on every timeline segment."""
+    from dj_track_analyzer import analysis as a
+
+    short = a.loudness(stereo, sr)[0]
+    emb, acts = a.run_style_model(mono16)
+    if not len(acts):
+        return []
+    off = []
+
+    def same(name, f, *args, **kw):
+        got, ref = f(*args, **kw), f(*args, **kw, python=True)
+        if not _same(got, ref):
+            off.append(name)
+        return ref
+
+    pooled = same("pooled", a.pool_effnet, mono16, emb, acts)
+    _, _, _, acts_mean, _, mask = pooled
+    patches = a.mood_patches(emb)
+    same("moods", a.run_moods, emb, mask, patches)
+    same("instruments", a.run_instruments, emb, mask)
+    same("extras", a.run_extras, emb, short)
+    # the means before rounding: a float step that rounding hides still counts
+    for p in patches.values():
+        same("mood means", a.masked_mean, p, mask)
+    if (im := a.instrument_model()) is not None:
+        same("instrument means", a.masked_rows_mean, np.asarray(im(emb), dtype=np.float32).reshape(len(emb), -1), mask)
+    if (vm := a.voice_model()) is not None:
+        same("vocals mean", a.mean1d, np.asarray(vm[0](emb), dtype=np.float32).reshape(len(emb), -1)[:, vm[1]])
+    for h in a.extra_heads().values():
+        same("extra head means", a.mean1d, np.asarray(h(emb), dtype=np.float32).reshape(len(emb), -1)[:, 0])
+    same("energy_curve", a.energy_curve, short, duration)
+    maest = None if long else _cached_maest(a, path)
+    bpms = (None, 0, 95, 110, 120, 124, 126, 128, 130, 133, 138, 140, 145, 150, 160, 174, 190, 210)
+    for name, m in (("effnet", None), ("maest", maest)):
+        if name == "maest" and m is None:
+            continue
+        scores = same(f"label_scores {name}", a.label_scores, acts_mean, m)
+        same(f"top_styles {name}", a.top_styles, scores)
+        for bpm in bpms:
+            same(f"dj_genre {name} at {bpm}", a.dj_genre, scores, bpm)
+    # the timeline's pieces: 2-minute segments of a mix, 30 s of a track
+    seg = 120.0 if long else 30.0
+    for i in range(max(1, int(np.ceil(duration / seg)))):
+        start, end = i * seg, min(duration, (i + 1) * seg)
+        i0 = int(start / duration * len(acts))
+        i1 = max(i0 + 1, int(end / duration * len(acts)))
+        seg_scores = same("segment label_scores", a.label_scores, acts[i0:i1].mean(axis=0))
+        same("segment top_styles", a.top_styles, seg_scores, 3, 0.08)
+        for bpm in (None, 128, 145):
+            same("segment dj_genre", a.dj_genre, seg_scores, bpm, 1)
+        sl = short[int(start / duration * len(short)): int(end / duration * len(short))]
+        sl = sl[np.isfinite(sl) & (sl > -70)]
+        if len(sl):
+            same("segment lufs", a.mean1d, sl)
+        for p in patches.values():
+            same("segment moods", a.mean1d, np.ascontiguousarray(p[i0:i1]))
+    return [f"glue {', '.join(sorted(set(off)))}"] if off else []
+
+
+def _rows(path) -> list:
+    import sqlite3
+
+    con = sqlite3.connect(path)
+    out = [con.execute("PRAGMA user_version").fetchone(),
+           con.execute("SELECT type, name, sql FROM sqlite_master ORDER BY name").fetchall()]
+    for table in ("emb", "deep"):
+        out.append(con.execute(f"SELECT rowid, * FROM {table} ORDER BY rowid").fetchall())
+    con.close()
+    return out
+
+
+def _first_diff(x: list, y: list) -> str:
+    names = ("user_version", "schema", "emb rows", "deep rows")
+    for name, u, v in zip(names, x, y):
+        if u != v:
+            if isinstance(u, list) and isinstance(v, list):
+                i = next((i for i, (r, s) in enumerate(zip(u, v)) if r != s), min(len(u), len(v)))
+                return f"{name}: {len(u)} vs {len(v)}, first different at {i}"
+            return f"{name}: {u} vs {v}"
+    return "same"
+
+
+def check_cache() -> int:
+    """cache.db through the Rust store against analysis.py's sqlite3 code (docs/RUST.md stage 4a), on copies of the
+    real file (left untouched): the keys of every path; Python's JSON text of every deep row, read and written back;
+    every read (cache_get, deep_get, maest_cached, with key recovery) on two copies, then prune on both; every row
+    put again into two fresh files, which must match each other and the real file's text."""
+    import json, sqlite3, tempfile
+    from dj_track_analyzer import analysis as a, collection
+    import track_analyzer_dsp as dsp
+
+    real = Path(a.CACHE_DB)
+    if not real.exists():
+        print(f"cache: no {real}")
+        return 1
+    bad = 0
+    tmp = Path(tempfile.mkdtemp(prefix="check-cache-"))
+    base = tmp / "base.db"
+    src = sqlite3.connect(f"file:{real}?mode=ro", uri=True)
+    dst = sqlite3.connect(base)
+    src.backup(dst)
+    src.close()
+    dst.close()
+
+    def use(name):
+        a.CACHE_DB = tmp / name
+        a._db_ready.clear()
+        a._db_local.__dict__.pop("cons", None)
+
+    con = sqlite3.connect(base)
+    emb_rows = con.execute("SELECT k, path, duration, embedding, styles, ver FROM emb ORDER BY rowid").fetchall()
+    deep_rows = con.execute("SELECT k, path, maest, moods, instruments, extra, maest_styles, ver FROM deep ORDER BY rowid").fetchall()
+    con.close()
+    paths = sorted({r[1] for r in emb_rows} | {r[1] for r in deep_rows})
+    print(f"cache: {len(emb_rows)} emb rows, {len(deep_rows)} deep rows, {len(paths)} paths", flush=True)
+
+    # keys
+    keys = 0
+    for path in paths:
+        try:
+            ref = a._cache_key(Path(path), python=True)
+        except OSError as err:
+            ref = type(err).__name__
+        try:
+            got = a._cache_key(Path(path))
+        except OSError as err:
+            got = type(err).__name__
+        if got != ref:
+            bad += 1
+            print(f"cache key DIFFERENT ({got} vs {ref}): {path}")
+        keys += isinstance(ref, str) and len(ref) == 40
+    print(f"cache keys: {len(paths) - bad} of {len(paths)} the same ({keys} files there)", flush=True)
+
+    # Python's JSON text, both ways
+    texts = [t for r in deep_rows for t in r[3:6] if t]
+    jbad = 0
+    for text in texts:
+        obj = json.loads(text)
+        if dsp.py_json_dumps(obj) != json.dumps(obj) or json.dumps(dsp.py_json_loads(text)) != json.dumps(obj):
+            jbad += 1
+            if jbad <= 5:
+                print(f"cache json DIFFERENT: {text[:120]}")
+    print(f"cache json: {len(texts) - jbad} of {len(texts)} texts the same", flush=True)
+    bad += jbad
+
+    # reads with key recovery, then prune, on two copies
+    states = []
+    for python in (True, False):
+        name = "py.db" if python else "rs.db"
+        (tmp / name).write_bytes(base.read_bytes())
+        use(name)
+        reads = []
+        for path in paths:
+            p = Path(path)
+            reads.append(tuple(f(p, python=python) for f in (a.cache_get, a.deep_get, a.maest_cached)))
+        a._db().commit()
+        after_reads = _rows(tmp / name)
+        pruned = a.prune_cache(collection._missing_for_good, collection.sync_conflict, python=python)
+        a._db().commit()
+        states.append((reads, after_reads, pruned, _rows(tmp / name)))
+    (r_py, rows_py, n_py, pr_py), (r_rs, rows_rs, n_rs, pr_rs) = states
+    rbad = [path for path, x, y in zip(paths, r_py, r_rs) if not _same(x, y)]
+    for path in rbad[:5]:
+        print(f"cache read DIFFERENT: {path}")
+    hits = sum(x[0] is not None for x in r_py)
+    print(f"cache reads: {len(paths) - len(rbad)} of {len(paths)} paths the same ({hits} hits)", flush=True)
+    bad += len(rbad)
+    if rows_py != rows_rs:
+        bad += 1
+        print(f"cache rows after reads DIFFERENT: {_first_diff(rows_py, rows_rs)}")
+    if n_py != n_rs or pr_py != pr_rs:
+        bad += 1
+        print(f"cache prune DIFFERENT: {n_py} vs {n_rs} dropped; {_first_diff(pr_py, pr_rs)}")
+    else:
+        print(f"cache prune: the same {n_py} rows dropped", flush=True)
+
+    # every row put again, into two fresh files
+    f32 = lambda b: np.frombuffer(b, dtype=np.float32) if b else None  # noqa: E731
+    puts = []
+    for python in (True, False):
+        use("put-py.db" if python else "put-rs.db")
+        n = 0
+        for k, path, duration, e, s, ver in emb_rows:
+            if Path(path).exists() and e is not None and s is not None:
+                a.cache_put(Path(path), duration, f32(e), f32(s), python=python)
+                n += 1
+        for k, path, maest, moods, instruments, extra, maest_styles, ver in deep_rows:
+            if Path(path).exists():
+                a.deep_put(Path(path), f32(maest), json.loads(moods or "{}"), json.loads(instruments) if instruments else None,
+                           json.loads(extra) if extra else None, f32(maest_styles), python=python)
+                n += 1
+        a._db().commit()
+        puts.append((n, _rows(a.CACHE_DB)))
+    if puts[0] != puts[1]:
+        bad += 1
+        print(f"cache puts DIFFERENT: {_first_diff(puts[0][1], puts[1][1])}")
+    else:
+        print(f"cache puts: {puts[0][0]} rows written the same", flush=True)
+    # the JSON text of rows already at their file's current key, as the app wrote it
+    current = {r[2]: r for r in puts[1][1][3]}  # rowid, k, path, maest, moods, instruments, extra, ...
+    same_text = differ = 0
+    for k, path, maest, moods, instruments, extra, maest_styles, ver in deep_rows:
+        row = current.get(path)
+        if row and row[1] == k:
+            if tuple(row[4:7]) == (moods, instruments, extra):
+                same_text += 1
+            else:
+                differ += 1
+                if differ <= 5:
+                    print(f"cache text DIFFERENT from the app's: {path}")
+    print(f"cache text: {same_text} of {same_text + differ} current rows as the app wrote them", flush=True)
+    bad += differ
+    a.CACHE_DB = real
+    import shutil
+
+    shutil.rmtree(tmp, ignore_errors=True)
+    print(f"cache: {'all identical' if not bad else f'{bad} different'}")
+    return bad
 
 
 def test_features(steps, rng) -> int:
@@ -762,7 +1018,7 @@ def _check_file(steps, path: str) -> str | None:
             out += _features_diff(steps, path)[0]
         except Exception as err:  # unreadable here = not a difference; say so
             return f"skipped ({err}): {path}"
-        if not set(steps) - FEATURE_STEPS:  # nothing that needs Essentia's decode
+        if not set(steps) - FEATURE_STEPS - {"cache"}:  # nothing that needs Essentia's decode
             return f"DIFFERENT ({', '.join(out)}): {path}" if out else None
     e = es()
     try:
@@ -876,8 +1132,13 @@ def main() -> None:
 
         print("nets:", a.nets_runtime(), "(also compared with Python TensorFlow bit for bit)" if "Rust" in a.nets_runtime() else "",
               flush=True)
-    with ProcessPoolExecutor(1) as ex:  # its own process, so the models it loads don't stay in this one
-        bad = ex.submit(test_signals, args.steps).result()
+    bad = 0
+    if set(args.steps) - STAGE4_STEPS:  # glue and cache have no test signals here (tests/test_analysis_glue.py has)
+        with ProcessPoolExecutor(1) as ex:  # its own process, so the models it loads don't stay in this one
+            bad = ex.submit(test_signals, args.steps).result()
+    if "cache" in args.steps:
+        with ProcessPoolExecutor(1) as ex:
+            bad += ex.submit(check_cache).result()
     paths = list(args.files)
     if args.files_from:
         paths += [l.strip() for l in Path(args.files_from).read_text(encoding="utf-8").splitlines() if l.strip()]
@@ -886,7 +1147,7 @@ def main() -> None:
 
         con = sqlite3.connect(collection.DB)
         paths += [p for (p,) in con.execute("SELECT path FROM tracks") if Path(p).exists()]
-    if paths:
+    if paths and set(args.steps) - {"cache"}:
         bad += files(paths, args.steps, args.workers, args.mix_workers)
     if args.stems:
         bad += stems(args.stems, args.workers)

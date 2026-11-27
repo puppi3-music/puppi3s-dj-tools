@@ -37,9 +37,10 @@ keep their paths. New crates go in `crates/`.
   groove-genre window features; plain Rust, so in every build), `ml` (scaler, PCA, logistic
   and ridge regression with CV, KNN, isotonic, HistGradientBoosting, folds, rank statistics, NNLS, Butterworth
   SOS filters; models saved as JSON), `store` (`cache.db`, `collection.db`, `settings.json` in the same schemas
-  and files, so an existing data folder carries over with no rescan), `library` (Traktor NML byte for byte,
-  Rekordbox master.db through SQLCipher plus ANLZ, Lexicon, sync, trackfiles), `features` (the analysis
-  pipeline, colours, hype, set plans, cues, grids, tempo, mixes, genres, names, keys, edit).
+  and files, so an existing data folder carries over with no rescan; see the stage 4 plan for its SQLite),
+  `library` (Traktor NML byte for byte, Rekordbox master.db through SQLCipher plus ANLZ, Lexicon, sync,
+  trackfiles), `analysis` (the analysis pipeline, then colours, hype, set plans, cues, grids, tempo, mixes,
+  genres, names, keys, edit).
 - `crates/app` (last stage): the `dj-track-analyzer` binary. It has the `clap` CLI, `axum` on 127.0.0.1:8766
   serving the unchanged `web/` folder and the same `/api/...` routes, the `rmcp` MCP server (stdio when no
   command is given), jobs (threads and rayon instead of multiprocessing), and updates from release binaries.
@@ -59,7 +60,8 @@ Read `docs/notes/bugs.md` and the module's notes first.
 | 1 | Decoding (`analysis.decode`, the reads in `standalone`) | `check.py --steps decode` bit-identical on every file |
 | 2 | Nets: EffNet, MAEST, moods, instruments, voice, extra heads | `check.py --steps nets` bit-identical on every track |
 | 3 | KeyCNN and groove genre (librosa's CQT, STFT, HPSS and chroma in Rust) | KeyCNN key the same on every track, features within 1e-5 |
-| 4 | `analyze_file` and caches (the rest of `analysis.py` except training) | the whole output identical on every track and mix segment; no `CACHE_VERSION` bump |
+| 4a | Caches and the numeric glue: `crates/store` (cache.db) and the pure parts of `analysis.py` in `crates/analysis` (plan below) | `check.py --steps cache` identical on a copy of the real cache.db; `--steps glue` identical on every track and mix |
+| 4b | `analyze_file` itself (the rest of `analysis.py` except training): `analyze_core` with hooks for what later stages port, the mix timeline on threads | `check.py --steps analyze`: the whole output identical on every track and mix segment; no `CACHE_VERSION` bump |
 | 5 | Tags (mutagen to lofty: `tag`, `untag`, comments) | tag bytes identical on the test library and on copies of real files |
 | 6 | The `ml` crate, plus a one-off export of the joblib models (starter and personal) to JSON | each algorithm against sklearn on fixtures; CV scores as good or better |
 | 7 | Colours, hype, set plans, genre training, own genres | CV scores as good or better; Starter/Both/Mine switch unchanged |
@@ -89,6 +91,45 @@ collected here as the stages go:
   - To settle at stage 16, from screenshots: which cards count as everyday, the switch's name and place, and
     whether Simple also hides options inside the cards it keeps.
 - (add more as they come up)
+
+### Stage 4: plan (November 2026)
+- **`crates/store`**, plain Rust: cache.db in the same schema (`emb`, `deep`, `user_version` 1 and the column
+  migration), keys (sha1 of `CACHE_VERSION|path|size|int(st_mtime)`, with `st_mtime` made as CPython makes it:
+  seconds + nanoseconds × 1e-9 in a double, so a time just under a whole second rounds the same way), the float32
+  blobs, the `moods`, `instruments` and `extra` JSON text as `json.dumps` writes it (`", "`, `": "`, Python's float
+  repr such as `1e-05`, `NaN`, ASCII escapes), `_recover_key` and `prune_cache`. The cache file and version are
+  arguments of every call: `tempo`, `mygenres`, `tracklist` and `web` swap `CACHE_DB` and `CACHE_VERSION` at run time.
+  - **One SQLite per process.** Python's `sqlite3` is built into the uv interpreter with its SQLite symbols hidden,
+    and cues, gridfix, traktor, tempo and collection open cache.db with it. A second SQLite copy in the same process
+    on the same file loses POSIX locks when either copy closes the file, which can corrupt it while scan workers
+    write (sqlite.org/howtocorrupt.html, 2.2.1). So the store runs its SQL through a small `Sql` trait: the bindings
+    back it with Python's own connection while Python is the shell (so pytest tests it on real SQL); a `rusqlite`
+    backend comes with the Rust shell (stage 14).
+  - `_recover_key` needs mutagen's audio length: a callback until lofty (stage 5).
+- **`crates/analysis`**, the numeric glue in numpy's exact arithmetic: `window_energy_db`, `main_section_mask`
+  (numpy's percentile interpolation), the pooled means (`mean(axis=0)` adds row by row in float32; a 1-D float32
+  sum is numpy's pairwise sum of each 8192-value reduction buffer, the buffers added in turn), the mood, instrument, voice and extra reductions, `energy_arc`, `energy_curve`
+  (`array_split`), `label_scores`, `dj_genre` and `bpm_fit`, `top_styles`, and `fold_bpm`, `round_bpm`, `camelot`,
+  `fmt_time`, with Python's `round`. The Python functions keep their names and call Rust when the module has it;
+  `python=True` runs the reference. 4b adds `analyze_core` here (needing `nets` and `audio`).
+- **Fixed first, in Python:** `label_scores` looped over `set(e) | set(m)` and summed over a set. String hashes are
+  random per process, so the ratio for MAEST-only styles changed in its last bits from run to run, and so did the
+  order of exactly tied scores in `top_styles`. It now goes in a fixed order (EffNet's classes, then MAEST's), which
+  Rust copies.
+- **Stays in Python for now:** colour and my-genre prediction (sklearn; stages 6 and 7, through 4b's hooks), the
+  mix steps after the timeline (groove summary, highlights, `tracklist.check`, standalone: stage 12, still on
+  `AudioPool`), the tempo stretch (Rubber Band), model download and loading, `settings.json`, tools, training.
+- **Gates:**
+  - `cache` (4a, no audio): on a copy of the real cache.db, every row read by both paths; prune on two copies leaves
+    the same rows; recover moves the same keys; every row written again by Rust into a fresh file gives the same
+    bytes as Python's put, the JSON text included.
+  - `glue` (4a): each file's nets run once, then both glue paths on the same arrays; identical results.
+  - `analyze` (4b): both paths on every track and mix in the same process, each with its own fresh cache.db; the
+    result's `json.dumps` text (key order included, `analysis_seconds` and `analysed_at` left out) and the cache
+    rows identical; the Rust path again on the Python-written cache (the cached-MAEST route) gives the same
+    output. Tracks get Traktor's BPM as `genre_bpm`, as `scan` passes it; mixes a timeline, highlights and, where
+    there is a history file, a tracklist; about 20 tracks also through a tempo view.
+  - A check of the check for each: a changed float, a reordered key and a changed JSON digit are all reported.
 
 ### Stage 8c: Beat This!
 Beat This! comes from CPJKU (MIT code and weights). The final model is 78 MB and the small one 8 MB. It gives
@@ -342,3 +383,40 @@ The trial:
     - KeyCNN on a 5-minute track: the Rust CQT 0.27 s plus the net 0.26 s, against librosa's 0.2 to 0.47 s plus
       numpy's 0.18 s (Accelerate, float32). A tie or slightly slower, but with no librosa import, which costs
       1.66 s per process.
+- **Stage 4a, caches and the numeric glue (November 2026): done. cache.db identical on a copy of the real file, the
+  glue identical on 501 files.**
+  - Code: `crates/store` (cache.db: keys, schema and migration, reads with key recovery, puts, prune; `pyjson`, Python's
+    `json.dumps` and `json.loads` text) and `crates/analysis` (`np`: numpy's and Python's arithmetic; the glue). Both
+    plain Rust, default workspace members.
+    - The store runs its SQL through the `Sql` trait, backed by Python's own sqlite3 connection (`crates/py/src/glue.rs`):
+      the uv interpreter has SQLite built in with its symbols hidden, so a Rust SQLite would be a second copy in the
+      process on the same file (see the plan above).
+    - numpy 1.26's 1-D float32 sum is a pairwise sum per 8192-value reduction buffer (np.getbufsize), the buffers
+      added one after another. Found by the tests at 100,000 values; up to 8192 it is one pairwise sum.
+    - Python's float repr: of two shortest digit strings that both read back, the one nearest the exact value
+      (-1258510170586117.2, where Rust's shortest form gives .3); the store takes the digit count from the shortest
+      form and the digits from exact formatting.
+    - `st_mtime` as CPython builds it (seconds + nanoseconds × 1e-9 in a double) before `int()`, so a time just under
+      a whole second keys the same.
+  - Python: `_cache_key`, `_db`'s schema, `_recover_key`, `prune_cache`, `cache_get`/`cache_put`, `deep_get`/`deep_put`,
+    `maest_cached`, `window_energy_db`, `main_section_mask`, the pooled means (`pool_effnet`, `masked_rows_mean`,
+    `masked_mean`, `mean1d`), the mood, instrument, voice and extra means, `energy_arc`, `energy_curve`,
+    `label_scores`, `top_styles` and `dj_genre` (`GenreRules`, read once per change of dj_genres.json) use Rust when the
+    module has it; `python=True` runs the reference. `label_scores` goes in a fixed order (docs/notes/bugs.md).
+  - Checks:
+    - `dsp/check.py --steps cache` (no audio): keys of every path, every JSON text both ways, every read on two copies
+      and the rows after them, prune on both, every row put again into two fresh files, and the app's own text of
+      every current row. `--steps glue`: each file's EffNet outputs and loudness once, then both glue paths, unrounded
+      means included, styles and genres at 18 BPMs, and every timeline segment (2 min in a mix, 30 s in a track).
+    - A check of the check: 10 planted differences (mood keys reordered, a JSON digit, one blob bit, a read 1e-9 off,
+      two more rows pruned, a mood mean one float step off, scores in another order, a pooled value a float step off,
+      a genre dropped, the energy arc) were all reported. The first round missed the float step in a mood mean, which
+      rounding to 3 places hid, so the unrounded means were added.
+    - `tests/test_analysis_glue.py` and `tests/test_store.py`: the glue on random data (sums up to 1,000,003 values,
+      silence, NaN, ties) and the store on temporary files (migration of an old file, recovery after a tag edit, NFD
+      and conflict-copy paths, times just under a second); skipped on a module older than stage 4. Rust tests: 7.
+    - pytest: 307 passed, 6 skipped.
+  - Gate (MacBook Pro M1 Pro, about 12 min): `check.py --collection --files-from <the 10 latest mixes> --steps glue cache`.
+    - cache: 515 paths' keys, 2,820 JSON texts, 515 paths read (494 hits), 913 rows pruned the same, 1,877 rows put
+      the same, 493 of 493 current rows as the app wrote them.
+    - glue: 501 of 501 files identical (491 tracks, 10 mixes of 26 to 66 minutes).

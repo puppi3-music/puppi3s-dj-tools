@@ -1,0 +1,9 @@
+[package]
+name = "analysis"
+version = "0.5.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+# The analysis pipeline's own arithmetic (docs/RUST.md stage 4): numpy's and Python's exact steps, plain Rust.
+[dependencies]
