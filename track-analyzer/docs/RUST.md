@@ -54,7 +54,7 @@ Read `docs/notes/bugs.md` and the module's notes first.
 
 | # | Stage | Gate |
 |---|---|---|
-| 0 | Workspace (`dsp` as a plain library, `crates/py` for the bindings). Probes: A, TF 2.15 C on Linux against Python TF 2.15; B, TF 2.15 C built for macOS arm64 in CI (fallback: the C API exported by the `tensorflow-macos` wheel's `_pywrap_tensorflow_internal.so`); C, `ffmpeg-next` decoding against PyAV 18.1 | wheel output unchanged; A to C bit-identical, or stop and rethink |
+| 0 | Workspace (`dsp` as a plain library, `crates/py` for the bindings). Probes: A, TF 2.15 C on Linux against Python TF 2.15; B, TF 2.15 C built for macOS arm64 in CI (fallback: the C API exported by the `tensorflow-macos` wheel, which is in its `libtensorflow_cc.2.dylib`); C, `ffmpeg-next` decoding against PyAV 18.1 | wheel output unchanged; A to C bit-identical, or stop and rethink |
 | 1 | Decoding (`analysis.decode`, the reads in `standalone`) | `check.py --steps decode` bit-identical on every file |
 | 2 | Nets: EffNet, MAEST, moods, instruments, voice, extra heads | `check.py --steps nets` bit-identical on every track |
 | 3 | KeyCNN and groove genre (librosa's CQT, STFT, HPSS and chroma in Rust) | KeyCNN key the same on every track, features within 1e-5 |
@@ -92,7 +92,9 @@ The trial:
    through the BPM gate and a rescan. If it doesn't, log it in `docs/notes/tried.md`.
 
 ## Risks
-- The Apple Silicon build of libtensorflow. Probe B in stage 0 decides this.
+- The Apple Silicon build of libtensorflow. Probe B showed that the `tensorflow-macos` 2.15.0 wheel's own
+  library works and is bit-identical. Still open: ship it as is (about 610 MB on disk) or build a smaller one
+  from source in CI, which would need probe B run again.
 - HistGradientBoosting written from scratch (stage 8).
 - Rekordbox's SQLCipher key and ANLZ writes (stage 10), and NML written byte for byte (stage 9).
 - Install size: libtensorflow is about 100 MB, onnxruntime about 20 MB, plus the FFmpeg libraries. They are
@@ -128,4 +130,26 @@ The trial:
     and should pick the same kernels on the same CPU, but that is not checked. A rerun on a native Linux x86_64
     machine would settle it.
   - For stage 1: the raw C API was enough and small. The `tensorflow` crate is still an option for `nets`.
-- **Stage 0, probes B and C:** not started.
+- **Stage 0, probe B (November 2026): TF 2.15 C on macOS arm64 is bit-identical with Python TF 2.15.** The fallback
+  worked, so no source build was needed.
+  - The library: in TF 2.15 the C API is not in `_pywrap_tensorflow_internal.so` (it exports no `TF_*`
+    symbols). It is in the wheel's `libtensorflow_cc.2.dylib`, which exports 309 `TF_*` symbols, all 20 that the
+    probe uses among them. That library needs only `libtensorflow_framework.2.dylib` next to it, libc++ and system
+    frameworks. It has no Python dependency, so it can be unzipped from the wheel and shipped on its own. Size
+    on disk: 570 MB plus 39 MB for the framework.
+  - Code: `scripts/probes/tf-c/run-mac.sh <tracks.txt> <work dir>`, natively, with the app's own `.venv`. It links
+    the wheel's dylibs into `<work>/lib` as `libtensorflow.dylib`, and `build.rs` adds an rpath on macOS. The
+    same `dump.py` and `src/main.rs` as probe A.
+  - Setup: MacBook Pro M1 Pro (8 performance and 2 efficiency cores), macOS 26. `tensorflow-macos==2.15.0`,
+    numpy 1.26.4, Python 3.11, default session options on both sides.
+  - Result: the same 20 tracks as probe A (5.6 min of audio on average) gave the same 292 session runs: 116
+    EffNet, 116 style-head and 60 MAEST runs. Every output was identical in shape and bytes.
+  - Time per track, inside the session run: C 5.3 s, Python 5.2 s. EffNet took 1.10 s against 1.08 s, MAEST
+    4.17 s against 4.08 s, the style head under 0.01 s. That is a tie within noise; a 1-track run before had C
+    ahead. Loading the graphs took 0.0 s (EffNet) and 0.2 s (MAEST). The whole probe (both halves, 20 tracks)
+    took 4 minutes. Same harmless `grad_y` warning as probe A.
+  - Across platforms (an aside, not a gate): for the first track, the Mac's mel inputs to EffNet and MAEST are
+    byte-identical with probe A's Linux ones, but the outputs differ at float rounding: about 1e-6 of the
+    largest value (EffNet, styles, MAEST predictions) and 3e-6 (MAEST embeddings). The CPU kernels differ, so
+    Mac and Linux results were never bit-equal, today included. Each platform stays equal to its own Python.
+- **Stage 0, probe C:** not started.
