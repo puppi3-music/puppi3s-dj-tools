@@ -95,6 +95,8 @@ The trial:
 - The Apple Silicon build of libtensorflow. Probe B showed that the `tensorflow-macos` 2.15.0 wheel's own
   library works and is bit-identical. Still open: ship it as is (about 610 MB on disk) or build a smaller one
   from source in CI, which would need probe B run again.
+- The FFmpeg libraries to ship. Probe C ran on the PyAV wheel's own FFmpeg 8.1.2 build; one built by us must
+  be checked with the probe again (float decoders can change in the last bits with the build).
 - HistGradientBoosting written from scratch (stage 8).
 - Rekordbox's SQLCipher key and ANLZ writes (stage 10), and NML written byte for byte (stage 9).
 - Install size: libtensorflow is about 100 MB, onnxruntime about 20 MB, plus the FFmpeg libraries. They are
@@ -152,4 +154,38 @@ The trial:
     byte-identical with probe A's Linux ones, but the outputs differ at float rounding: about 1e-6 of the
     largest value (EffNet, styles, MAEST predictions) and 3e-6 (MAEST embeddings). The CPU kernels differ, so
     Mac and Linux results were never bit-equal, today included. Each platform stays equal to its own Python.
-- **Stage 0, probe C:** not started.
+- **Stage 0, probe C (November 2026): `ffmpeg-next` decoding is bit-identical with PyAV 18.1.**
+  - The libraries: PyAV 18.1 bundles FFmpeg 8.1.2 (libavcodec 62.28.102); Homebrew's `ffmpeg` is 9.1
+    (libavcodec 63) and its `ffmpeg@8` is 8.1.3, so neither could stand in. The probe links the wheel's own
+    dylibs (`av/.dylibs`), so both halves run the same FFmpeg binaries. Building against them needs headers of
+    the same major.minor: those of the `ffmpeg@8` bottle (62.28.103), unpacked without installing it. The wheel's
+    dylibs keep delocate's placeholder install names (`/DLC/av/.dylibs/...`), which `run-mac.sh` swaps for
+    the real paths with `install_name_tool`.
+  - Code: `scripts/probes/ffmpeg/` (`run-mac.sh <tracks.txt> <work dir>`, natively, with the app's `.venv`).
+    It is its own Cargo workspace, with `ffmpeg-next` 8.1.0 (`codec`, `format` and `filter` only) and `dsp` as a
+    path dependency. `dump.py` runs `analysis.load_audio` and saves the stereo, 44.1 kHz and 16 kHz arrays.
+    `src/main.rs` repeats `_av_decode` call for call: the fresh fixed-point `mp3` decoder; `flags2=+skip_manual`
+    for AAC and Opus; frame and slice threads; PyAV's demux, with its empty packet at the end to drain; PyAV's
+    decode error rules (a receive error after some frames keeps them); AudioResampler's libavfilter graph for u8,
+    s64 and more than 2 channels; the s16/s32 scaling in float32; the Opus length cut. Then come `mono_mix` and
+    `dsp`'s two resamplers with the bindings' defaults.
+  - `make-formats.sh` cuts 45 s from two tracks into every format and layout `_av_decode` treats differently
+    (encoded with Homebrew's ffmpeg 9.1; the encoder doesn't matter). That is FLAC 16-bit and 24-bit/96 kHz; WAV
+    s16 at 48 kHz, s24, s32, f32, f64, u8, mono, mono at 8 kHz and 5.1; AIFF; ALAC 16 and 24-bit; AAC stereo and
+    mono; AC-3 5.1; Opus stereo and mono; Vorbis; WMA; MP3 at 48 kHz, mono at 22.05 kHz and stream-copied; s64
+    PCM in Matroska; and an MP3 damaged with 40 bursts of junk bytes.
+  - Setup: MacBook Pro M1 Pro, macOS 26, Python 3.11, numpy 1.26.4, `track-analyzer-dsp` 0.5.0.
+  - Result: 48 of 48 identical (stereo, 44.1 kHz and 16 kHz arrays, rate and channel count). That is the 20
+    tracks of probes A and B (all MP3, 5.6 min on average), the test collection's only 2 WAVs (short samples)
+    and the 26 format files. On the damaged MP3, 34 packets were skipped as invalid data on both sides.
+  - Check of the check: with the float MP3 decoder swapped in (`PROBE_FLOAT_MP3=1`), both MP3s in a smoke run
+    came out as different (almost every sample, by up to 0.03), and the other formats stayed identical.
+  - Time per track (the 20 tracks): decode Rust 0.41 s against Python 0.43 s; all of `load_audio` 0.48 s against
+    0.49 s. FFmpeg does the work on both sides, so this is a tie. The whole probe (both halves, 48 inputs) took
+    26 s.
+  - Not covered: FFmpeg built by us. The app would ship its own FFmpeg 8.1.2 libraries. Another build
+    (configure flags, compiler, assembly on or off) could change float decoders' last bits (AAC, Opus, Vorbis,
+    AC-3), so the build that ships must be checked with this probe. Linux and Windows are not run either; PyAV's
+    wheels bundle the same version there, so the same probe should carry over.
+  - For stage 1: `ffmpeg-next` 8.1 covers it, with raw `ffi` for the fields it doesn't wrap (`pkt_timebase`,
+    `thread_type` with both kinds, `ch_layout`, `extended_data`).
