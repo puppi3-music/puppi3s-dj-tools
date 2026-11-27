@@ -13,9 +13,14 @@ crate-type = ["cdylib"]
 [dependencies]
 dsp = { path = "../../dsp" }
 audio = { path = "../audio", optional = true }
+nets = { path = "../nets", optional = true }
 pyo3 = { version = "0.30.1", features = ["extension-module"] }
 
 [features]
-# the Rust decoder (crates/audio), linked to FFmpeg 8.1: scripts/dsp-ffmpeg-mac.sh builds it on a Mac. Off in the
+# the Rust decoder (crates/audio), linked to FFmpeg 8.1: scripts/dsp-rust-mac.sh builds it on a Mac. Off in the
 # release wheels until the FFmpeg build to ship is chosen (docs/RUST.md), so they decode with PyAV.
 ffmpeg = ["dep:audio"]
+# the model graphs on the TensorFlow 2.15 C library (crates/nets): scripts/dsp-rust-mac.sh builds it on a Mac, on the
+# tensorflow-macos wheel's library. Off in the release wheels until the libtensorflow to ship is chosen (docs/RUST.md),
+# so they run the graphs on Python TensorFlow.
+tf = ["dep:nets"]

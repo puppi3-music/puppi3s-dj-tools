@@ -1,6 +1,6 @@
 # Decoding audio files with FFmpeg (ffmpeg-next), as `analysis._av_decode` and `standalone.decode_stems` do with
 # PyAV, bit for bit (docs/RUST.md stage 1). It links FFmpeg 8.1 (FFMPEG_DIR with include/ and lib/): on a Mac,
-# scripts/dsp-ffmpeg-mac.sh links it against the PyAV wheel's own FFmpeg 8.1.2 dylibs.
+# scripts/dsp-rust-mac.sh links it against the PyAV wheel's own FFmpeg 8.1.2 dylibs.
 [package]
 name = "audio"
 version = "0.5.0"

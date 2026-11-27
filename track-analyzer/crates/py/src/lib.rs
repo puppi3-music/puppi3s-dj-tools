@@ -247,7 +247,7 @@ fn _max_agreement(candidates: Vec<Vec<f32>>) -> (Vec<f32>, f32) {
 // ---------------------------------------------------------------------------------------------------
 
 /// Float32 samples as a new (writable) bytearray, the Vec freed before numpy wraps it.
-#[cfg(feature = "ffmpeg")]
+#[cfg(any(feature = "ffmpeg", feature = "tf"))]
 fn f32_bytearray(py: Python<'_>, x: Vec<f32>) -> PyResult<Py<PyAny>> {
     let b = pyo3::types::PyByteArray::new_with(py, x.len() * 4, |dst: &mut [u8]| {
         for (d, v) in dst.chunks_exact_mut(4).zip(&x) {
@@ -290,6 +290,60 @@ fn ffmpeg_version() -> String {
     audio::ffmpeg_version()
 }
 
+// The model graphs (crates/nets, TensorFlow 2.15 C): only in a module built with the `tf` feature (docs/RUST.md
+// stage 2).
+// ---------------------------------------------------------------------------------------------------
+
+#[cfg(feature = "tf")]
+fn nets_err(e: nets::Error) -> PyErr {
+    match e {
+        nets::Error::NotFound(s) => pyo3::exceptions::PyFileNotFoundError::new_err(s),
+        nets::Error::Other(s) => pyo3::exceptions::PyRuntimeError::new_err(s),
+    }
+}
+
+/// A frozen graph (.pb) in a TensorFlow 2.15 C session, as `analysis._session` makes one on Python TensorFlow.
+#[cfg(feature = "tf")]
+#[pyclass(frozen)]
+struct TfSession(nets::Session);
+
+#[cfg(feature = "tf")]
+#[pymethods]
+impl TfSession {
+    #[new]
+    fn new(py: Python<'_>, pb: std::path::PathBuf) -> PyResult<Self> {
+        py.detach(|| nets::Session::load(&pb)).map(TfSession).map_err(nets_err)
+    }
+
+    /// One session run. feeds: (tensor name, C-contiguous float32 array) pairs; outputs: tensor names ("op" or
+    /// "op:i"). Returns (float32 bytearray, shape) per output.
+    fn run(&self, py: Python<'_>, feeds: Vec<(String, Bound<'_, PyAny>)>, outputs: Vec<String>)
+        -> PyResult<Vec<(Py<PyAny>, Vec<i64>)>> {
+        let mut data = Vec::with_capacity(feeds.len());
+        for (name, arr) in &feeds {
+            let buf = PyBuffer::<f32>::get(arr)?;
+            if !buf.is_c_contiguous() {
+                return Err(PyValueError::new_err(format!("feed {name}: expected a C-contiguous float32 array")));
+            }
+            let shape: Vec<i64> = buf.shape().iter().map(|&d| d as i64).collect();
+            data.push((name.as_str(), shape, buf.to_vec(py)?));
+        }
+        let got = py.detach(|| {
+            let f: Vec<(&str, &[i64], &[f32])> = data.iter().map(|(n, s, d)| (*n, s.as_slice(), d.as_slice())).collect();
+            let o: Vec<&str> = outputs.iter().map(String::as_str).collect();
+            self.0.run(&f, &o)
+        }).map_err(nets_err)?;
+        got.into_iter().map(|t| Ok((f32_bytearray(py, t.data)?, t.shape))).collect()
+    }
+}
+
+/// The TensorFlow C library's version.
+#[cfg(feature = "tf")]
+#[pyfunction]
+fn tf_version() -> String {
+    nets::version()
+}
+
 #[pymodule]
 fn track_analyzer_dsp(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(loudness_ebur128, m)?)?;
@@ -313,6 +367,11 @@ fn track_analyzer_dsp(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_function(wrap_pyfunction!(decode_audio, m)?)?;
         m.add_function(wrap_pyfunction!(decode_stems, m)?)?;
         m.add_function(wrap_pyfunction!(ffmpeg_version, m)?)?;
+    }
+    #[cfg(feature = "tf")]
+    {
+        m.add_class::<TfSession>()?;
+        m.add_function(wrap_pyfunction!(tf_version, m)?)?;
     }
     Ok(())
 }

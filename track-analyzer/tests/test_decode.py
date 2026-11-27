@@ -1,6 +1,6 @@
 """The Rust decoder (crates/audio, docs/RUST.md stage 1) against PyAV, bit for bit, on short files in every format
 and layout `_av_decode` treats differently, encoded here with PyAV, and on a made-up stem file. Skipped when the
-installed track_analyzer_dsp was built without it (the release wheels; scripts/dsp-ffmpeg-mac.sh builds it)."""
+installed track_analyzer_dsp was built without it (the release wheels; scripts/dsp-rust-mac.sh builds it)."""
 
 from fractions import Fraction
 from pathlib import Path

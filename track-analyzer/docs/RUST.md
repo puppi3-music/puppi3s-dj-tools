@@ -232,3 +232,52 @@ The trial:
     - An hour-long FLAC mix: 3.0 s against 3.5 s.
     - A stem file: 1.25 s against 1.86 s. PyAV builds a numpy array per frame there, which is where the
       difference comes from.
+- **Stage 2, nets (November 2026): done. The graphs on TensorFlow 2.15 C are bit-identical with Python TF on every
+  track.**
+  - Code: `crates/nets`, the probe A/B code as a library: `Session::load(pb)` imports a frozen graph with no name
+    prefix into a session with default options, as `analysis._session` does, and `run(feeds, outputs)` takes and
+    gives float32 tensors. It calls the raw C API (24 `extern "C"` functions, no crate), frees what it allocates,
+    and returns errors instead of panicking: a missing file, a graph TF can't import, an operation or output index
+    the graph doesn't have, a shape that doesn't fit the data, a TF error in the run, an output that isn't float32.
+    Like `crates/audio`, it is a workspace member but not a default member, so a plain `cargo build` doesn't need
+    libtensorflow. It links `-ltensorflow` from `LIBTENSORFLOW`.
+  - Bindings: an optional `tf` feature of `crates/py` adds the class `TfSession(pb)` with `run([(name, array)],
+    [names])`, which gives (bytearray, shape) per output, and `tf_version()`. The run releases the GIL. Errors are
+    FileNotFoundError for a missing file and RuntimeError otherwise.
+  - Python: `analysis._session` uses `TfSession` when the module has it, and Python TF otherwise.
+    `analysis.nets_runtime()` says which one is in use. Python TF is then never imported, so loading the models
+    is quicker (Time, below). `Graph` and `Head` keep their reshaping and 64-row batching in Python for now (stage 4
+    ports their callers), and `python_tf=True` forces Python TF, the reference.
+  - The library on a Mac: the module links the `tensorflow-macos` wheel's `libtensorflow_cc.2.dylib` by its
+    install name (`@rpath/libtensorflow_cc.2.dylib`), with an rpath to the wheel's folder
+    (`@loader_path/../tensorflow`). Python TF loads the same file, so a process that has both (check.py) holds one
+    copy of the library.
+  - Build on a Mac: `sh scripts/dsp-rust-mac.sh` (it was `dsp-ffmpeg-mac.sh`) now builds the module with both
+    optional features, `ffmpeg` and `tf`, since building with one would drop the other's functions.
+    `sh scripts/dsp-rust-mac.sh test` runs `cargo test -p audio -p nets`.
+  - Not switched on yet: the release wheels are built without the feature, so the app still runs the graphs on
+    Python TF. Switching on waits for the libtensorflow-to-ship decision (Risks).
+  - Checks:
+    - `dsp/check.py --steps nets` compares each graph as the analyzer runs it with Essentia's copy, as before.
+      When the analyzer runs on TF C, it also compares with a Python TF copy, bit for bit.
+    - A check of the check: one style-head value moved by one float step was reported against both Essentia and
+      Python TF.
+    - `tests/test_nets.py` builds two small graphs with Python TF (a dense layer with a softmax and a second
+      output, and a convolution on a 4-D input with two outputs, the way MAEST is fed) and compares Rust with
+      Python TF on 1 to 300 rows, around the 64-row batch. It also checks the errors. It is skipped without the
+      feature.
+    - Rust tests run a GraphDef written out by hand (two placeholders, Square and AddV2) and the errors.
+    - pytest: 284 passed, 6 skipped.
+  - Gate (MacBook Pro M1 Pro, the tensorflow-macos 2.15.0 wheel's library): `check.py --collection --files-from
+    <53 mixes> --steps nets` took 1 h 53 min, 2 processes for tracks and 1 for mixes.
+    - Test signals: all 12 graphs identical with Essentia and with Python TF. That is EffNet, the style head, 6
+      mood heads, instruments, vocals, approachability, engagement and MAEST, on 1 to 300 random rows and on
+      5 s to 95 s of noise.
+    - 544 of 544 files identical with both Essentia and Python TF, on every graph: EffNet on every patch, every
+      head on its embeddings, and both MAEST outputs on every 30 s patch. That is 502 tracks (the collection and
+      the 11 recordings under 12 minutes) and 42 mixes over 12 minutes.
+  - Time (10 tracks of 4.7 min on average, the machine idle, each run twice in alternating order):
+    - Running the graphs is a tie, as in probe B. EffNet plus the style head took 0.71 s per track on both, and
+      MAEST 2.85 s against 2.84 s.
+    - Loading EffNet, the style head and MAEST in a fresh process took 0.8 s, against 2.1 s for Python TF,
+      including its import. Every scan worker and every check.py process saves that time.

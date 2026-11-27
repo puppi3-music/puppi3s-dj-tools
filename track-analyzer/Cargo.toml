@@ -1,8 +1,9 @@
 # The track analyzer's Rust code (docs/RUST.md). `dsp/` is the DSP library; `crates/py` is the Python module
 # (`track_analyzer_dsp`, built from dsp/pyproject.toml), which the Python app calls until its shell is Rust too.
 [workspace]
-members = ["dsp", "crates/py", "crates/audio"]
-# crates/audio links FFmpeg (FFMPEG_DIR): built only when asked for (-p audio, or crates/py's ffmpeg feature)
+members = ["dsp", "crates/py", "crates/audio", "crates/nets"]
+# crates/audio links FFmpeg (FFMPEG_DIR), crates/nets libtensorflow (LIBTENSORFLOW): built only when asked for
+# (-p audio / -p nets, or crates/py's ffmpeg / tf features)
 default-members = ["dsp", "crates/py"]
 resolver = "3"
 

@@ -11,9 +11,10 @@ and Linux x86_64). Run after any change to dsp/, decode or the model graphs:
     uv run python dsp/check.py --collection    # also every scanned track and every file given with --files
     uv run python dsp/check.py --files-from mixes.txt   # files listed one per line (names with spaces are fine)
     uv run python dsp/check.py --collection --steps linear   # only the step you changed: much faster
-    .venv/bin/python dsp/check.py --collection --steps decode --stems <stems folder>
-                                               # after scripts/dsp-ffmpeg-mac.sh: the Rust decoder against
-                                               # Essentia and PyAV, and the stem reader against PyAV
+    .venv/bin/python dsp/check.py --collection --steps decode nets --stems <stems folder>
+                                               # after scripts/dsp-rust-mac.sh: the Rust decoder against
+                                               # Essentia and PyAV, the stem reader against PyAV, and the
+                                               # graphs on TensorFlow C against Essentia and Python TensorFlow
                                                # (not `uv run`, which would put the release wheel back)
 
 Each step is compared bit for bit, except where ours computes libm calls more exactly than Essentia's macOS build (the
@@ -22,7 +23,7 @@ tolerance (TOL; the BPM within the user's gate) and are counted as "close". Prin
 if there is any. A Rust step only replaces Essentia's while this passes on the whole test collection; run every step (the default) before a release. Most of the time goes
 into Essentia's own slow steps (about a minute per hour-long mix), so check only what changed while working.
 Tracks run --workers at a time; files over 12 minutes (mixes, ~1.3 GB each in memory) --mix-workers. With nets each
-process holds every model twice (~5 GB), so fewer run at once. Compare on a Mac: Essentia's arm64 build fuses multiply-adds that its
+process holds every model twice (~5 GB; three times with TensorFlow C), so fewer run at once. Compare on a Mac: Essentia's arm64 build fuses multiply-adds that its
 Linux x86_64 build doesn't, and the Rust loudness follows the Mac's (docs/WINDOWS.md).
 """
 
@@ -209,7 +210,7 @@ def stems(root: str, workers: int) -> int:
     from dj_track_analyzer import analysis as a
 
     if not hasattr(a.dsp(), "decode_stems"):
-        print("stems: skipped (this track_analyzer_dsp has no Rust decoder: scripts/dsp-ffmpeg-mac.sh builds one)")
+        print("stems: skipped (this track_analyzer_dsp has no Rust decoder: scripts/dsp-rust-mac.sh builds one)")
         return 0
     paths = sorted(str(p) for p in Path(root).rglob("*.stem.mp4"))
     print(f"stems: {len(paths)} files, {workers} at a time", flush=True)
@@ -328,8 +329,9 @@ _nets = {}
 
 
 def _net_pairs():
-    """(name, the analyzer's model as it loads it, Essentia's copy) for every downloaded graph; the analyzer's run on
-    Python TensorFlow (analysis.Graph / Head)."""
+    """(name, the analyzer's model as it loads it, Essentia's copy, a Python TensorFlow copy or None) for every
+    downloaded graph. The analyzer's run on the TensorFlow C library when the module has it (then also compared with
+    Python TensorFlow, what ran them before), otherwise on Python TensorFlow (analysis.Graph / Head)."""
     from dj_track_analyzer import analysis as a
 
     if not _nets:
@@ -338,7 +340,9 @@ def _net_pairs():
         ours += [("instruments", a.instrument_model()), ("vocals", (a.voice_model() or (None,))[0])]
         ours += [(h, m) for h, m in a.extra_heads().items()]
         ours.append(("maest", (a.maest_model() or {}).get("model")))
-        _nets["pairs"] = [(n, m, _essentia_copy(m)) for n, m in ours if m is not None]
+        rust = "Rust" in a.nets_runtime()
+        _nets["pairs"] = [(n, m, _essentia_copy(m), type(m)(*m.args, python_tf=True) if rust else None)
+                          for n, m in ours if m is not None]
     return _nets["pairs"]
 
 
@@ -352,27 +356,33 @@ def _diff(name, mine, ref) -> str | None:
 
 
 def _nets_diff(mono16, emb=None) -> list[str]:
-    """Each graph on Python TensorFlow vs Essentia's TensorFlow, on the same input: EffNet on mono16's patches, the
-    heads on Essentia's embeddings (or emb), MAEST on its 30 s patches. Lists what differs."""
+    """Each graph as the analyzer runs it vs Essentia's TensorFlow (and vs Python TensorFlow when the analyzer's run
+    on TensorFlow C), on the same input: EffNet on mono16's patches, the heads on Essentia's embeddings (or emb),
+    MAEST on its 30 s patches. Lists what differs."""
     from dj_track_analyzer import analysis as a
 
     out = []
-    for name, mine, ref in _net_pairs():
+    for name, mine, ref, py in _net_pairs():
+        refs = [("", ref)] + ([(" (vs Python TF)", py)] if py is not None else [])
         if name == "effnet":
             if mono16 is None:
                 continue
+            got = a.effnet_embeddings(mono16, model=mine)
             emb = a.effnet_embeddings(mono16, model=ref)
-            out.append(_diff(name, a.effnet_embeddings(mono16, model=mine), emb))
+            out += [_diff(name + say, got, emb if r is ref else a.effnet_embeddings(mono16, model=r)) for say, r in refs]
         elif name == "maest":
             if mono16 is None:
                 continue
             m = a.maest_model()
             for k, patch in enumerate(a._maest_patches(a._maest_audio(mono16))):
                 feed = {m["input"]: patch[None, None, :, :].copy()}
-                got, want = mine.run(feed), ref.run(feed)
-                out += [_diff(f"maest patch {k} {o}", got[o], want[o]) for o in mine.outputs]
+                got = mine.run(feed)
+                for say, r in refs:
+                    want = r.run(feed)
+                    out += [_diff(f"maest patch {k} {o}{say}", got[o], want[o]) for o in mine.outputs]
         elif emb is not None and len(emb):
-            out.append(_diff(name, mine(emb), ref(emb)))
+            got = mine(emb)
+            out += [_diff(name + say, got, r(emb)) for say, r in refs]
     return [d for d in out if d]
 
 
@@ -748,6 +758,11 @@ def main() -> None:
         from dj_track_analyzer import analysis as a
 
         print("decoder:", a.decoder(), "(Rust: also compared with PyAV bit for bit)" if "Rust" in a.decoder() else "", flush=True)
+    if "nets" in args.steps:
+        from dj_track_analyzer import analysis as a
+
+        print("nets:", a.nets_runtime(), "(also compared with Python TensorFlow bit for bit)" if "Rust" in a.nets_runtime() else "",
+              flush=True)
     with ProcessPoolExecutor(1) as ex:  # its own process, so the models it loads don't stay in this one
         bad = ex.submit(test_signals, args.steps).result()
     paths = list(args.files)

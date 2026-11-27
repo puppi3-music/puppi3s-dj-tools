@@ -144,7 +144,8 @@ TF_VERSION = "2.15.0"  # the version Essentia bundled; another one may change th
 
 def tensorflow():
     """Python TensorFlow 2.15, imported on first use (it takes a few seconds). Graph and Head run the models on it,
-    bit for bit as Essentia's own TensorFlow (docs/WINDOWS.md stage 4)."""
+    bit for bit as Essentia's own TensorFlow (docs/WINDOWS.md stage 4), unless the module has the TensorFlow C
+    library built in (_session; then this is never imported)."""
     global _tf
     if _tf is None:
         os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")  # no start-up chatter on stderr
@@ -161,7 +162,37 @@ def _tensor(name: str) -> str:
     return name if ":" in name else name + ":0"
 
 
-def _session(pb):
+class _RustSession:
+    """A graph on the TensorFlow 2.15 C library (crates/nets, in a module built with the `tf` feature; docs/RUST.md
+    stage 2), run like a Python TF session: run(fetches, {name: array}), a list of names giving a list of arrays.
+    Bit for bit as Python TF on the same machine."""
+
+    def __init__(self, sess):
+        self._sess = sess
+
+    def run(self, fetches, feeds: dict):
+        names = [fetches] if isinstance(fetches, str) else list(fetches)
+        got = self._sess.run([(k, np.ascontiguousarray(v, dtype=np.float32)) for k, v in feeds.items()], names)
+        out = [np.frombuffer(buf, np.float32).reshape(shape) for buf, shape in got]  # writable, no copy
+        return out[0] if isinstance(fetches, str) else out
+
+
+def nets_runtime() -> str:
+    """What runs the model graphs: "Rust (TensorFlow C <version>)" or "Python TensorFlow <version>"."""
+    m = dsp()
+    if hasattr(m, "TfSession"):
+        return f"Rust (TensorFlow C {m.tf_version()})"
+    return f"Python TensorFlow {TF_VERSION}"
+
+
+def _session(pb, python_tf: bool = False):
+    """A session on a frozen graph: on the TensorFlow C library when the module has it, otherwise (or with
+    python_tf, the reference dsp/check.py compares with) on Python TensorFlow."""
+    m = dsp()
+    if not python_tf and hasattr(m, "TfSession"):
+        if m.tf_version() != TF_VERSION:
+            raise RuntimeError(f"TensorFlow C {m.tf_version()} is built in; the models need {TF_VERSION}")
+        return _RustSession(m.TfSession(str(pb)))
     tf = tensorflow()
     graph = tf.Graph()
     with graph.as_default():
@@ -173,11 +204,12 @@ def _session(pb):
 
 class Graph:
     """A frozen model graph with named inputs and outputs, as Essentia's TensorflowPredict: run({input: array})
-    → {output: array}. args: what it was made from, so dsp/check.py can make Essentia's copy."""
+    → {output: array}. args: what it was made from, so dsp/check.py can make Essentia's copy. python_tf: on Python
+    TensorFlow even when the TensorFlow C library is built in (_session)."""
 
-    def __init__(self, pb, inputs: list[str], outputs: list[str]):
+    def __init__(self, pb, inputs: list[str], outputs: list[str], python_tf: bool = False):
         self.args, self.outputs = (pb, list(inputs), list(outputs)), list(outputs)
-        self._sess = _session(pb)
+        self._sess = _session(pb, python_tf)
 
     def run(self, feeds: dict) -> dict:
         # as TensorflowPredict: inputs lose their size-1 axes after the batch, outputs get size-1 axes after it up
@@ -191,13 +223,13 @@ class Graph:
 
 class Head:
     """A classification head on (rows, features), as Essentia's TensorflowPredict2D: batches of 64 rows, the last
-    one shorter (any other batching changes the last bits)."""
+    one shorter (any other batching changes the last bits). python_tf: as Graph's."""
 
     BATCH = 64
 
-    def __init__(self, pb, input: str, output: str):
+    def __init__(self, pb, input: str, output: str, python_tf: bool = False):
         self.args, self.input, self.output = (pb, input, output), _tensor(input), _tensor(output)
-        self._sess = _session(pb)
+        self._sess = _session(pb, python_tf)
 
     def __call__(self, x: np.ndarray) -> np.ndarray:
         x = np.ascontiguousarray(x, dtype=np.float32)

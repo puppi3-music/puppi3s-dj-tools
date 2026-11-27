@@ -49,8 +49,8 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
   call for call (ffmpeg-next 8.1); `crates/py`'s `ffmpeg` feature adds `decode_audio`/`decode_stems`/`ffmpeg_version`
   to the module, and `analysis.decode`/`standalone.decode_stems` use them when they're there (`analysis.decoder()`
   says which), else PyAV. Release wheels are built without it until the FFmpeg build to ship is chosen. On a Mac,
-  `sh scripts/dsp-ffmpeg-mac.sh` builds it into .venv on PyAV's own FFmpeg 8.1.2 dylibs (headers from the
-  `ffmpeg@8` bottle, install names pointed at `av/.dylibs`; `... test` runs `cargo test -p audio`); run things with
+  `sh scripts/dsp-rust-mac.sh` builds it (with the nets, below) into .venv on PyAV's own FFmpeg 8.1.2 dylibs (headers from the
+  `ffmpeg@8` bottle, install names pointed at `av/.dylibs`; `... test` runs `cargo test -p audio -p nets`); run things with
   `.venv/bin/python`, since `uv run`/`uv sync` put the release wheel back. `check.py --steps decode` then checks it
   against Essentia and PyAV (bit for bit), `--stems DIR` every stem file against PyAV; `tests/test_decode.py`
   checks 17 formats/layouts, a damaged MP3 and a stem file. Every model graph goes through `analysis.Graph` (= TensorflowPredict:
@@ -59,3 +59,12 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
   (`analysis.tensorflow()`; pyproject.toml also names tensorflow-macos/-intel: uv's lock misses them); bit-identical
   to Essentia's, same speed (stage 4; `dsp/check.py --steps nets`). onnxruntime (tf2onnx) isn't identical
   (MAEST embeddings off by up to 5e-4) and is slower on MAEST.
+  Rust nets (docs/RUST.md stage 2): `crates/nets` runs the same frozen graphs on the TensorFlow 2.15 C API (raw
+  `extern "C"`, no crate; imported with no prefix, default session options, as `analysis._session`); `crates/py`'s `tf`
+  feature adds `TfSession(pb).run([(name, array)], [names])` and `tf_version`, and `_session` uses it when it's there
+  (`analysis.nets_runtime()` says which; Python TF is then never imported), else Python TF. `Graph`/`Head` keep their
+  reshaping and batching in Python; `python_tf=True` forces Python TF (check.py's reference). On a Mac the module links
+  the tensorflow-macos wheel's `libtensorflow_cc.2.dylib` (it exports the C API) through an rpath to the wheel's
+  folder, so Python TF and the module share one copy in a process. Release wheels are built without it until the
+  libtensorflow to ship is chosen. `check.py --steps nets` then compares each graph with Essentia and Python TF bit for
+  bit; `tests/test_nets.py` compares small graphs made with Python TF.
