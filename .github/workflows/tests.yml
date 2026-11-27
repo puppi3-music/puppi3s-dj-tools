@@ -5,7 +5,7 @@ name: tests
 on:
   push:
     branches: [main, windows-port]
-    paths: ["track-analyzer/**", ".github/workflows/tests.yml", "!track-analyzer/docs/**", "!track-analyzer/dsp/**"]
+    paths: ["track-analyzer/**", ".github/workflows/tests.yml", "!track-analyzer/docs/**", "!track-analyzer/dsp/**", "!track-analyzer/crates/**", "!track-analyzer/Cargo.*"]
   pull_request:  # every pull request: main requires these checks before a merge
   workflow_dispatch:
   workflow_call:  # release.yml runs the same tests before a release

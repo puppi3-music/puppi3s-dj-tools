@@ -24,3 +24,6 @@ data/
 
 # Docker data (compose.yaml, TRACK_ANALYZER_DATA default)
 data-docker/
+
+# Rust build output (the workspace in Cargo.toml)
+/target/

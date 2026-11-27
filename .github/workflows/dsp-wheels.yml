@@ -1,16 +1,16 @@
 name: Build track-analyzer-dsp wheels
 
-# Builds the Rust DSP module (track-analyzer/dsp) for every platform the analyzer supports, so nobody
+# Builds the Rust module (track-analyzer/dsp, bindings in crates/py) for every platform the analyzer supports, so nobody
 # needs Rust installed. Every push that touches dsp/ builds and keeps the wheels as an artifact; a tag
 # dsp-v<version> also attaches them to a GitHub release, where `uv sync` finds them.
 
 on:
   push:
     branches: [main]
-    paths: ["track-analyzer/dsp/**", ".github/workflows/dsp-wheels.yml"]
+    paths: ["track-analyzer/dsp/**", "track-analyzer/crates/**", "track-analyzer/Cargo.*", ".github/workflows/dsp-wheels.yml"]
     tags: ["dsp-v*"]
   pull_request:
-    paths: ["track-analyzer/dsp/**"]
+    paths: ["track-analyzer/dsp/**", "track-analyzer/crates/**", "track-analyzer/Cargo.*"]
   workflow_dispatch:
 
 permissions:

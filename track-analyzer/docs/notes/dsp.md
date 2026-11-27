@@ -35,7 +35,7 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
   release). While working, `--steps <changed step>` (~3 min: Essentia's own steps are most of the time).
   uv installs the wheels CI attaches to the `dsp-v<version>` release (`.github/workflows/dsp-wheels.yml`; the
   `dsp` index in pyproject.toml). After changing dsp/: `cd dsp && VIRTUAL_ENV=../.venv maturin develop --release
-  --uv` (needs Rust; `uv sync` puts the release wheel back), then bump the version in dsp/Cargo.toml +
+  --uv` (needs Rust; `uv sync` puts the release wheel back), then bump the version in dsp/Cargo.toml + crates/py/Cargo.toml +
   dsp/pyproject.toml, tag `dsp-v<version>`, and update the version + index URL in pyproject.toml. Plan:
   docs/WINDOWS.md.
   Essentia's `AudioLoader` (checked 2026-10, docs/WINDOWS.md stage 0): MP3 via FFmpeg's fixed-point `mp3`

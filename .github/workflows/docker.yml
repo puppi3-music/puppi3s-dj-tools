@@ -5,9 +5,9 @@ name: docker
 on:
   push:
     branches: [main]
-    paths: ["track-analyzer/**", ".github/workflows/docker.yml", "!track-analyzer/docs/**", "!track-analyzer/dsp/**"]
+    paths: ["track-analyzer/**", ".github/workflows/docker.yml", "!track-analyzer/docs/**", "!track-analyzer/dsp/**", "!track-analyzer/crates/**", "!track-analyzer/Cargo.*"]
   pull_request:
-    paths: ["track-analyzer/**", ".github/workflows/docker.yml", "!track-analyzer/docs/**", "!track-analyzer/dsp/**"]
+    paths: ["track-analyzer/**", ".github/workflows/docker.yml", "!track-analyzer/docs/**", "!track-analyzer/dsp/**", "!track-analyzer/crates/**", "!track-analyzer/Cargo.*"]
   workflow_dispatch:
 
 # A new push to the same pull request (or branch) cancels the smoke run still going for the previous one
