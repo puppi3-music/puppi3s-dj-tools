@@ -359,6 +359,20 @@ def stems_dir() -> Path | None:
     return Path(d) if d and os.path.isdir(d) else None
 
 
+def _stem_names(f: Path, python: bool = False) -> tuple[str, str]:
+    """A stem file's MP4 artist and title ("" where missing): crates/tags, or mutagen with python=True (or on a
+    module built before stage 5). Raises where the file can't be read."""
+    from .collection import _rust_tags
+
+    rs = _rust_tags(f, False, python)
+    if rs is not None:
+        return (rs.raw_first("\xa9ART") or "", rs.raw_first("\xa9nam") or "") if rs else ("", "")
+    import mutagen
+
+    t = mutagen.File(f) or {}
+    return (t.get("\xa9ART") or [""])[0], (t.get("\xa9nam") or [""])[0]
+
+
 def find_stem(p: Path) -> Path | None:
     """The stem file made from this track, matched by artist and title tags (the stem file's name is an ID Traktor
     keeps outside the collection)."""
@@ -373,12 +387,17 @@ def find_stem(p: Path) -> Path | None:
         idx = {}
         for f in files:
             try:
-                t = mutagen.File(f) or {}
-                idx[(_norm((t.get("\xa9ART") or [""])[0]), _norm((t.get("\xa9nam") or [""])[0]))] = f
+                idx[tuple(_norm(v) for v in _stem_names(f))] = f
             except Exception:
                 continue
         _stem_index.update(sig=sig, idx=idx)
+    from .collection import _rust_tags
+
     try:
+        rs = _rust_tags(p, True)
+        if rs is not None:
+            artist, title = (rs.easy_first("artist"), rs.easy_first("title")) if rs else (None, None)
+            return _stem_index["idx"].get((_norm(artist or ""), _norm(title or "")))
         t = mutagen.File(p, easy=True) or {}
     except Exception:
         return None

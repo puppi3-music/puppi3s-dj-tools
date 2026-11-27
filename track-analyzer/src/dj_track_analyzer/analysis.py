@@ -1100,7 +1100,11 @@ def _db(python: bool = False) -> sqlite3.Connection:
     return con
 
 
-def _audio_length(p: Path) -> float | None:
+def _audio_length(p: Path, python: bool = False) -> float | None:
+    """mutagen's audio length of the file (None where it can't tell): crates/tags, or mutagen with python=True."""
+    length = _rust("audio_length", python)
+    if length is not None:
+        return length(str(p))
     try:
         import mutagen
 
@@ -2470,10 +2474,12 @@ def collect_training_set(folder: str) -> dict[str, list[Path]]:
     return sets
 
 
-def collect_tagged_set(folder: str) -> dict[str, list[Path]]:
+def collect_tagged_set(folder: str, python: bool = False) -> dict[str, list[Path]]:
     """Every audio file under `folder` (subfolders too), grouped by the genre in its own tag (ID3 TCON, MP4 ©gen,
     Vorbis GENRE). Only the first genre counts when a tag holds several ("A / B", "A; B"). Untagged files are skipped."""
     import mutagen
+
+    from .collection import _rust_tags
 
     root = Path(os.path.expanduser(folder)).resolve()
     if not root.is_dir():
@@ -2483,8 +2489,12 @@ def collect_tagged_set(folder: str) -> dict[str, list[Path]]:
         if f.suffix.lower() not in AUDIO_EXTS or f.name.startswith(("._", ".")):
             continue
         try:
-            t = mutagen.File(f, easy=True)
-            g = (t.tags.get("genre") or [None])[0] if t and t.tags else None
+            rs = _rust_tags(f, True, python)
+            if rs is not None:
+                g = rs and rs.easy_first("genre")
+            else:
+                t = mutagen.File(f, easy=True)
+                g = (t.tags.get("genre") or [None])[0] if t and t.tags else None
         except Exception:
             g = None
         g = re.split(r"\s*[/;]\s*", str(g).strip())[0].strip() if g else ""

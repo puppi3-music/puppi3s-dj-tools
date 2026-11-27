@@ -33,7 +33,7 @@ keep their paths. New crates go in `crates/`.
   module it replaces becomes a thin wrapper. The wheel is still built from `dsp/pyproject.toml`
   (`manifest-path`).
 - Added per stage: `nets` (TF C API through the `tensorflow` crate; `ort` for Demucs), `audio` (decoding
-  with `ffmpeg-next`, tags with `lofty`), `features` (librosa's CQT, STFT, HPSS and chroma, KeyCNN, the
+  with `ffmpeg-next`), `tags` (own code: mutagen's tag layouts byte for byte, which lofty can't give), `features` (librosa's CQT, STFT, HPSS and chroma, KeyCNN, the
   groove-genre window features; plain Rust, so in every build), `ml` (scaler, PCA, logistic
   and ridge regression with CV, KNN, isotonic, HistGradientBoosting, folds, rank statistics, NNLS, Butterworth
   SOS filters; models saved as JSON), `store` (`cache.db`, `collection.db`, `settings.json` in the same schemas
@@ -62,7 +62,7 @@ Read `docs/notes/bugs.md` and the module's notes first.
 | 3 | KeyCNN and groove genre (librosa's CQT, STFT, HPSS and chroma in Rust) | KeyCNN key the same on every track, features within 1e-5 |
 | 4a | Caches and the numeric glue: `crates/store` (cache.db) and the pure parts of `analysis.py` in `crates/analysis` (plan below) | `check.py --steps cache` identical on a copy of the real cache.db; `--steps glue` identical on every track and mix |
 | 4b | `analyze_file` itself (the rest of `analysis.py` except training): `analyze_core` with hooks for what later stages port, the mix timeline on threads | `check.py --steps analyze`: the whole output identical on every track and mix segment; no `CACHE_VERSION` bump |
-| 5 | Tags (mutagen to lofty: `tag`, `untag`, comments) | tag bytes identical on the test library and on copies of real files |
+| 5 | Tags (mutagen to an own `crates/tags`: `tag`, `untag`, names, comments, audio length) in every format of `AUDIO_EXTS` | `check.py --steps tags`: whole files identical after write and untag on copies of the real files, the test library and synthetic files of each format; reads and lengths identical |
 | 6 | The `ml` crate, plus a one-off export of the joblib models (starter and personal) to JSON | each algorithm against sklearn on fixtures; CV scores as good or better |
 | 7 | Colours, hype, set plans, genre training, own genres | CV scores as good or better; Starter/Both/Mine switch unchanged |
 | 8 | Cues and grids (HistGradientBoosting). 8b: Demucs as ONNX for loop parts. 8c (optional): Beat This! trial | cue hit rate as good or better; grids check identical; loop-parts scores; 8c adopted only if it measures better |
@@ -105,7 +105,7 @@ collected here as the stages go:
     write (sqlite.org/howtocorrupt.html, 2.2.1). So the store runs its SQL through a small `Sql` trait: the bindings
     back it with Python's own connection while Python is the shell (so pytest tests it on real SQL); a `rusqlite`
     backend comes with the Rust shell (stage 14).
-  - `_recover_key` needs mutagen's audio length: a callback until lofty (stage 5).
+  - `_recover_key` needs mutagen's audio length: a callback, which since stage 5 runs crates/tags' `audio_length`.
 - **`crates/analysis`**, the numeric glue in numpy's exact arithmetic: `window_energy_db`, `main_section_mask`
   (numpy's percentile interpolation), the pooled means (`mean(axis=0)` adds row by row in float32; a 1-D float32
   sum is numpy's pairwise sum of each 8192-value reduction buffer, the buffers added in turn), the mood, instrument, voice and extra reductions, `energy_arc`, `energy_curve`
@@ -454,3 +454,72 @@ The trial:
   - Gate (MacBook Pro M1 Pro, 1 h 52 min): `check.py --collection --files-from <the 10 latest mixes> --steps analyze`:
     521 of 521 runs identical (491 tracks, 20 of them also at 145, 10 mixes of 26 to 66 minutes, every one with its
     tracklist), the cached-MAEST route included. No `CACHE_VERSION` change.
+- **Stage 5, tags, part 1 (November 2026): MP3, WAV/AIFF, FLAC and their lengths done; MP4, Ogg/Opus, ASF in part 2.**
+  - Code: `crates/tags` (plain Rust, in every build; one dependency, `miniz_oxide` for zlib-compressed ID3 frames), a port
+    of mutagen 1.48.1, not lofty (lofty can't give mutagen's bytes):
+    - `id3/`: every frame class as mutagen's spec lists (table-driven, `frames.rs`), so each frame gets its HashKey and
+      its v2.4 bytes: loading v2.2 to v2.4 (v2.2 classes upgraded, frame flags, unsynchronisation, the iTunes
+      non-syncsafe sizes guess, extended headers), same-key merges (TextFrames join, APIC salts its key), the ID3v1
+      merge, `update_to_v24` (TYER/TDAT/TIME to TDRC, TORY, IPLS, the dropped frames, TCON's genre parsing, APIC's
+      PNG/JPG mimes); saving with mutagen's frame order (the 7-name list, then length, then HashKey; APIC last in file
+      order), its default padding and the ID3v1 update (never added). Python's text codecs as mutagen calls them
+      (`util.rs`: UTF-16 through the incremental decoder's rules, the fix-ups, latin-1 "replace").
+    - `mp3.rs`: MPEGInfo's sync search (1 MB, 1500 syncs, sketchy frames), Xing/Info with LAME's delay and padding,
+      VBRI, the CBR estimate. `iff.rs`: the "id3 "/"ID3 " chunk resized in place with the RIFF/FORM sizes as mutagen
+      updates them; WAV's and AIFF's lengths. `flac.rs` + `vorbis.rs`: every block re-serialised from what it parsed
+      (STREAMINFO, seek table, cue sheet, picture, raw), the first Vorbis comment as the tags, one padding block.
+    - `lib.rs`: mutagen.File's type choice (each type's score, ties to the last name; Easy names with easy=True), and
+      the app's uses: `_get_tag`/`_set_tag` in "easy" and "id3" (WAV/AIFF) modes, `read_tags`' emptiness (EasyID3's
+      key list, with "initialkey" registered), `file_tags`, the audio length.
+  - Bindings (`crates/py/src/tags.rs`): `tags_open(path, easy)` gives a `TagFile` (mode, has_tags, add_tags, easy_empty,
+    easy_first, get, set, file_tags, save, length); `audio_length(path)`. NotImplementedError for a type not ported
+    yet, which the Python side hands to mutagen. Python names kept, `python=True` is mutagen: `collection.read_tags`,
+    `_open_tags`/`_get_tag`/`_set_tag` (so `write_tags`, `untag`, `names`, `traktor.file_genre` follow),
+    `traktor.file_tags`, `analysis._audio_length` (so `_recover_length`), `analysis.collect_tagged_set`,
+    `gridfix.find_stem`'s track read (its .stem.mp4 index stays mutagen until MP4).
+  - Checks: `dsp/check.py --steps tags` (`dsp/check_tags.py`): two copies of each file, one per side; the reads, then
+    four open + set + save edits (write_tags' genre/BPM/key, untag's originals back, names' artist/title, their
+    removal), the whole files compared after each; 46 synthetic files (ffmpeg audio; tags by mutagen with every frame
+    class, v2.3 and v2.4, or by hand: v2.2, unsynchronised, compressed, encrypted, grouped and unknown frames,
+    extended headers, iTunes sizes, odd UTF-16, junk and merged frames, ID3v1 and APE combinations, errors; WAV and
+    AIFF chunks; FLAC block mixes, invalid UTF-8, an ID3 tag before fLaC; the test library's PyAV FLACs).
+    `--plant tag-byte` / `tag-read` were caught on every file. Rust tests: 5 (`cargo test -p tags`); pytest 307 passed,
+    6 skipped (the collect_tagged_set test fakes mutagen.File, so it pins python=True).
+  - Gate so far (MacBook Pro M1 Pro, 14 s): `check.py --collection --steps tags`: 537 of 537 identical (the 491 real
+    MP3s, 468 ID3v2.4 + 23 v2.3, 421 with ID3v1, 84 with APE; and the synthetic files).
+  - Left for part 2: MP4 (incl. .stem.mp4 reads for `find_stem`), Ogg Vorbis/Opus (mutagen's re-pagination), ASF;
+    their synthetic files in the check; then `TAG_EXTS` in check_tags.py covers all of `AUDIO_EXTS`.
+- **Stage 5, tags, part 2 (November 2026): MP4, Ogg Vorbis/Opus, ASF. Stage 5 done: every `AUDIO_EXTS` format and
+  .stem.mp4 in crates/tags, no mutagen left on the app's routes (it stays as the `python=True` reference).**
+  - `mp4.rs` (mutagen/mp4, easymp4): the atom tree (containers, 64-bit and zero lengths, meta's 4 bytes); MP4Tags'
+    per-name parsers (text, implicit text, freeform with mean/name, pairs, gnre to ©gen with Python's negative index,
+    integers of 1/2/3/4/8 bytes, bools, covers) and the atoms that fail them kept raw and written back unless the key
+    is set; the save: items sorted by mutagen's key (the 17-name order, then `len(repr(value))`, then `repr(value)`,
+    so `util.rs` has Python's `repr` of str and bytes and `printable.rs` the Python 3.11 `isprintable` table), the
+    free atom beside the ilst as padding (`children[index - 1]` wrapping to the last child, as in mutagen), a new
+    udta/meta/hdlr/ilst where there is none, the parents' sizes, stco/co64 offsets and the first moof's tfhd base
+    offsets moved; a save mutagen fails half-way leaves the file as mutagen leaves it. MP4Info's length (mdhd of the
+    first sound track, else mvhd), with the sample entry, esds descriptors, ALAC and AC-3 boxes and the AAC
+    ProgramConfigElement parsed bit for bit only for their errors, which fail mutagen's load; MP4Chapters' checks too.
+    EasyMP4's keys (text, freeform incl. `initialkey`, `bpm` as tmpo clamped to 16 bits, track/disc pairs).
+  - `ogg.rs` (ogg, oggvorbis, oggopus): pages and the Ogg CRC, the comment packet's pages, `_from_packets_try_preserve`
+    (page for page when the packet lengths stay, else `from_packets`' 4096/2048 paging), `replace` and `renumber` of
+    the stream's later pages, `find_last` for the length; Opus' kept padding data.
+  - `asf.rs` (asf/): the header objects mutagen registers (content description, extended content description, file
+    and stream properties, codec list, header extension with metadata and metadata library), every attribute type;
+    the save sorts each attribute into the object mutagen picks and rewrites the header with new padding. ASF has no
+    Easy class, so the app's keys are attribute names as they are (`genre`, not `WM/Genre`), as with mutagen.
+  - Bindings: `TagFile.kind`, `TagFile.raw_first(key)` (`gridfix._stem_names`, the .stem.mp4 index: MP4's ©ART/©nam
+    without easy, `mutagen.File(f) or {}` falsy for a file whose tags have no keys). The NotImplementedError fallbacks
+    to mutagen are gone: a type mutagen.File would pick that isn't one of AUDIO_EXTS' formats (Ogg FLAC, Speex,
+    Theora, AAC/ADTS, AC-3, APEv2, ...) is now a ValueError, so such a file reads as unreadable (no tags, no length).
+  - Checks: `TAG_EXTS` = `AUDIO_EXTS` + .mp4; the reads include the stem index's names. 48 more synthetic files:
+    ffmpeg's M4A/MP4 (AAC, moov first, ALAC, fragmented, AC-3, mono 8 kHz, chapters, two audio tracks), mutagen's
+    tags of every MP4 value type, odd ilst atoms written raw through mutagen's `_failed_atoms`, no udta/meta/ilst/free
+    or sound track (atoms renamed in place), padding 0 and 80000; Ogg Vorbis (ffmpeg's native encoder) and Opus (also
+    in .ogg) with a picture big enough to add pages, shrunk back, no padding, Opus padding data; WMA with every
+    attribute type, streams, languages, a 70 kB value, repeated names, cleared tags. Progress line every 50 files.
+    Rust tests: 7 (`cargo test -p tags`); pytest 307 passed, 6 skipped.
+  - Gate (MacBook Pro M1 Pro): `check.py --collection --files-from <list> --steps tags`: 1122 of 1122 identical
+    (94 synthetic, the 491 collection MP3s, 526 real Traktor .stem.mp4 files, 3 real M4A, 6 MP4 videos, 2 Ogg).
+    `--plant tag-byte` and `tag-read` caught on all 1122. The full run takes about 2.5 min (copying the stems twice).

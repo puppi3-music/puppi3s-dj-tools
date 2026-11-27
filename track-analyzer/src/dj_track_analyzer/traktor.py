@@ -791,13 +791,19 @@ def set_entry_stamp(entry: str, stamp: str | None) -> str:
     return tag + entry[m.end():]
 
 
-def file_tags(path: str) -> dict | None:
-    """Title, artist, album and comment from the file's own tags (None when it can't be read)."""
+def file_tags(path: str, python: bool = False) -> dict | None:
+    """Title, artist, album and comment from the file's own tags (None when it can't be read). crates/tags, or
+    mutagen with python=True."""
     import mutagen
     from mutagen.id3 import ID3
     from mutagen.mp4 import MP4Tags
 
+    from .collection import _rust_tags
+
     try:
+        rs = _rust_tags(path, False, python)
+        if rs is not None:
+            return None if rs is False else (rs.file_tags() or {})
         f = mutagen.File(path)
     except Exception:
         return None

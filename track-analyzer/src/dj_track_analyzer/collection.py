@@ -332,8 +332,16 @@ def db() -> sqlite3.Connection:
 # ----------------------------------------------------------------------------
 
 
-def read_tags(p: Path) -> dict:
+def read_tags(p: Path, python: bool = False) -> dict:
+    """Artist, title, album and genre from the file's tags ({} when it has none). python=True: mutagen itself (the
+    reference for dsp/check.py); otherwise crates/tags, the same values (docs/RUST.md stage 5)."""
     try:
+        rs = _rust_tags(p, True, python)
+        if rs is not None:
+            if rs is False or rs.easy_empty():
+                return {}
+            return {"artist": rs.easy_first("artist"), "title": rs.easy_first("title"),
+                    "album": rs.easy_first("album"), "tag_genre": rs.easy_first("genre")}
         import mutagen
 
         f = mutagen.File(p, easy=True)
@@ -348,6 +356,17 @@ def read_tags(p: Path) -> dict:
                 "album": first("album"), "tag_genre": first("genre")}
     except Exception:
         return {}
+
+
+def _rust_tags(p: Path, easy: bool, python: bool = False):
+    """The file opened by crates/tags as mutagen.File(p, easy) opens it: False where no type matches, None with
+    python=True or on a module built before stage 5 (mutagen does those). Raises where mutagen would, and ValueError
+    for a type mutagen picks that isn't one of AUDIO_EXTS' formats (Ogg FLAC/Speex, AAC, APEv2, ...)."""
+    tags_open = analysis._rust("tags_open", python)
+    if tags_open is None:
+        return None
+    f = tags_open(str(p), easy)
+    return False if f is None else f
 
 
 STD_KEY = {"major": "", "minor": "m"}
@@ -392,8 +411,16 @@ def _wanted(row: dict, fields: list[str]) -> dict:
 TAG_KEYS = ("genre", "bpm", "initialkey")
 
 
-def _open_tags(p: Path):
-    """Open a file's tags. Returns (file, mode) where mode is "easy" or "id3" (WAV/AIFF)."""
+def _open_tags(p: Path, python: bool = False):
+    """Open a file's tags. Returns (file, mode) where mode is "easy" or "id3" (WAV/AIFF). The file is crates/tags'
+    TagFile, or with python=True mutagen's."""
+    rs = _rust_tags(p, True, python)
+    if rs is False:
+        raise ValueError("unsupported file type for tags")
+    if rs is not None:
+        if not rs.has_tags():
+            rs.add_tags()
+        return rs, rs.mode
     import mutagen
     from mutagen import id3
     from mutagen.easyid3 import EasyID3
@@ -414,6 +441,8 @@ _FRAMES = {"genre": "TCON", "bpm": "TBPM", "initialkey": "TKEY", "artist": "TPE1
 
 
 def _get_tag(f, mode, key):
+    if not hasattr(f, "tags"):  # crates/tags' TagFile
+        return f.get(key)
     if mode == "id3":
         fr = f.tags.get(_FRAMES[key])
         return str(fr.text[0]) if fr and fr.text else None
@@ -426,6 +455,9 @@ def _get_tag(f, mode, key):
 
 def _set_tag(f, mode, key, value):
     """Set (or with value None, remove) one tag. Raises KeyError if the format has no such field."""
+    if not hasattr(f, "tags"):  # crates/tags' TagFile: KeyError/ValueError as mutagen raises them
+        f.set(key, value)
+        return
     from mutagen import id3
 
     if mode == "id3":

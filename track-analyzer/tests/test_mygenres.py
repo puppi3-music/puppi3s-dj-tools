@@ -252,7 +252,7 @@ def test_collect_tagged_set_groups_by_each_files_genre_tag(tmp_path, monkeypatch
     by_name = {(tmp_path / n).resolve(): g for n, g in tags.items()}
     monkeypatch.setattr(mutagen, "File", lambda p, easy=False: types.SimpleNamespace(
         tags={"genre": by_name[p]} if by_name[p] else None))
-    sets = analysis.collect_tagged_set(str(tmp_path))
+    sets = analysis.collect_tagged_set(str(tmp_path), python=True)  # the fake mutagen.File (crates/tags reads the files)
     assert {g: sorted(f.name for f in v) for g, v in sets.items()} == {"Hyperpop": ["a.mp3", "c.flac"], "Pop": ["b.mp3"]}
 
 

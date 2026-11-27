@@ -10,7 +10,7 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
   `from mcp.server.mcpserver import MCPServer`) + `protect_stdout()`.
   No Essentia at run time (stage 7): `essentia-tensorflow` is only in the `check` dependency group, for dsp/check.py.
 - `collection.py`: `scan` (resumable, parallel spawn workers, SQLite `collection.db`), CSV export,
-  `tag`/`untag` (mutagen; originals backed up in `original_tags` table), search, mix suggestions, `regenre`
+  `tag`/`untag` (crates/tags, mutagen's bytes; mutagen with python=True; originals backed up in `original_tags` table), search, mix suggestions, `regenre`
   (genres again from cached scores + current dj_genres.json; reproduces scan exactly).
 - `traktor.py`: `traktor` command. `find_collection()`: `--nml`, else the Setup tab's choice (`data/settings.json` via
   `analysis.app_setting`; POST /api/traktor/collection: `web.pick_file` = the system's file dialog run by the server,

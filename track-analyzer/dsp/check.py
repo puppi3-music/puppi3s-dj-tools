@@ -24,6 +24,9 @@ and Linux x86_64). Run after any change to dsp/, decode or the model graphs:
     .venv/bin/python dsp/check.py --collection --files-from mixes.txt --steps glue
                                                # the analysis glue in Rust (crates/analysis) against numpy,
                                                # on each file's own model outputs (docs/RUST.md stage 4a)
+    .venv/bin/python dsp/check.py --collection --steps tags   # tags (crates/tags) against mutagen: copies of each
+                                               # file written and untagged both ways, whole files compared,
+                                               # plus synthetic files of every format (docs/RUST.md stage 5)
     .venv/bin/python dsp/check.py --collection --files-from mixes.txt --steps analyze
                                                # analyze_file through analyze_core (crates/analysis's pipeline)
                                                # against its Python route: the whole result and the cache rows
@@ -52,13 +55,13 @@ import numpy as np
 # signals): the mels in float steps, EffNet's embeddings and the key's strength in absolute value.
 TOL = {"mel": 1, "effnet": 1e-5, "key": 1e-5}
 STEPS = ("loudness", "mono", "resample", "linear", "decode", "mel", "effnet", "nets", "key", "bpm", "keycnn", "groove",
-         "glue", "cache", "analyze")
+         "glue", "cache", "analyze", "tags")
 # keycnn / groove (docs/RUST.md stage 3): the Rust spectrogram and every groove feature within FEAT_TOL of the reference
 # (relative above 1), the same KeyCNN key. FEATURE_STATS=<file> appends each file's largest differences as JSON lines.
 FEAT_TOL = 1e-5
 FEATURE_STEPS = {"keycnn", "groove", "glue"}
 # glue / cache (docs/RUST.md stage 4a): identical, no tolerance. cache needs no audio and runs once, in this process.
-STAGE4_STEPS = {"glue", "cache", "analyze"}
+STAGE4_STEPS = {"glue", "cache", "analyze", "tags"}  # no test signals here (tags makes its own files)
 SLOW_STEPS = {"analyze"}  # only when asked for (--steps analyze): the whole analysis three times per file
 # Test files for decoding: (name, ffmpeg output options, rate, channels). AAC, Vorbis and Opus come out of
 # current FFmpeg's rewritten decoders about 1 in 10 million different (stage 0): printed, not counted.
@@ -1116,7 +1119,7 @@ def files(paths: list[str], steps, workers: int, mix_workers: int) -> int:
 
 # ---- analyze (stage 4b) ----------------------------------------------------------------------------------------
 
-PLANTS = ("float", "order", "digit", "row")
+PLANTS = ("float", "order", "digit", "row", "tag-byte", "tag-read")
 TEMPO_VIEW_BPM = 145.0
 
 
@@ -1263,7 +1266,8 @@ def main() -> None:
     ap.add_argument("--steps", nargs="+", choices=STEPS, default=[s for s in STEPS if s not in SLOW_STEPS],
                     help="only these steps (default: all but analyze)")
     ap.add_argument("--tempo-tracks", type=int, default=20, help="analyze: tracks also checked through a tempo view (default 20)")
-    ap.add_argument("--plant", choices=PLANTS, help="analyze: plant this difference in the Rust result (a check of the check)")
+    ap.add_argument("--plant", choices=PLANTS, help="analyze (float, order, digit, row) or tags (tag-byte, tag-read): plant this "
+                    "difference in the Rust result (a check of the check)")
     ap.add_argument("--workers", type=int, help="processes for tracks (default 6; 2 with nets: ~5 GB each)")
     ap.add_argument("--stems", metavar="DIR", help="also every *.stem.mp4 under DIR: the Rust decoder against PyAV")
     ap.add_argument("--mix-workers", type=int, help="processes for files over 12 minutes (default 2, ~1.3 GB each; 1 with nets)")
@@ -1296,10 +1300,15 @@ def main() -> None:
 
         con = sqlite3.connect(collection.DB)
         paths += [p for (p,) in con.execute("SELECT path FROM tracks") if Path(p).exists()]
-    if paths and set(args.steps) - {"cache", "analyze"}:
+    if "tags" in args.steps:  # the synthetic files even without paths
+        import check_tags
+
+        bad += check_tags.check(paths, args.workers, args.plant if args.plant in check_tags.PLANTS else None)
+    if paths and set(args.steps) - {"cache", "analyze", "tags"}:
         bad += files(paths, args.steps, args.workers, args.mix_workers)
     if paths and "analyze" in args.steps:
-        bad += analyze_files(paths, args.collection, args.tempo_tracks, args.workers, args.mix_workers, args.plant)
+        bad += analyze_files(paths, args.collection, args.tempo_tracks, args.workers, args.mix_workers,
+                             args.plant if args.plant in PLANTS[:4] else None)
     if args.stems:
         bad += stems(args.stems, args.workers)
     sys.exit(1 if bad else 0)

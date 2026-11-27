@@ -1,0 +1,11 @@
+[package]
+name = "tags"
+version = "0.5.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+# Audio file tags the way mutagen 1.48.1 reads and writes them, byte for byte (docs/RUST.md stage 5): ID3 (MP3,
+# WAV/AIFF chunks), FLAC, MP4, Ogg Vorbis/Opus, ASF; and each format's audio length as mutagen computes it.
+[dependencies]
+miniz_oxide = "=0.8.0"
