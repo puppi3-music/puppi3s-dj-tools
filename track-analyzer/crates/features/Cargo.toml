@@ -1,0 +1,13 @@
+# librosa's CQT, STFT, HPSS and chroma, MusicalKeyCNN's KeyNet and groove_genre's window features (docs/RUST.md
+# stage 3). Plain Rust (no C library), so it is in the default build and the release wheels.
+[package]
+name = "features"
+version = "0.5.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[dependencies]
+matrixmultiply = "=0.3.11"
+realfft = "=3.5.0"
+rustfft = "=6.4.1"

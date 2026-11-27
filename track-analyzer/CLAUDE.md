@@ -35,7 +35,7 @@ Saved run output goes in `logs/` (gitignored). Skill scripts import `from dj_tra
 | File | What it is | Detail in |
 |---|---|---|
 | `analysis.py` | config, model loading, caches, `analyze_file`, custom genre training | docs/notes/core.md, pipeline.md |
-| `dsp/`, `crates/py`, `crates/audio`, `crates/nets` | Rust DSP library (Essentia steps bit for bit, faster); its PyO3 module `track_analyzer_dsp` (built from dsp/pyproject.toml); the FFmpeg decoder (optional `ffmpeg` feature); the model graphs on TensorFlow C (optional `tf` feature; `scripts/dsp-rust-mac.sh` builds both); workspace `Cargo.toml`. Rust rewrite plan: docs/RUST.md | docs/notes/dsp.md |
+| `dsp/`, `crates/py`, `crates/audio`, `crates/nets`, `crates/features` | Rust DSP library (Essentia steps bit for bit, faster); its PyO3 module `track_analyzer_dsp` (built from dsp/pyproject.toml); KeyCNN and the groove-genre window features (librosa's CQT, STFT, HPSS, chroma; in every build); the FFmpeg decoder (optional `ffmpeg` feature); the model graphs on TensorFlow C (optional `tf` feature; `scripts/dsp-rust-mac.sh` builds both); workspace `Cargo.toml`. Rust rewrite plan: docs/RUST.md | docs/notes/dsp.md |
 | `cli.py`, `mcp_server.py` | argparse CLI (`main`); MCP server (`build_mcp()`, mcp SDK 2.x) | docs/notes/core.md |
 | `collection.py` | `scan` (resumable, parallel workers, SQLite `collection.db`), CSV export | docs/notes/core.md |
 | `traktor.py` | `traktor` command, NML read/write, `find_collection()` | docs/notes/core.md |

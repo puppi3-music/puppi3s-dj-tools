@@ -33,7 +33,8 @@ keep their paths. New crates go in `crates/`.
   module it replaces becomes a thin wrapper. The wheel is still built from `dsp/pyproject.toml`
   (`manifest-path`).
 - Added per stage: `nets` (TF C API through the `tensorflow` crate; `ort` for Demucs), `audio` (decoding
-  with `ffmpeg-next`, tags with `lofty`, KeyCNN's CQT, groove-genre features), `ml` (scaler, PCA, logistic
+  with `ffmpeg-next`, tags with `lofty`), `features` (librosa's CQT, STFT, HPSS and chroma, KeyCNN, the
+  groove-genre window features; plain Rust, so in every build), `ml` (scaler, PCA, logistic
   and ridge regression with CV, KNN, isotonic, HistGradientBoosting, folds, rank statistics, NNLS, Butterworth
   SOS filters; models saved as JSON), `store` (`cache.db`, `collection.db`, `settings.json` in the same schemas
   and files, so an existing data folder carries over with no rescan), `library` (Traktor NML byte for byte,
@@ -77,6 +78,16 @@ The page and CLI stay exactly as they are until stage 14 has proven that the Rus
 Only then does stage 16 change what users see, so a port bug can't hide behind a design change. Ideas are
 collected here as the stages go:
 - First start: one download, no installer window; the Setup tab walks through models, library and first scan.
+- Simpler by default, everything still there: a **Simple / Full** switch (stored in `settings.json`, so the page,
+  CLI and MCP agree; new data folders start on Simple). Simple shows the everyday path: scan, then genres, colours,
+  hype and keys into the DJ app, then sync. Full is the page as it is today. Nothing is removed or turned off, and
+  every feature stays reachable from the page.
+  - Setup tab: "Get started" open; "Learn from your own work" and "Extra tools" folded under "More" in Simple.
+  - Each tab gives its headline answer first; the deeper cards (colour profile, links to the scale, mood by fifth
+    of the set, sub-mixes, genre changes at a tempo, ...) go under "Details", folded in Simple.
+  - CLI: `--help` lists the handful of everyday commands; `help --all` lists all 30. Every command still works.
+  - To settle at stage 16, from screenshots: which cards count as everyday, the switch's name and place, and
+    whether Simple also hides options inside the cards it keeps.
 - (add more as they come up)
 
 ### Stage 8c: Beat This!
@@ -281,3 +292,53 @@ The trial:
       MAEST 2.85 s against 2.84 s.
     - Loading EffNet, the style head and MAEST in a fresh process took 0.8 s, against 2.1 s for Python TF,
       including its import. Every scan worker and every check.py process saves that time.
+- **Stage 3, KeyCNN and groove genre (November 2026): done. The same KeyCNN key on every track and mix segment, and
+  every feature within 1e-5 of librosa's.**
+  - Code: `crates/features`, librosa's steps for both in Rust: the CQT (`cqt.rs`), its 2:1 downsampling
+    (`halve.rs`), the STFT (`spectral.rs`), HPSS (`hpss.rs`), chroma (`chroma.rs`), MusicalKeyCNN's KeyNet
+    (`keycnn.rs`) and groove_genre's window features (`groove.rs`). It needs no C library, so it is a default
+    workspace member and the release wheels have it.
+    - soxr HQ 2:1, librosa's CQT downsampling, is one linear-phase FIR: a 389-tap Kaiser sinc, FC
+      0.4784359125793032, β 13.040035743160127, window edge ±194.5, fitted to soxr's measured impulse responses
+      (residual 2.5e-9 rms, 2.2e-8 max, which is soxr's own float32 noise). It runs as an f64 overlap-save FFT and
+      is within 6e-7 of soxr on noise, edges and odd lengths included. At KeyCNN's settings there is no early
+      downsampling, and two halvings: 44.1 to 22.05 to 11.025 kHz.
+    - The filter banks are rounded where librosa rounds them (complex64 wavelets and the kept FFT entries); the
+      signal path is f64.
+    - KeyNet runs in f64: im2col in blocks of 2048 positions, then matrixmultiply 0.3.11's dgemm. FFTs: realfft
+      3.5.0 on rustfft 6.4.1.
+    - Under 8 frames (1.8 s), both paths raise ValueError, as before.
+  - Bindings: `crates/py` adds the class `KeyNet([(w, scale, shift)])` (keynet.npz's float32 arrays, conv1 to
+    conv9) with `logits(mono44)` (CQT and net) and `forward(spec)` (the net alone), plus `keycnn_spectrogram`,
+    `groove_window(y, bpm_hint)` (the same dict as `analyze_window`), and for checks `_groove_spectra` (|STFT|,
+    harmonic, percussive, chroma) and `_halve`.
+  - Python: `keycnn.logits` and `groove_genre.analyze_window` use Rust when the module has it (a module built
+    before stage 3 has none, and the Python path runs). `python=True` forces the librosa + numpy reference.
+    `summarize` and `find_breakdowns` stay in Python.
+  - Checks:
+    - `dsp/check.py --steps keycnn groove` runs both paths on the analyzer's own decode and resampling: KeyCNN on
+      the whole track (a mix: every 3-minute segment, as the timeline's keys), groove on every 30 s window of a mix
+      and the first, middle and last window of a track. It reports a key that differs, a spectrogram more than
+      1e-5 off and any groove feature more than 1e-5 off. `FEATURE_STATS=<file>` writes each file's largest
+      differences as a JSON line.
+    - A check of the check: a planted 2e-5 spectrogram change, a key flip and pump +2e-5 were all reported.
+    - On the first 4 tracks: spectrogram 1.25e-6, logits 1.1e-6, groove profiles 3.2e-7, chroma 2e-6 relative
+      (librosa's float32 product).
+    - `tests/test_features.py` compares the halving with soxr, the spectrogram and key, the net alone, the groove
+      window and its spectra with the reference on signals made there, plus too-short and silent audio and wrong
+      weights. It is skipped on a module older than stage 3. Rust tests (16) check the pieces on their own.
+    - pytest: 297 passed, 6 skipped.
+  - Gate (MacBook Pro M1 Pro): `check.py --collection --files-from <53 mixes> --steps keycnn groove`, 8 processes
+    for tracks and 8 for mixes, took about 1.5 h (the mixes slowed by memory pressure).
+    - 544 of 544 files identical: 502 tracks (the collection and the 11 recordings under 12 minutes) and 42 mixes.
+      KeyCNN ran on 1,345 parts (42 mixes in 3-minute segments), groove on 6,436 windows (4,963 of them in the
+      recordings). No key differed.
+    - Largest differences over all files: KeyCNN spectrogram 2.6e-6, logits 1.5e-6, confidence 3.5e-7. Groove:
+      key_conf 4.5e-6, profiles 1.0e-6, hat_offbeat 9.5e-7, pump 5.6e-7, hat_16ths 3.5e-7, gallop 3.3e-7,
+      kick_contrast 2.6e-7, kick_level 2.0e-7, melodic_ratio 1.3e-7, chroma_dist 1.0e-7, rumble 1.0e-7,
+      bass_swell 6.0e-8; bpm, kick_ms, chord_change and minor exactly equal.
+  - Time (the machine idle):
+    - Groove: 1.84 to 1.94 s per window down to 0.38 to 0.40 s.
+    - KeyCNN on a 5-minute track: the Rust CQT 0.27 s plus the net 0.26 s, against librosa's 0.2 to 0.47 s plus
+      numpy's 0.18 s (Accelerate, float32). A tie or slightly slower, but with no librosa import, which costs
+      1.66 s per process.

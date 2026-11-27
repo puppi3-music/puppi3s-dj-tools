@@ -243,6 +243,121 @@ fn _max_agreement(candidates: Vec<Vec<f32>>) -> (Vec<f32>, f32) {
 }
 
 // ---------------------------------------------------------------------------------------------------
+// KeyCNN and groove_genre's window features (crates/features: librosa's CQT, STFT, HPSS and chroma; docs/RUST.md
+// stage 3). Plain Rust, so in every build.
+// ---------------------------------------------------------------------------------------------------
+
+/// Float64 values as a new bytearray (numpy.frombuffer(..., dtype=float64)).
+fn f64_bytearray(py: Python<'_>, x: &[f64]) -> PyResult<Py<PyAny>> {
+    let b = pyo3::types::PyByteArray::new_with(py, x.len() * 8, |dst: &mut [u8]| {
+        for (d, v) in dst.chunks_exact_mut(8).zip(x) {
+            d.copy_from_slice(&v.to_le_bytes());
+        }
+        Ok(())
+    })?;
+    Ok(b.into_any().unbind())
+}
+
+/// A float32 array's shape and values (C-contiguous).
+fn read_f32_shaped(obj: &Bound<'_, PyAny>) -> PyResult<(Vec<usize>, Vec<f32>)> {
+    let buf = PyBuffer::<f32>::get(obj)?;
+    if !buf.is_c_contiguous() {
+        return Err(PyValueError::new_err("expected a C-contiguous float32 array"));
+    }
+    Ok((buf.shape().to_vec(), buf.to_vec(obj.py())?))
+}
+
+/// MusicalKeyCNN's KeyNet: `KeyNet([(w, scale, shift)] for conv1..conv9)` with keynet.npz's float32 arrays.
+#[pyclass(frozen)]
+struct KeyNet(features::keycnn::KeyNet);
+
+#[pymethods]
+impl KeyNet {
+    #[new]
+    fn new(layers: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>, Bound<'_, PyAny>)>) -> PyResult<Self> {
+        let mut ls = Vec::with_capacity(layers.len());
+        for (w, scale, shift) in &layers {
+            let (shape, w) = read_f32_shaped(w)?;
+            ls.push((shape, w, read_f32(scale)?, read_f32(shift)?));
+        }
+        features::keycnn::KeyNet::new(ls).map(KeyNet).map_err(PyValueError::new_err)
+    }
+
+    /// The 24 logits for mono 44.1 kHz float32 audio (CQT and net in Rust). ValueError when it is too short.
+    fn logits(&self, py: Python<'_>, mono44: &Bound<'_, PyAny>) -> PyResult<Vec<f64>> {
+        let x = read_f32(mono44)?;
+        py.detach(|| self.0.logits(&x)).map_err(PyValueError::new_err)
+    }
+
+    /// The 24 logits for a (105, frames) float32 spectrogram (the net alone).
+    fn forward(&self, py: Python<'_>, spec: &Bound<'_, PyAny>) -> PyResult<Vec<f64>> {
+        let (shape, x) = read_f32_shaped(spec)?;
+        if shape.len() != 2 {
+            return Err(PyValueError::new_err("expected a (bins, frames) array"));
+        }
+        let xd: Vec<f64> = x.iter().map(|&v| v as f64).collect();
+        py.detach(|| self.0.forward(&xd, shape[0], shape[1])).map_err(PyValueError::new_err)
+    }
+}
+
+/// KeyCNN's input, log1p |CQT| of mono 44.1 kHz audio: (float64 bytes, (105, frames)).
+#[pyfunction]
+fn keycnn_spectrogram(py: Python<'_>, mono44: &Bound<'_, PyAny>) -> PyResult<(Py<PyAny>, (usize, usize))> {
+    let x = read_f32(mono44)?;
+    let (h, w, s) = py.detach(|| features::keycnn::spectrogram(&x)).map_err(PyValueError::new_err)?;
+    Ok((f64_bytearray(py, &s)?, (h, w)))
+}
+
+/// groove_genre.analyze_window(y, bpm_hint) for mono 22.05 kHz float32 audio: the same dict.
+#[pyfunction]
+#[pyo3(signature = (y, bpm_hint=None))]
+fn groove_window<'py>(py: Python<'py>, y: &Bound<'py, PyAny>, bpm_hint: Option<f64>)
+    -> PyResult<Bound<'py, pyo3::types::PyDict>> {
+    use pyo3::types::PyDict;
+    let x = read_f32(y)?;
+    let w = py.detach(|| features::groove::analyze_window(&x, bpm_hint));
+    let d = PyDict::new(py);
+    d.set_item("bpm", w.bpm)?;
+    d.set_item("kick_contrast", w.kick_contrast)?;
+    d.set_item("kick_level", w.kick_level)?;
+    d.set_item("kick_ms", w.kick_ms)?;
+    d.set_item("rumble", w.rumble)?;
+    d.set_item("gallop", w.gallop)?;
+    d.set_item("bass_swell", w.bass_swell)?;
+    d.set_item("hat_offbeat", w.hat_offbeat)?;
+    d.set_item("hat_16ths", w.hat_16ths)?;
+    d.set_item("pump", w.pump)?;
+    d.set_item("chord_change", w.chord_change)?;
+    d.set_item("chroma_dist", w.chroma_dist)?;
+    d.set_item("minor", w.minor)?;
+    d.set_item("key_conf", w.key_conf)?;
+    d.set_item("melodic_ratio", w.melodic_ratio)?;
+    let profiles = PyDict::new(py);
+    profiles.set_item("kick", w.kick)?;
+    profiles.set_item("bass", w.bass)?;
+    profiles.set_item("hats", w.hats)?;
+    d.set_item("profiles", profiles)?;
+    Ok(d)
+}
+
+/// groove_genre's spectra of a window, for checks: (|STFT|, harmonic, percussive, chroma) as float64 bytes, bins,
+/// frames (each bin after bin; chroma 12 rows).
+#[pyfunction]
+fn _groove_spectra(py: Python<'_>, y: &Bound<'_, PyAny>) -> PyResult<(Py<PyAny>, Py<PyAny>, Py<PyAny>, Py<PyAny>, usize, usize)> {
+    let x = read_f32(y)?;
+    let (bins, frames, s, h, p, c) = py.detach(|| features::groove::spectra(&x));
+    Ok((f64_bytearray(py, &s)?, f64_bytearray(py, &h)?, f64_bytearray(py, &p)?, f64_bytearray(py, &c)?, bins, frames))
+}
+
+/// The CQT's 2:1 downsampling (soxr HQ's filter, without librosa's sqrt(2) scale), for checks: float64 bytes.
+#[pyfunction]
+fn _halve(py: Python<'_>, x: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let v: Vec<f64> = read_f32(x)?.into_iter().map(f64::from).collect();
+    let out = py.detach(|| features::halve::halve(&v));
+    f64_bytearray(py, &out)
+}
+
+// ---------------------------------------------------------------------------------------------------
 // Decoding (crates/audio, FFmpeg): only in a module built with the `ffmpeg` feature (docs/RUST.md stage 1).
 // ---------------------------------------------------------------------------------------------------
 
@@ -362,6 +477,11 @@ fn track_analyzer_dsp(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(_max_agreement, m)?)?;
     m.add_function(wrap_pyfunction!(_key_hpcps, m)?)?;
     m.add_function(wrap_pyfunction!(_key_frame_steps, m)?)?;
+    m.add_class::<KeyNet>()?;
+    m.add_function(wrap_pyfunction!(keycnn_spectrogram, m)?)?;
+    m.add_function(wrap_pyfunction!(groove_window, m)?)?;
+    m.add_function(wrap_pyfunction!(_groove_spectra, m)?)?;
+    m.add_function(wrap_pyfunction!(_halve, m)?)?;
     #[cfg(feature = "ffmpeg")]
     {
         m.add_function(wrap_pyfunction!(decode_audio, m)?)?;

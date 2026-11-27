@@ -6,7 +6,8 @@ sidechain, harmony, breakdowns) and uses it to check and correct the scores of a
 existing genre/style model, so that, for example, a melodic techno set played at
 145 BPM is not called psytrance when it has no psytrance bassline.
 
-Dependencies: numpy, scipy, librosa (>= 0.10), ffmpeg on PATH.
+Dependencies: numpy, scipy, librosa (>= 0.10), ffmpeg on PATH; the window features run in the analyzer's Rust module
+(track_analyzer_dsp) when it is installed.
 
 Library use (part of dj_track_analyzer; `analyze` runs it on every DJ mix):
     from dj_track_analyzer.groove_genre import analyze, genre_evidence
@@ -104,8 +105,20 @@ def _key_mode(chroma_mean):
 
 
 # --------------------------------------------------------------------------- per-window features
-def analyze_window(y: np.ndarray, bpm_hint: float | None = None) -> dict:
-    """Features for one excerpt (ideally 20-60 s of steady groove)."""
+def _rust_window():
+    """track_analyzer_dsp.groove_window (crates/features, docs/RUST.md stage 3), or None without it."""
+    try:
+        import track_analyzer_dsp
+    except ImportError:
+        return None
+    return getattr(track_analyzer_dsp, "groove_window", None)
+
+
+def analyze_window(y: np.ndarray, bpm_hint: float | None = None, python: bool = False) -> dict:
+    """Features for one excerpt (ideally 20-60 s of steady groove). In Rust when the analyzer's module has it
+    (the same steps in f64; features within 1e-5 of these); python=True is the numpy + librosa reference below."""
+    if not python and (rust := _rust_window()) is not None:
+        return rust(np.ascontiguousarray(y, dtype=np.float32), float(bpm_hint) if bpm_hint else None)
     import librosa
 
     S = np.abs(librosa.stft(y, n_fft=NFFT, hop_length=HOP))

@@ -16,6 +16,9 @@ and Linux x86_64). Run after any change to dsp/, decode or the model graphs:
                                                # Essentia and PyAV, the stem reader against PyAV, and the
                                                # graphs on TensorFlow C against Essentia and Python TensorFlow
                                                # (not `uv run`, which would put the release wheel back)
+    .venv/bin/python dsp/check.py --collection --files-from mixes.txt --steps keycnn groove
+                                               # KeyCNN and groove_genre in Rust (crates/features) against
+                                               # their librosa + numpy reference, on the app's own decode
 
 Each step is compared bit for bit, except where ours computes libm calls more exactly than Essentia's macOS build (the
 mel's log10, the key's and the BPM's: math.rs): those may differ by a float step there, so they pass within a
@@ -39,7 +42,11 @@ import numpy as np
 # Within these, a step whose libm calls are more exact than Essentia's passes (it differs by up to ~3e-7 on test
 # signals): the mels in float steps, EffNet's embeddings and the key's strength in absolute value.
 TOL = {"mel": 1, "effnet": 1e-5, "key": 1e-5}
-STEPS = ("loudness", "mono", "resample", "linear", "decode", "mel", "effnet", "nets", "key", "bpm")
+STEPS = ("loudness", "mono", "resample", "linear", "decode", "mel", "effnet", "nets", "key", "bpm", "keycnn", "groove")
+# keycnn / groove (docs/RUST.md stage 3): the Rust spectrogram and every groove feature within FEAT_TOL of the reference
+# (relative above 1), the same KeyCNN key. FEATURE_STATS=<file> appends each file's largest differences as JSON lines.
+FEAT_TOL = 1e-5
+FEATURE_STEPS = {"keycnn", "groove"}
 # Test files for decoding: (name, ffmpeg output options, rate, channels). AAC, Vorbis and Opus come out of
 # current FFmpeg's rewritten decoders about 1 in 10 million different (stage 0): printed, not counted.
 CODECS = [(f"{c}.wav", ["-c:a", c], sr, 2) for c in ("pcm_u8", "pcm_s16le", "pcm_s24le", "pcm_s32le", "pcm_f32le", "pcm_f64le")
@@ -637,6 +644,8 @@ def test_signals(steps) -> int:
         bad += test_key(e, dsp, rng)
     if "bpm" in steps:
         bad += test_bpm(e, dsp, rng)
+    if FEATURE_STEPS & set(steps):
+        bad += test_features(steps, rng)
     print(f"test signals: {'all identical or close' if not bad else f'{bad} different'}")
     if "nets" in steps:
         bad += test_nets()
@@ -645,17 +654,121 @@ def test_signals(steps) -> int:
     return bad
 
 
+def _keycnn_diff(x: np.ndarray) -> dict:
+    """KeyCNN on 44.1 kHz mono, Rust against librosa + numpy: largest spectrogram and logit differences, both keys."""
+    from dj_track_analyzer import keycnn
+    import track_analyzer_dsp as dsp
+
+    ref = keycnn.spectrogram(x)
+    b, shape = dsp.keycnn_spectrogram(x)
+    spec = float(np.abs(np.frombuffer(b).reshape(shape) - ref).max()) if ref.size else 0.0
+    lr, lp = keycnn.logits(x), keycnn.logits(x, python=True)
+    pr, pp = (np.exp(v - v.max()) / np.exp(v - v.max()).sum() for v in (lr, lp))
+    return {"spec": spec, "logits": float(np.abs(lr - lp).max()), "conf": float(abs(pr.max() - pp.max())),
+            "key": (int(np.argmax(lp)), int(np.argmax(lr)))}
+
+
+def _groove_diff(y: np.ndarray) -> dict:
+    """One groove window, Rust against numpy + librosa: each feature's difference (relative above 1)."""
+    from dj_track_analyzer.groove_genre import groove_genre as gg
+
+    with np.errstate(all="ignore"):
+        ref = gg.analyze_window(y, python=True)
+    ours = gg.analyze_window(y)
+    out = {}
+    for k, v in ref.items():
+        if k == "profiles":
+            out[k] = max(float(np.abs(np.array(ours[k][p]) - np.array(v[p])).max()) for p in v)
+        elif k == "minor":
+            out[k] = float(ours[k] != v)
+        else:
+            out[k] = abs(float(ours[k]) - float(v)) / max(1.0, abs(float(v)))
+            if not np.isfinite(out[k]):  # NaN in both (e.g. a key correlation of silence) is the same
+                out[k] = 0.0 if (np.isnan(float(ours[k])) and np.isnan(float(v))) else float("inf")
+    if out["bpm"] > FEAT_TOL:
+        out["bpms"] = (float(v), float(ours["bpm"])) if (v := ref["bpm"]) else None
+    return out
+
+
+def _features_diff(steps, path: str) -> tuple[list[str], list[str]]:
+    """keycnn: the whole track (a mix: every 3-minute segment, as the timeline's keys); groove: a mix's every
+    30 s window, a track's first, middle and last. On the analyzer's own decode and resampling."""
+    import json, os
+    from dj_track_analyzer import analysis as a
+    from dj_track_analyzer.groove_genre import groove_genre as gg
+
+    _, mono44, _, _ = a.load_audio(Path(path))
+    long = len(mono44) > 12 * 60 * 44100
+    out, stats = [], {"path": path}
+    if "keycnn" in steps:
+        seg = 180 * 44100
+        parts = [(i, i + seg) for i in range(0, len(mono44), seg) if len(mono44) - i >= 10 * 44100] if long else [(0, len(mono44))]
+        ks = [_keycnn_diff(np.ascontiguousarray(mono44[i:j])) for i, j in parts]
+        stats["keycnn"] = {k: max(d[k] for d in ks) for k in ("spec", "logits", "conf")} | {"parts": len(ks)}
+        keys = [(i / 44100, d["key"]) for (i, _), d in zip(parts, ks) if d["key"][0] != d["key"][1]]
+        if keys:
+            out.append("keycnn key: " + ", ".join(f"{t:.0f} s {p} vs {r}" for t, (p, r) in keys))
+        if stats["keycnn"]["spec"] > FEAT_TOL:
+            out.append(f"keycnn spectrogram off by {stats['keycnn']['spec']:.2e}")
+    if "groove" in steps:
+        mono22 = a.resample_medium(mono44, 44100, gg.SR)
+        n = int(30 * gg.SR)
+        starts = gg.window_starts(len(mono22))
+        if not long:
+            starts = sorted({starts[0], starts[len(starts) // 2], starts[-1]})
+        ws = [_groove_diff(np.ascontiguousarray(mono22[s:s + n], dtype=np.float32)) for s in starts]
+        worst = {k: max(w[k] for w in ws) for k in ws[0] if k != "bpms"}
+        stats["groove"] = worst | {"windows": len(ws)}
+        off = sorted(k for k, v in worst.items() if v > FEAT_TOL)
+        if off:
+            bpms = [(s / gg.SR, w["bpms"]) for s, w in zip(starts, ws) if "bpms" in w]
+            out.append(f"groove {', '.join(off)} in {sum(any(w[k] > FEAT_TOL for k in off) for w in ws)} of {len(ws)} windows"
+                       + (f" (bpm {', '.join(f'{t:.0f} s {b}' for t, b in bpms[:5])})" if bpms else ""))
+    if f := os.environ.get("FEATURE_STATS"):
+        with open(f, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(stats) + "\n")
+    return out, []
+
+
+def test_features(steps, rng) -> int:
+    """KeyCNN and groove on made-up signals: noise, tones, silence, short ones."""
+    bad = 0
+    for seconds in (1.9, 7.3, 41.0):
+        n = int(44100 * seconds)
+        t = np.arange(n) / 44100
+        x = (0.05 * rng.standard_normal(n) + 0.3 * np.sin(2 * np.pi * 220 * t) + 0.2 * np.sin(2 * np.pi * 277.2 * t)).astype(np.float32)
+        if "keycnn" in steps:
+            d = _keycnn_diff(x)
+            if d["spec"] > FEAT_TOL or d["key"][0] != d["key"][1]:
+                bad += 1
+                print(f"keycnn DIFFERENT: {seconds} s: {d}")
+        if "groove" in steps:
+            for y in (x[::2].copy(), np.zeros(5000, np.float32), x[:30000:2].copy()):
+                d = _groove_diff(y)
+                if (off := {k: v for k, v in d.items() if k != "bpms" and v > FEAT_TOL}):
+                    bad += 1
+                    print(f"groove DIFFERENT: {len(y)} samples: {off}")
+    return bad
+
+
 def _check_file(steps, path: str) -> str | None:
     from dj_track_analyzer import analysis as a
     import track_analyzer_dsp as dsp
 
+    out = []
+    notes = []
+    if FEATURE_STEPS & set(steps):
+        try:
+            out += _features_diff(steps, path)[0]
+        except Exception as err:  # unreadable here = not a difference; say so
+            return f"skipped ({err}): {path}"
+        if not set(steps) - FEATURE_STEPS:  # nothing that needs Essentia's decode
+            return f"DIFFERENT ({', '.join(out)}): {path}" if out else None
     e = es()
     try:
         ref = stereo, sr, nch = _essentia_decode(e, path)
     except Exception as err:  # unreadable here = not a difference; say so
         return f"skipped ({err}): {path}"
-    out = []
-    notes = []
     if "decode" in steps and (diff := _decode_diff(ref, path)):
         if diff == "header":
             notes.append("decode: Essentia decodes the Info header frame as audio, 26 ms; the rest the same")

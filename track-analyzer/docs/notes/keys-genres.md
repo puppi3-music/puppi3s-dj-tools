@@ -9,6 +9,9 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
   0.35 vs 0.78 s/track; same key and 3-decimal confidence as the per-position loop on 443/443). `analysis.key_cnn` → `cnn_key`,
   `cnn_camelot`, `cnn_confidence` (tracks, tempo views and the tracklist check's heard keys, `_measure` want key "cnn"; mix timeline segments still use Essentia).
   `keys.py`: `keys` command, backfill for tracks scanned before (spawn pool, resumable) + MIREX-category report.
+  Rust (docs/RUST.md stage 3): `crates/features` runs librosa's CQT (its soxr HQ 2:1 downsampling as a measured
+  Kaiser-sinc FIR, `halve.rs`) and the net in f64; `keycnn.logits` uses `track_analyzer_dsp.KeyNet` when the
+  module has it, `python=True` (and under 8 frames, 1.8 s, where both raise) is the librosa + numpy reference.
   The Cross-Key Analysis part of that repo lives on branch `cka` (it didn't beat the CNN; kept for development).
 - `mygenres.py` (+ `analysis.train`, `collection.refresh_my_genres`): your own genres. Examples from a folder
   (`collect_training_set`), ticked Traktor playlists (`traktor.playlists`: any with tracks, `OWN_FOLDERS` skipped;
@@ -73,3 +76,6 @@ at 124-132 goes Progressive Trance / Melodic H&T (the psy gate). 11 of 474 top g
   `dj_genre_uncorrected` = the model's own reading (no cap, no evidence). New fields: `groove` (summary + `fits`),
   `groove_label`, `groove_why`, `discogs_styles_adjusted`; `discogs_styles` stays raw. Brief and six-set
   validation: `docs/notes/groove-genre/`.
+- `analyze_window` runs in Rust when the module has it (`track_analyzer_dsp.groove_window`, `crates/features/src/groove.rs`:
+  STFT, HPSS, chroma and the numpy steps in f64, every feature within 1e-5; 0.4 s against 1.9 s per window);
+  `python=True` is the numpy + librosa reference. `summarize` and `find_breakdowns` (scipy's Butterworth) stay Python.

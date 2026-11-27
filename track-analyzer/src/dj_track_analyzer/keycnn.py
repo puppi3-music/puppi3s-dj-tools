@@ -2,6 +2,8 @@
 Key from MusicalKeyCNN (github.com/a1ex90/MusicalKeyCNN, via the fork github.com/puppi3-music/MusicalKeyCNN-CKA):
 KeyNet of Korzeniowski & Widmer (2018) on a log-magnitude CQT of the whole track. The forward pass is numpy, with
 weights converted from the PyTorch checkpoint by scripts/convert_keynet.py (starter/keynet.npz), so no torch is needed.
+The CQT and the net run in Rust when the module has them (crates/features, docs/RUST.md stage 3: f64, the spectrogram
+within 1e-5 of librosa's and the same key); `spectrogram` and `forward` here are the reference (python=True).
 
 Model, weights and the input pipeline reimplemented here: Copyright (c) 2025 Alexander Sommer, MIT License (full text
 in starter/keynet.LICENSE).
@@ -26,7 +28,8 @@ LAYERS = [f"conv{i}" for i in range(1, 10)]
 NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
 
 _weights: dict | None = None
-_lock = threading.Lock()
+_net = None  # the Rust KeyNet (track_analyzer_dsp.KeyNet), False when the module has none
+_lock = threading.RLock()
 
 
 def weights() -> dict:
@@ -94,11 +97,35 @@ def key_name(index: int) -> str:
     return f"{NAMES[pc]} {'minor' if index < 12 else 'major'}"
 
 
-def key_cnn(mono44: np.ndarray) -> dict:
+def _rust_net():
+    global _net
+    with _lock:
+        if _net is None:
+            from .analysis import dsp
+
+            cls = getattr(dsp(), "KeyNet", None)  # a module built before stage 3 has none
+            wt = weights() if cls else None
+            _net = cls([(wt[f"{n}.w"], wt[f"{n}.scale"], wt[f"{n}.shift"]) for n in LAYERS]) if cls else False
+    return _net or None
+
+
+def logits(mono44: np.ndarray, python: bool = False) -> np.ndarray:
+    """The 24 logits for mono 44.1 kHz audio: CQT and net in Rust, or librosa + numpy (python=True, the reference;
+    also used for audio under ~2 s, which the Rust net refuses)."""
+    net = None if python else _rust_net()
+    if net is not None:
+        try:
+            return np.asarray(net.logits(np.ascontiguousarray(mono44, dtype=np.float32)), dtype=np.float64)
+        except ValueError:
+            pass
+    return forward(spectrogram(mono44)).astype(np.float64)
+
+
+def key_cnn(mono44: np.ndarray, python: bool = False) -> dict:
     """{"index", "camelot", "key", "confidence" (softmax of the winner), "probs"} for mono 44.1 kHz audio."""
-    logits = forward(spectrogram(mono44)).astype(np.float64)
-    probs = np.exp(logits - logits.max())
+    z = logits(mono44, python)
+    probs = np.exp(z - z.max())
     probs /= probs.sum()
-    i = int(np.argmax(logits))
+    i = int(np.argmax(z))
     return {"index": i, "camelot": camelot_of(i), "key": key_name(i), "confidence": float(probs[i]),
             "probs": probs}
