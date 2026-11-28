@@ -27,6 +27,8 @@ and Linux x86_64). Run after any change to dsp/, decode or the model graphs:
     .venv/bin/python dsp/check.py --collection --steps tags   # tags (crates/tags) against mutagen: copies of each
                                                # file written and untagged both ways, whole files compared,
                                                # plus synthetic files of every format (docs/RUST.md stage 5)
+    .venv/bin/python dsp/check.py --steps ml   # the saved models (crates/ml) against sklearn: fixtures of
+                                               # every estimator, the starters and yours (stage 6)
     .venv/bin/python dsp/check.py --collection --files-from mixes.txt --steps analyze
                                                # analyze_file through analyze_core (crates/analysis's pipeline)
                                                # against its Python route: the whole result and the cache rows
@@ -55,14 +57,15 @@ import numpy as np
 # signals): the mels in float steps, EffNet's embeddings and the key's strength in absolute value.
 TOL = {"mel": 1, "effnet": 1e-5, "key": 1e-5}
 STEPS = ("loudness", "mono", "resample", "linear", "decode", "mel", "effnet", "nets", "key", "bpm", "keycnn", "groove",
-         "glue", "cache", "analyze", "tags")
+         "glue", "cache", "analyze", "tags", "ml", "train", "cv")
 # keycnn / groove (docs/RUST.md stage 3): the Rust spectrogram and every groove feature within FEAT_TOL of the reference
 # (relative above 1), the same KeyCNN key. FEATURE_STATS=<file> appends each file's largest differences as JSON lines.
 FEAT_TOL = 1e-5
 FEATURE_STEPS = {"keycnn", "groove", "glue"}
 # glue / cache (docs/RUST.md stage 4a): identical, no tolerance. cache needs no audio and runs once, in this process.
-STAGE4_STEPS = {"glue", "cache", "analyze", "tags"}  # no test signals here (tags makes its own files)
-SLOW_STEPS = {"analyze"}  # only when asked for (--steps analyze): the whole analysis three times per file
+STAGE4_STEPS = {"glue", "cache", "analyze", "tags", "ml", "train", "cv"}  # no test signals here (tags makes its own files)
+SLOW_STEPS = {"analyze", "cv"}  # only when asked for: analyze runs the whole analysis three times per file; cv
+# (dsp/check_cv.py) the colour candidates and genre training on the real data, minutes
 # Test files for decoding: (name, ffmpeg output options, rate, channels). AAC, Vorbis and Opus come out of
 # current FFmpeg's rewritten decoders about 1 in 10 million different (stage 0): printed, not counted.
 CODECS = [(f"{c}.wav", ["-c:a", c], sr, 2) for c in ("pcm_u8", "pcm_s16le", "pcm_s24le", "pcm_s32le", "pcm_f32le", "pcm_f64le")
@@ -1119,7 +1122,7 @@ def files(paths: list[str], steps, workers: int, mix_workers: int) -> int:
 
 # ---- analyze (stage 4b) ----------------------------------------------------------------------------------------
 
-PLANTS = ("float", "order", "digit", "row", "tag-byte", "tag-read")
+PLANTS = ("float", "order", "digit", "row", "tag-byte", "tag-read", "ml-value", "ml-bit", "train-bit", "train-index", "train-tol", "cv-worse")
 TEMPO_VIEW_BPM = 145.0
 
 
@@ -1266,7 +1269,8 @@ def main() -> None:
     ap.add_argument("--steps", nargs="+", choices=STEPS, default=[s for s in STEPS if s not in SLOW_STEPS],
                     help="only these steps (default: all but analyze)")
     ap.add_argument("--tempo-tracks", type=int, default=20, help="analyze: tracks also checked through a tempo view (default 20)")
-    ap.add_argument("--plant", choices=PLANTS, help="analyze (float, order, digit, row) or tags (tag-byte, tag-read): plant this "
+    ap.add_argument("--plant", choices=PLANTS, help="analyze (float, order, digit, row), tags (tag-byte, tag-read) or ml "
+                    "(ml-value, ml-bit) or train (train-bit, train-index, train-tol) or cv (cv-worse): plant this "
                     "difference in the Rust result (a check of the check)")
     ap.add_argument("--workers", type=int, help="processes for tracks (default 6; 2 with nets: ~5 GB each)")
     ap.add_argument("--stems", metavar="DIR", help="also every *.stem.mp4 under DIR: the Rust decoder against PyAV")
@@ -1304,7 +1308,19 @@ def main() -> None:
         import check_tags
 
         bad += check_tags.check(paths, args.workers, args.plant if args.plant in check_tags.PLANTS else None)
-    if paths and set(args.steps) - {"cache", "analyze", "tags"}:
+    if "ml" in args.steps:  # fixtures and the saved models; no audio
+        import check_ml
+
+        bad += check_ml.check(args.plant if args.plant in check_ml.PLANTS else None)
+    if "train" in args.steps:  # stage 6b: training against sklearn on generated data; no audio
+        import check_train
+
+        bad += check_train.check(args.plant if args.plant in check_train.PLANTS else None)
+    if "cv" in args.steps:  # stage 6b: the CV-score gate on the real data (read only)
+        import check_cv
+
+        bad += check_cv.check(args.plant if args.plant in check_cv.PLANTS else None)
+    if paths and set(args.steps) - {"cache", "analyze", "tags", "ml", "train", "cv"}:
         bad += files(paths, args.steps, args.workers, args.mix_workers)
     if paths and "analyze" in args.steps:
         bad += analyze_files(paths, args.collection, args.tempo_tracks, args.workers, args.mix_workers,

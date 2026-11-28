@@ -16,7 +16,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import analysis, collection, library, traktor
+from . import analysis, collection, library, ml, traktor
 from .analysis import HOME, log
 
 BREW = analysis.find_tool("brew")
@@ -548,7 +548,7 @@ def _new_labels(nml: Path) -> tuple:
             lib += (str(db), mt(db), mt(Path(str(db) + "-wal")))
         except SystemExit:
             pass
-    key = (str(nml), mt(nml), *lib, mt(analysis.COLOR_MODEL), mt(cues.MODEL), mt(collection.NATIVE_DB))
+    key = (str(nml), mt(nml), *lib, mt(ml.saved(analysis.COLOR_MODEL) or analysis.COLOR_MODEL), mt(cues._model_file()), mt(collection.NATIVE_DB))
     if _new_cache["key"] != key:
         _nml, tk_colours, _n = colors.read_traktor_colors(str(nml))
         src = None if lib[0] == "rekordbox" else str(nml)  # a path given is always Traktor's; None = the chosen app's
@@ -708,9 +708,9 @@ def setup_status(say=lambda part: None) -> dict:
                   "changed_since_scan": changed,
                   "traktor_tracks": len(tk_files)}
     stamp = lambda p: time.strftime("%Y-%m-%d %H:%M", time.localtime(p.stat().st_mtime)) if p.exists() else None  # noqa: E731
-    st["colours"] = {"model": stamp(analysis.COLOR_MODEL), "starter": analysis.STARTER_COLOR_MODEL.exists(),
+    st["colours"] = {"model": stamp(ml.saved(analysis.COLOR_MODEL) or analysis.COLOR_MODEL), "starter": ml.saved(analysis.STARTER_COLOR_MODEL) is not None,
                      "predicted": predicted, "switch": colors.mode_status()}
-    st["cues"] = {"model": stamp(cues.MODEL), "starter": cues.STARTER_MODEL.exists(),
+    st["cues"] = {"model": stamp(cues._model_file()), "starter": cues.has_starter(),
                   "approved": len(cues.plans()) if collection.NATIVE_DB.exists() else 0, "switch": cues.mode_status()}
     from . import mygenres
 

@@ -523,3 +523,261 @@ The trial:
   - Gate (MacBook Pro M1 Pro): `check.py --collection --files-from <list> --steps tags`: 1122 of 1122 identical
     (94 synthetic, the 491 collection MP3s, 526 real Traktor .stem.mp4 files, 3 real M4A, 6 MP4 videos, 2 Ogg).
     `--plant tag-byte` and `tag-read` caught on all 1122. The full run takes about 2.5 min (copying the stems twice).
+- **Stage 6, the ml crate, part a (November 2026): predicting every saved model in Rust; training in part b.**
+  - The app's sklearn use (sklearn 1.9.1): genres `StandardScaler` → `LogisticRegression(C=0.5, balanced)` with
+    `StratifiedKFold` + `cross_val_predict` (analysis.train); colours (colors._make) `StandardScaler`, `BlockWeights`,
+    `RidgeCV`, `LogisticRegressionCV`, `PCA(32)` → `KNeighborsRegressor(15, distance)`, `IsotonicRegression` as the
+    calibrator, `KFold`/`StratifiedKFold`; cues `HistGradientBoostingClassifier` (cue, loop, length) with `GroupKFold`
+    and `StratifiedGroupKFold` (training: stage 8). hype.py and mygenres.py use none. Bundles: starter
+    colors/cues.joblib, data/my_colors, my_cues, my_genres.joblib.
+  - Code: `crates/ml` (plain Rust, no dependency, in every build): its own JSON reader (floats through Rust's
+    correctly rounded parse, Python's NaN/Infinity accepted); the pipeline steps (scaler, block weights, PCA as
+    sklearn 1.9's X·Cᵀ − mean·Cᵀ) and models (linear, logistic: expit for two classes, softmax for more; kNN uniform
+    and distance with sklearn's zero-distance rule; isotonic: clip, then np.interp's rule; HistGradientBoosting: the
+    trees walked on the raw values, NaN to the missing side, summed onto the baseline in sklearn's order). numpy's
+    sum orders: a C-ordered row (the logistic decision) gets numpy's pairwise sum, the trees' Fortran-ordered raw
+    scores a left-to-right one. Dot products are compensated sums.
+    `crates/py/src/ml.rs`: `MlModel(spec)` with predict / predict_proba on float64 buffers.
+    `ml.py`: `spec` (sklearn object → JSON spec), `to_json`/`from_json` for whole bundles (arrays keep dtype and
+    shape, tuples, numpy scalars, non-string keys all tagged), `RustModel` (sklearn's predict, predict_proba,
+    classes_; NaN refused as sklearn's check_array refuses it, except for the trees), `load`: the `.json` beside the
+    `.joblib`, written on first read and again when the joblib is newer; a bundle with anything else (the tests'
+    stand-ins) or python=True is joblib's. analysis._load_color, my_genre_bundle, cues._load and the MCP genre list
+    read through it, so the switches and training code are unchanged. Starter JSON shipped in `starter/` (written by
+    make_starter.py from now on, checked for personal text); `scripts/export_models.py` is the one-off export.
+  - One deliberate difference: kNN measures each distance directly. sklearn's brute search (|x|² + |y|² − 2x·y)
+    puts a row that is a copy of a training row up to 1.7e-7 away from it, so the copy's weight is finite; Rust
+    finds it at 0 (or ~1e-14 through the PCA) and gives the copy's own value. Only the "nearest neighbours" colour
+    candidate uses kNN, and none of the saved models.
+  - `dsp/check_ml.py` (`check.py --steps ml`): 18 fixtures trained on random data (every estimator and option above,
+    PCA full and randomized, labels as str and int, rows outside the isotonic range and on its thresholds, NaN for
+    the trees with splits sending missing either way) and every model in the saved bundles on rows drawn around its
+    inputs (for trees: between, on and past each feature's thresholds, and NaN); each bundle's other contents must
+    come back equal, types included; NaN refused on both sides; ml.load on copies writes and reads its JSON.
+  - Gate (MacBook Pro M1 Pro, a few seconds): 23 of 23 models the same as sklearn: HistGradientBoosting (2 and 4
+    classes, all 6 saved cue models) and isotonic bit for bit, linear/logistic/PCA/kNN within 1e-12 (seen: 6e-14),
+    the same classes everywhere; the 4 saved bundles round-trip exactly. `--plant ml-value` caught on all 23,
+    `ml-bit` on all 12 exact ones. Loading my_cues (2.9 MB of JSON) 0.67 s vs joblib's 0.79 s; 3000 bars predicted
+    in 15 ms vs sklearn's 40 ms. pytest 310 passed, 6 skipped (tests/test_ml.py: round trip, re-export, stand-ins).
+- **Stage 6, the ml crate, part b (November 2026): training. Part 1, the exact pieces.** Plan for 6b: 1, the
+  exact pieces (below); 2, faer in: RidgeCV (sklearn's leave-one-out formulas; the Gram eigendecomposition when
+  features outnumber rows, as on the colour sets), PCA by exact SVD with `svd_flip` (sklearn's `auto` picks the
+  randomized solver at the colour shapes: decided to fit exactly, so the kNN candidate is judged on its CV score);
+  3, scipy 1.17's L-BFGS-B ported from its C code (decided over an own optimiser), the logistic loss, then
+  LogisticRegression and LogisticRegressionCV. Then the CV-score gate on the 17 colour candidates and the genres.
+  - Code: `crates/ml/src/folds.rs`: numpy's legacy `RandomState(int)` (MT19937 `init_genrand`, `random_interval`'s
+    masked rejection, `shuffle`), `KFold`, `StratifiedKFold` (classes by first appearance, sklearn's allocation,
+    one generator shuffling each class's folds in turn), `cross_val_predict`; train and test rows ascending, as
+    `BaseCrossValidator.split` gives them. `crates/ml/src/fit.rs`: `StandardScaler` fit (the corrected two-pass
+    variance; NaN left out per column; `_is_constant_feature`), `IsotonicRegression` fit, `class_weight="balanced"`.
+    Bindings `ml_mt_u32`, `ml_shuffle`, `ml_kfold`, `ml_stratified_kfold`, `ml_scaler_fit`, `ml_isotonic_fit`,
+    `ml_balanced_weights` (for the check; stage 7 wires the trainers).
+  - Found on the way: with scipy ≥ 1.12 sklearn's isotonic fit runs `scipy.optimize.isotonic_regression` (a C++
+    PAVA, Busing 2022), not its own Cython PAV. Both scipy's PAVA and sklearn's `_make_unique` are built with FMA
+    on macOS arm64 (clang's default contraction: 3 and 4 `fmadd` in the binaries), so the weighted sums are fused;
+    Rust's `mul_add` gives those bits on every platform (and is the more exact form; an x86 build of scipy without
+    FMA would differ from it by an ulp at times). numpy's `sum(axis=0)` adds rows one after another, except for a
+    single column, which is contiguous and summed pairwise from its first element.
+  - `dsp/check_train.py` (`check.py --steps train`): 12 seeds × 1500 draws and shuffles of 8 sizes; KFold on 46
+    sizes × 2-10 splits × unshuffled and 3 seeds; StratifiedKFold on 47 label sets (the colour counts, genre sets
+    with a big "other" class, random mixes with codes not 0..k, string labels) × 2-5 splits, refusals compared;
+    the scaler on 12 shapes up to 469 × 2062 with constant, near-constant, offset, tiny and NaN columns; isotonic
+    on 47 cases (ties, near-ties under and over 1e-15, zero weights, y_min/y_max, decreasing, inner-CV positions
+    against colours 1..7); balanced weights on every label set.
+  - Gate (M1 Pro, ~10 s): 1801 of 1801 identical (bit for bit, or the same indices). `--plant train-bit` caught on
+    the scaler, isotonic and weights, `train-index` on the generator, shuffle and both fold kinds. pytest 310
+    passed, 6 skipped.
+- **Stage 6, the ml crate, part b, part 2: the decompositions.** faer 0.24.4 in `crates/ml` (no rayon: one thread,
+  the same bits every run).
+  - Code: `crates/ml/src/decomp.rs`. `ridge_cv_fit`: `_preprocess_data`'s centring (numpy's column means), then
+    `_RidgeGCV` in the mode `gcv_mode="auto"` picks: the Gram matrix X Xᵀ and its eigendecomposition when rows ≤
+    cols (the colour sets), else the covariance Xᵀ X; per alpha the leave-one-out errors with the intercept
+    correction, the score `mean(-looe²)` (one pairwise sum), the first strictly best alpha; `coef_` (outs × cols)
+    and `intercept_ = y_offset - X_offset·coef`. `pca_fit`: `_fit_full` (centre, thin SVD, singular values
+    descending, `svd_flip(u_based_decision=False)`: each row of Vᵀ positive at its first largest |value|) and what
+    `fit_transform` returns, U·S: in a pipeline that, not (X − mean)·Vᵀ, is what the kNN stores. `knn_fit`: the
+    rows and targets kept, n_neighbors checked. Bindings `ml_ridge_cv_fit`, `ml_pca_fit`, `ml_knn_fit`.
+  - faer's rounding is not LAPACK's (or the BLAS products'), so these match sklearn to a tolerance, not bit for
+    bit: the gate is 1e-9 of the largest value; the choices (alpha, mode) exact. The PCA mean is bit for bit.
+  - `dsp/check_train.py` part 2: RidgeCV on 9 shapes (469 × 2062 down to 2000 × 5, both modes) × the two alpha
+    grids of `colors._make` (the first on block-weighted columns) × 3 targets (colours 1..7, continuous, 3
+    outputs); PCA on 8 shapes and k (32, 1, all, rows − 1); the three colour pipelines (ridge + block weights,
+    ridge, scaler + PCA 32 + kNN 15 by distance) on 3 widths: specs filled with the Rust fits, predicted by
+    `MlModel` on 80 held-out rows against sklearn's `predict` (PCA with `svd_solver="full"`).
+  - Gate (M1 Pro, ~6 s for the whole train step): 2124 of 2124 match (1801 part 1, 323 part 2); worst scaled error 3.3e-13 (PCA transform),
+    coefficients 1.4e-13, predictions 1.1e-13. New plant `train-tol` (1e-8 off) caught on every decomposition
+    output and the predictions, `train-index` on the alpha, `train-bit` on the PCA mean. pytest 310 passed, 6
+    skipped.
+- **Stage 6, the ml crate, part b, part 3: logistic regression.**
+  - Code: `crates/ml/src/lbfgsb.rs`, scipy 1.17.1's L-BFGS-B (`__lbfgsb.c`) routine by routine for problems
+    without bounds (all sklearn asks): `mainlb`'s loop, restarts and stops, `cauchy` as reached without bounds,
+    `formk`, `formt`, `matupd`, `cmprlb` + `subsm`, `lnsrlb`, `dcsrch`/`dcstep`; `_minimize_lbfgsb`'s driver
+    (maxiter checked at each new iterate before the convergence tests; ScalarFunction's cache, so nfev counts as
+    scipy's). `a + b·c` in one C expression fused (clang's `-ffp-contract=on`). `crates/ml/src/logistic.rs`:
+    `LinearModelLoss` over the multinomial and binomial kernels (sklearn's Cython ops, numpy's sum orders), the
+    path over Cs with warm starts, `LogisticRegression` and `LogisticRegressionCV` (StratifiedKFold, accuracy, class
+    weights from the whole y, the first best summed score, the refit from the folds' mean). The two products with X
+    are eight-lane fused dot products and axpys, the same order on every platform: as fast as sklearn's multithreaded
+    BLAS on one thread (the colour path 2.2 s vs 2.0 s). Bindings `ml_lbfgsb` (a Python objective), `ml_logistic_loss`,
+    `ml_logistic_path`, `ml_logistic_fit`, `ml_logistic_cv_fit`.
+  - Found: scipy's macOS wheel links Accelerate (ddot, dnrm2, dpotrf, dtrtrs) and numpy OpenBLAS, so the bits are
+    the libraries'. And at the colour shapes (rows < cols) these fits are chaotic at tol=1e-4: sklearn against
+    itself with one BLAS thread, or X one ulp off, moves coef_ by up to 9e-3 and the iteration count by tens. So the
+    1e-9 coefficient gate was replaced (user's choice, 2026-11-28) by sklearn's own spread; the optimiser itself is
+    gated bit for bit against scipy's C built here with a reference BLAS of the Rust algorithms (`dsp/lbfgsb_ref`:
+    the sdist fetched once into target/, sha256 checked, only `__lbfgsb.c` used).
+  - `dsp/check_train.py` part 3: the loss and gradient on 8 shapes × weights × 3 coefficient scales (every binomial
+    branch) × l2, within 1e-12; L-BFGS-B on sklearn's loss (4 shapes) and Rosenbrock (n 2 to 1000; maxiter 5,
+    maxcor 1 and 3, maxls 2 with its restarts and abnormal stop, far starts with tight tolerances) against the C
+    build: x, f, nit, nfev and status identical; the path over the colour Cs on 4 shapes, LogisticRegression(C=0.5,
+    balanced) on 3 genre-like sets (2, 4 and 6 classes, 1280 columns), LogisticRegressionCV as colors._make on 3:
+    each rerun in sklearn with one thread and with X one ulp off, Rust within 3× that spread (at least 1e-9),
+    objective no worse beyond it, n_iter equal wherever sklearn reproduces itself to 1e-9, C_ one sklearn picks,
+    fold scores within sklearn's own difference plus one test row, MlModel's probabilities in the band and classes
+    equal except where sklearn's top two are within it.
+  - Gate (M1 Pro, ~50 s for the train step): 2414 of 2414 pass (1801 part 1, 323 part 2, 290 part 3), the optimiser
+    24 of 24 bit for bit with the C; worst loss 3.3e-16, gradient 7.8e-16; Rust's errors at most 0.96× sklearn's own
+    spread on the coefficients (2.1× on one intercept, within 3×). Against the wheel, for information: the same
+    iterations in 14 of 24 runs. Plants: `train-bit` caught on the optimiser, `train-index` on its iteration count
+    and C_, `train-tol` on the loss, gradient and reproducible fits. pytest 310 passed, 6 skipped.
+  - Next: the CV-score gate (part 4, below).
+- **Stage 6, the ml crate, part b, part 4: the CV-score gate on the real data.** `dsp/check_cv.py`
+  (`check.py --steps cv`, only when asked for: it reads the NML, collection.db and the caches, writes nothing).
+  - colors.train's candidates as `colors._cv` runs them (all 17 here: MAEST, instruments and arc on every track),
+    once by sklearn (`colors._cv` itself) and once with the Rust fits: the outer `StratifiedKFold(5, shuffle, rs=0)`,
+    `_calibrator`'s `KFold(4, shuffle, rs=1)` and the isotonic fit, the scaler, block weights, RidgeCV, LRCV, exact
+    PCA + kNN, predicted by `MlModel`. analysis.train's genre LR (`StratifiedKFold(min(5, min_count), shuffle,
+    rs=0)` cross_val_predict, then the fit on everything) on three sets: two of Traktor playlists (crates are moods:
+    ~10% accuracy, a weak test) and the app's own top genres from collection.db (5 genres, up to 40 tracks each, 312
+    others; 39%).
+  - Found: the colour features are float32 (`color_inputs`), so on the app's path sklearn's scaler, ridge and PCA
+    fit in float32. Rust fits in f64 (the more exact path; stage 7 hands it the features upcast). So sklearn's own
+    band is three runs: as the app runs it, X one ulp up, X in f64 (and for kNN PCA's exact solver on both, since
+    `auto` is randomized at these shapes). One BLAS thread gives sklearn's own bits here, so it adds nothing.
+  - Gate: the folds identical; each candidate as good or better, judged as colors.train picks (user's choice,
+    2026-11-28): the per-colour error within sklearn's band, and unless it is better beyond the band, the plain
+    average too; exact and within-one not below the band; the same pick. Genres: CV accuracy not below sklearn's
+    band, the other report numbers within it plus one row, the final fit's labels equal wherever sklearn agrees with
+    itself. Plant `cv-worse` (positions +0.2, 5% of genre answers flipped).
+  - Result (M1 Pro): 47 of 47 pass, the same pick (`scale, MAEST + sound, descriptors weighted`, 1.0804 per colour
+    both). The 13 ridge candidates equal to 4 decimals (positions within 7e-5); LRCV within 2e-2 per track, scores
+    equal or better ("classes, all": per colour 1.2243 vs 1.2244, the case the rule above was decided on; sklearn
+    moves itself by up to 1e-4 there); kNN 1.3793 vs 1.3767, inside sklearn's own exact-vs-randomized band (0.0027).
+    Genres: the final fits' labels identical on every row of all three sets, CV accuracy identical. Rust's LRCV is
+    3-4x slower than sklearn's here (one thread vs sklearn's folds and Cs on every core: 9 s vs 2 s on "classes,
+    all"); stage 7 can run the folds on threads. The plant caught on all 17 candidates and the built-in genres (not
+    on the playlist sets, whose band is wide). pytest 310 passed, 6 skipped.
+  - Stage 6 done; next: stage 7 (the trainers on the Rust fits).
+- **Stage 7, the trainers on the Rust fits, parts 1-2 (November 2026).** `crates/ml` `train.rs`: `colour_fit`
+  (colors._make's scale / weighted scale / classes / knn pipelines), `colour_calibrator` (KFold(4, shuffle, rs=1)
+  cross_val_predict + isotonic), `colour_cv` (StratifiedKFold(folds, shuffle, rs=0), the folds and the inner folds
+  on scoped threads), `genre_fit` and `genre_cv` (analysis.train's LR, a fold's own classes mapped back); each
+  returns the JSON spec `Model` reads; bindings `ml_colour_fit/_calibrator/_cv`, `ml_genre_fit/_cv`.
+  - colors.train and analysis.train (so own genres too) train on them, features upcast to f64, and save
+    `my_colors.json` / `my_genres.json` (`ml.save`, atomic; it removes the `.joblib` it replaces). Older
+    `.joblib` models still load (`ml.saved`: the `.json`, else a `.joblib` newer than it or never exported; `load`
+    exports it as before). scikit-learn stays only as the reference: `colors._cv_sklearn` / `_fit_sklearn`
+    (check_cv.py), cues (stage 8) and the cue starter. make_starter.py writes the colour starter as JSON only.
+  - The trainer equals the stage-6 fits composed one by one in Python bit for bit, except "classes" positions:
+    probabilities × colours summed in order vs numpy's `pr @ classes` (BLAS), up to 1.3e-15; hard colours equal.
+    check_cv.py now runs the app's trainer, and checks it against that composition (positions to 1e-12).
+  - pytest 310 passed, 6 skipped; then tests/test_ml.py (4) with the new test: old joblib loads, retrain saves JSON and removes it, CV within 1e-3 of sklearn.
+  - Left: part 3, the gate on the real data (`check.py --steps cv`, then the Starter/Both/Mine switch).
+- **Stage 8, HistGradientBoosting training, part 1: seeds, binning, loss (November 2026).** `crates/ml` `boost.rs`:
+  `seeds` (HGB's `_random_seed` and feature seed: two `randint(2**32 - 1)` of RandomState(random_state)),
+  `fit_bins` / `Bins::transform` (`_BinMapper`: distinct-value midpoints up to max_bins values, else numpy's
+  `percentile(method="averaged_inverted_cdf")` on the sorted column; np.unique when edges repeat, NaN edges last
+  as numpy's lerp gives them on infinite columns; the 1e300 clip; the 2e5-row subsample by `randint`; NaN to the
+  last bin; sklearn's binary search, Fortran-ordered uint8), `Loss` (HalfBinomialLoss / HalfMultinomialLoss:
+  `fit_intercept_only` and float32 `gradient_hessian`, the binomial kernel with the one FMA as `logistic.rs`).
+  Bindings `ml_hgb_seeds`, `ml_hgb_bins`, `ml_hgb_loss`. No sample weights or categorical features (cues uses neither).
+  - Gate `check.py --steps train`, part 4 (check_train.py `_part4_hgb`): seeds 5/5, bin edges, bins used and
+    binned X 49/49 each (14 fixture columns at 256, 3 and 17 bins, the subsample at three sizes and at 204321
+    rows, the real cue rows 85882 x 118 and loop-length rows 458), baseline / gradient / hessian 32/32 each (every
+    binomial branch, 3/4/7 classes, the real cue, loop and length labels), all bit for bit; 12 fixture seeds all
+    pass. One rule: bin edges count -0.0 and 0.0 as one value. numpy's sort leaves equal zeros in its own order,
+    and an edge of either sign bins and predicts alike. Found on the way: scipy's gmean (the multinomial baseline)
+    sums the logs left to right, not as numpy's first-value-plus-rest reduce. Plants `train-bit`/`train-index` caught.
+  - Counts on the test collection (cache.db bars, as cues.train builds them): 486 tracks, 85882 cue rows (float32
+    features, no NaN), 2843 cue points, 463 loops; 458 loop lengths {1: 27, 2: 142, 4: 203, 8: 86}. So
+    **early_stopping="auto" is on** for the cue and loop models (> 10,000 rows; ~68.7k per GroupKFold fold): part 3
+    needs the stratified 10% `train_test_split` (seeded by `_random_seed`), binning on the train part only, and the
+    loss-based stop (n_iter_no_change 10, tol 1e-7). It is off for the length model (multinomial, 4 classes). The
+    binning subsample never runs here.
+  - pytest 311 passed, 6 skipped; cargo test -p ml 9 passed. Next: part 2, the tree builder (grower, histograms, splitter).
+- **Stage 8, HistGradientBoosting training, part 2: the tree builder and the boosting loop (November 2026).** `boost.rs`:
+  `Params`, `fit` (early_stopping=False) and `Fitted::spec` (the JSON `Model` reads, each tree also with sklearn's
+  count, depth, gain and bin_threshold). The grower is TreeGrower as sklearn runs it: brute-force histograms (float32
+  gradients summed in float64, samples in partition order, features on scoped threads above 2^17 bin updates),
+  the larger child by subtraction from the parent, the root's sums as numpy's pairwise sum over feature 0's 256 bins,
+  the splitter (left-to-right scan, right-to-left when the feature has missing values, gain = node loss minus each
+  child's sum_gradient x value, l2 in the value, min_samples_leaf and min_hessian 1e-3 breaks, the first feature
+  of the largest gain), the stable sample partition, missing values to the larger child on a feature without any,
+  Python heapq's own sifts for the best-first order (so ties fall where sklearn's do), max_leaf_nodes finalizing the
+  heap from its end, max_depth, leaf values x learning_rate, the predictor nodes depth first with an inf threshold
+  for a split on the last non-missing bin, and the raw predictions updated per tree from the leaves' partition
+  ranges (one gradient per iteration for every class's tree). Binding `ml_hgb_fit`. No categorical features,
+  constraints, sample weights or max_features (cues uses none).
+  - Gate `check.py --steps train`, part 4 (check_train.py `_part4_trees`): baseline, every predictor-node field and
+    predict_proba 21/21 each, bit for bit: 18 fixtures (defaults, cues._model() and _length_model() settings,
+    max_leaf_nodes 2, min_samples_leaf 1 without a leaf limit, max_bins 7, NaN in three features incl. a one-value
+    column, duplicated columns, discrete 0..2 features, repeated rows, multinomial 3/4 classes with and without NaN,
+    39/40/200 rows) and the real rows with the app's settings: cue and loop models 300 trees / 18,300 nodes each
+    (Rust 5.2 s and 5.6 s, sklearn 6.3 s and 7.1 s), loop lengths 400 trees. Two facts found: sklearn's
+    right-to-left scan runs no bins on a one-bin feature (its unsigned loop counter), and the root's sums are plain
+    pairwise (not numpy's first-plus-rest row sum). Plants `train-bit`/`train-index` caught.
+  - pytest 311 passed, 6 skipped; cargo test -p ml 10 passed (clippy not installed on this toolchain). Next: part 3,
+    early stopping (the stratified 10% split, binning on the train part, the loss-based stop) and the CV folds.
+- **Stage 8, HistGradientBoosting training, part 3: early stopping and the CV folds (November 2026).** `boost.rs`:
+  `Params.early_stopping` (`EarlyStopping::Auto`, sklearn's default: on above 10,000 rows; `On`; `Off`) with
+  `validation_fraction` (0.1; None scores the training loss alone), `n_iter_no_change` 10 and `tol` 1e-7, scoring
+  "loss" as sklearn runs it: the stratified split by `_random_seed`, X_train and X_val in its shuffled order (the
+  trees' sums run in it), the bins fitted on the training part and X_val binned with them, the scores (minus the
+  mean log loss of sklearn's per-row kernels, log1pexp by its ranges) at the baseline and after every iteration,
+  the validation raw predictions updated per tree by `_predict_one_binned`, and `_should_stop`. `Fitted` keeps
+  `train_score`/`validation_score`; the spec carries them when early stopping ran. `folds.rs`: `permutation`,
+  `_approximate_mode` (largest remainder, ties by a permutation's head as legacy `choice(replace=False)`),
+  `stratified_shuffle_split` (train_test_split with stratify), `group_kfold` (GroupKFold, cues.train) and
+  `stratified_group_kfold` (StratifiedGroupKFold with shuffle, cues.train_lengths: numpy's std per group and per
+  class column, np.isclose ties). Bindings: `ml_hgb_fit(early_stopping=..., validation_fraction, n_iter_no_change,
+  tol)`, `ml_stratified_shuffle_split`, `ml_group_kfold`, `ml_stratified_group_kfold`.
+  - One fact found: numpy's sum of a contiguous 1-d array (np.mean of the per-row losses) is pairwise within
+    8192-element buffers, the buffers added in order (`np_sum_1d` in lib.rs). Plain `pairwise` was 1 ulp off at the
+    baseline on 10,800 rows. (The older `pairwise` callers in fit.rs/decomp.rs are only exact below 8192 values.)
+  - Check pitfall: HGB's random_state=None draws a seed from np.random, so the check's fits now always pass a seed.
+  - Gate, part 4 (`_part4_folds`, `_part4_trees`), all bit for bit / index for index: the validation split 79/79
+    (2 to 7 classes, 20 to 12,345 rows, tied remainders, test_size 0.25, the real cue and loop labels and each
+    GroupKFold fold's), GroupKFold 9/9 and StratifiedGroupKFold 27/27 (shuffle seeds 0 and 7, no shuffle; sparse
+    group codes, 4 classes, equal groups; the real 486 tracks and 458 loop lengths), trees and predict_proba 35/35,
+    train_score and validation_score 13/13: early stopping on 3000 rows (with NaN, on the training loss,
+    n_iter_no_change 2 with tol 1e-3, multinomial 3/4 classes, 458 loop-length rows), "auto" on 12,000 rows and
+    off at 10,000, and the real rows with cues._model(): cue model stops at 170 of 300 (Rust 3.2 s, sklearn 3.8 s),
+    loop model at 56, CV fold 0 (68,671 rows) at 126 and 59, loop lengths with early stopping on at 58.
+  - Plants `train-bit` (bin edges, baseline, gradient, trees, predict_proba, both scores) and `train-index` (seeds,
+    binned X, validation split, GroupKFold, StratifiedGroupKFold, trees) caught. pytest 311 passed, 6 skipped;
+    cargo test -p ml 10 passed. Next: part 4, cues.train and train_lengths on Rust, then the gate.
+- **Stage 8, HistGradientBoosting training, part 4: cues.train on Rust (November 2026).** `cues.train` and
+  `train_lengths` fit with `ml_hgb_fit` (`cues._fit`; `CUE_HGB` / `LENGTH_HGB` are the settings) and split with
+  `ml_group_kfold` / `ml_stratified_group_kfold`. The 5 CV folds run on threads (the fit releases the GIL), and so
+  do the final cue and loop models. The bundle is saved as `my_cues.json` (`ml.save`, which removes the `.joblib`),
+  with the models as `ml.hgb_spec` (the predicting fields of the Rust spec, in `ml.spec`'s order). An older
+  `my_cues.joblib` still loads (`ml.saved`, in `cues._load`, `_model_file`, web.py and jobs.py). `sklearn=True`
+  (train, train_lengths, _fit) is the scikit-learn reference. make_starter.py now writes the cue starter as JSON
+  only, too.
+  - Found: sklearn fits y of one class (a CV fold whose training part has no loops) as a binary model (baseline
+    logit(eps), two predict_proba columns). Rust refused it; now `Loss::new(1)` is binomial and `MlModel` counts an
+    hgb spec of one class as two. Tree thresholds of -0.0 are saved as 0.0 on both paths (`ml.spec`, `hgb_spec`).
+  - Fixed on the way: a starter shipped as JSON only (what make_starter.py writes since stage 7) counted as no
+    starter in the colour switch and the status page (`STARTER_COLOR_MODEL.exists()`). These checks now use
+    `ml.saved(...)`; cues has `has_starter()`.
+  - Gate `check.py --steps train`, part 4 (`_part4_train`): `cues.train` run twice on the real rows (486 tracks,
+    measuring off, saved to a temporary folder), with Rust and with sklearn=True. The saved bundle's JSON is the
+    same text on all 12 keys (cue, loop and length models, metrics, out-of-fold scores, switch, labels; not
+    trained_at), and the report is the same: CV exact bar F1 0.703. Time: Rust 26 s, sklearn 46 s. Three
+    one-class fixtures were added to the tree gate (38/38 fits, scores included). Plant `train-bit` (one leaf
+    value) was caught. The whole train step passes (3.5 min). pytest 314 passed, 6 skipped (new: test_ml's
+    one/two/four-class cue fits, the same JSON as sklearn's); cargo test -p ml 10 passed.
+  - Stage 8 done (8c, Beat This!, is the optional trial). sklearn is left only as the check reference, in cues'
+    `sklearn=True` path and in colours' `_cv_sklearn`. One import remains: colors.py still imports sklearn at the
+    top (`BlockWeights` subclasses `BaseEstimator`, for the old pickled colour models), so the package can't drop
+    the dependency yet.

@@ -6,6 +6,7 @@ import os
 import sys
 from pathlib import Path
 
+from . import ml
 from .analysis import AUDIO_EXTS, GENRE_MODEL, HOME, analyze_file, dj_rules, models_present
 
 
@@ -127,10 +128,10 @@ def build_mcp():
         """Show which custom genres are trained, how many example tracks each has, and whether
         the style models are installed."""
         info: dict = {"style_models_installed": models_present(), "data_dir": str(HOME)}
-        if GENRE_MODEL.exists():
-            import joblib
+        if ml.saved(GENRE_MODEL):
+            from .analysis import my_genre_bundle
 
-            b = joblib.load(GENRE_MODEL)
+            b = my_genre_bundle()
             from .analysis import my_genres_mode
 
             info.update({"my_genres": b["counts"], "trained_at": b["trained_at"], "trained_from": b["source"],

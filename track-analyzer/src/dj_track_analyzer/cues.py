@@ -22,8 +22,8 @@ import numpy as np
 from . import analysis, traktor
 from .analysis import HOME, log
 
-MODEL = HOME / "my_cues.joblib"
-STARTER_MODEL = analysis.STARTER_DIR / "cues.joblib"  # used until you train your own
+MODEL = HOME / "my_cues.json"  # ml.saved: or my_cues.joblib, trained before stage 8
+STARTER_MODEL = analysis.STARTER_DIR / "cues.joblib"  # used until you train your own (ml.saved: its .json)
 SR, N, HOP = 44100, 2048, 441  # 10 ms hop
 BANDS = [(30, 100), (100, 250), (250, 800), (800, 2500), (2500, 6000), (6000, 16000)]
 N_MELS = 40
@@ -476,21 +476,49 @@ def _prf(pred_truth: list[tuple[list[int], np.ndarray]], tol: int = 0) -> dict:
             "cues_per_track": round(np_ / max(len(pred_truth), 1), 1)}
 
 
-def _model():
-    from sklearn.ensemble import HistGradientBoostingClassifier
+# HistGradientBoostingClassifier's settings for the cue and loop models and for the loop lengths (early_stopping is
+# sklearn's "auto": on above 10,000 rows, so for the cue and loop models only)
+CUE_HGB = dict(max_iter=300, learning_rate=0.05, max_leaf_nodes=31, l2_regularization=1.0, random_state=0)
+LENGTH_HGB = dict(max_depth=3, max_iter=100, learning_rate=0.05, random_state=0)
 
-    return HistGradientBoostingClassifier(max_iter=300, learning_rate=0.05, max_leaf_nodes=31, l2_regularization=1.0,
-                                          random_state=0)
+
+def _fit(X: np.ndarray, y: np.ndarray, settings: dict, sklearn: bool = False):
+    """HistGradientBoostingClassifier(**settings).fit(X, y): in Rust (crates/ml boost.rs, docs/RUST.md stage 8, the
+    same trees bit for bit) as a RustModel, or with sklearn=True scikit-learn's own (the reference, check_train.py)."""
+    if sklearn:
+        from sklearn.ensemble import HistGradientBoostingClassifier
+
+        return HistGradientBoostingClassifier(**settings).fit(X, y)
+    from . import ml
+    from .analysis import dsp
+
+    classes = np.unique(y)
+    spec = dsp().ml_hgb_fit(np.ascontiguousarray(X, dtype=np.float64),
+                            np.searchsorted(classes, y).astype(np.float64), len(classes), **settings)
+    return ml.from_spec(ml.hgb_spec(spec), classes)
+
+
+def _model_file() -> Path:
+    """Where your cue model is (ml.saved: my_cues.json, or a .joblib trained before stage 8), else MODEL."""
+    from . import ml
+
+    return ml.saved(MODEL) or MODEL
+
+
+def has_starter() -> bool:
+    from . import ml
+
+    return ml.saved(STARTER_MODEL) is not None
 
 
 def train(nml: str | None = None, workers: int | None = None, progress=log, threshold: float = 0.25,
-          max_cues: int = 7, use: str | None = None) -> dict:
+          max_cues: int = 7, use: str | None = None, sklearn: bool = False) -> dict:
     """Learn your cue points and loops from the tracks you cued yourself (Traktor's collection). Reports
-    cross-validated accuracy: each track's cues predicted by models that never saw that track."""
-    import joblib
+    cross-validated accuracy: each track's cues predicted by models that never saw that track. The models are fitted
+    in Rust (crates/ml); sklearn=True fits them with scikit-learn instead (the reference, dsp/check_train.py)."""
     from collections import Counter
 
-    from sklearn.model_selection import GroupKFold
+    from . import ml
 
     if use is not None and use not in (*analysis.MODEL_MODES, "auto"):
         raise ValueError(f"use must be one of {', '.join(analysis.MODEL_MODES)} or auto")
@@ -523,10 +551,26 @@ def train(nml: str | None = None, workers: int | None = None, progress=log, thre
         progress(f"  [{done}/{steps}  ~{analysis.fmt_time((steps - done) / rate)} left] {what}")
 
     Pc, Pl = np.zeros(len(yc)), np.zeros(len(yl))
-    for k, (tr, te) in enumerate(GroupKFold(5).split(X, yc, grp)):
-        Pc[te] = _model().fit(X[tr], yc[tr]).predict_proba(X[te])[:, 1]
-        Pl[te] = _model().fit(X[tr], yl[tr]).predict_proba(X[te])[:, 1]
-        step(f"cross-checking on tracks it hasn't seen, {k + 1} of 5")
+    if sklearn:
+        from sklearn.model_selection import GroupKFold
+
+        folds = list(GroupKFold(5).split(X, yc, grp))
+    else:
+        from .analysis import dsp
+
+        folds = [(np.array(tr, np.intp), np.array(te, np.intp)) for tr, te in dsp().ml_group_kfold(grp.tolist(), 5)]
+    def fold(trte):
+        tr, te = trte
+        return (_fit(X[tr], yc[tr], CUE_HGB, sklearn).predict_proba(X[te])[:, 1],
+                _fit(X[tr], yl[tr], CUE_HGB, sklearn).predict_proba(X[te])[:, 1])
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    # the Rust fits on threads (each releases the GIL; the same trees as one by one); sklearn's use every core already
+    with ThreadPoolExecutor(1 if sklearn else min(len(folds), os.cpu_count() or 1)) as pool:
+        for k, ((_tr, te), (pc, pl)) in enumerate(zip(folds, pool.map(fold, folds))):
+            Pc[te], Pl[te] = pc, pl
+            step(f"cross-checking on tracks it hasn't seen, {k + 1} of 5")
     cue_pt = [(_pick(Pc[off[i]:off[i + 1]], max_cues, threshold), r[2]) for i, r in enumerate(rows)]
     grid16 = []
     for r in rows:
@@ -568,7 +612,7 @@ def train(nml: str | None = None, workers: int | None = None, progress=log, thre
         by_align[align] = {k: round(found[k] / max(len(with_loop), 1), 3) for k in ("exact", "within_4_bars")}
         step(f"loop ideas on a {align}-bar grid")
     loop_align = max(by_align, key=lambda a: (by_align[a]["exact"] + by_align[a]["within_4_bars"], a))
-    length_model, length_cv = train_lengths(rows)
+    length_model, length_cv = train_lengths(rows, sklearn)
     step("your loop lengths")
     out.update({
         "trained_on": len(rows),
@@ -590,7 +634,9 @@ def train(nml: str | None = None, workers: int | None = None, progress=log, thre
     switch = measure_switch(rows, X, off, Pc, Pl, threshold, max_cues, progress)
     if switch:
         out["switch"] = switch
-    cue_model, loop_model = _model().fit(X, yc), _model().fit(X, yl) if yl.any() else None
+    with ThreadPoolExecutor(1 if sklearn else 2) as pool:  # the final cue and loop models side by side
+        loop_job = pool.submit(_fit, X, yl, CUE_HGB, sklearn) if yl.any() else None
+        cue_model, loop_model = _fit(X, yc, CUE_HGB, sklearn), loop_job.result() if loop_job else None
     step("the final models")
     bundle = {"oof": oof, "cue_model": cue_model, "loop_model": loop_model,
               "threshold": threshold, "loop_align": loop_align, "max_cues": max_cues, "loop_bars": loop_bars,
@@ -599,8 +645,9 @@ def train(nml: str | None = None, workers: int | None = None, progress=log, thre
               "version": BARS_VERSION,
               **({"switch": switch} if switch else {}),  # the Setup tab's switch, measured (analysis.switch_mode)
               "labels": {p: _label_key(d) for p, d in tracks}}  # what it learned from, for new_labels()
-    joblib.dump(bundle, MODEL)
-    out["saved_to"] = str(MODEL)
+    ml.save(MODEL, bundle)  # JSON (sklearn's models as their spec), the .joblib it replaces removed
+    _bundle.clear()
+    out["saved_to"] = str(ml.saved(MODEL))
     if use is not None:
         set_mode(use)
     out["model_in_use"] = model_mode()
@@ -710,14 +757,15 @@ _bundle: dict = {}
 
 
 def _load(path: Path | None):
-    if path is None or not path.exists():
+    from . import ml
+
+    path = ml.saved(path) if path is not None else None  # the .json, or an older .joblib
+    if path is None:
         return None
     mtime = (st := path.stat()).st_mtime_ns, st.st_size  # size too: on Windows two quick writes can share a time
     hit = _bundle.get(path)
     if not hit or hit[0] != mtime:  # reloaded when the file changes (a `cues train` from the web page)
-        import joblib
-
-        hit = _bundle[path] = (mtime, joblib.load(path))
+        hit = _bundle[path] = (mtime, ml.load(path))  # its trees predicted in Rust (crates/ml)
     return hit[1]
 
 
@@ -727,7 +775,7 @@ def model():
 
 
 def own_model():
-    return _load(MODEL) if MODEL.exists() else None
+    return _load(MODEL)
 
 
 def starter_model():
@@ -801,18 +849,11 @@ def length_features(F: np.ndarray, starts: list[int], bpm: float) -> np.ndarray:
     return np.array(rows, dtype=float)
 
 
-def _length_model():
-    from sklearn.ensemble import HistGradientBoostingClassifier
-
-    return HistGradientBoostingClassifier(max_depth=3, max_iter=100, learning_rate=0.05, random_state=0)
-
-
-def train_lengths(rows: list) -> tuple:
+def train_lengths(rows: list, sklearn: bool = False) -> tuple:
     """(model or None, metrics): your loop lengths from the audio where each of your loops starts. Kept only when,
-    cross-validated by track, it picks your length more often than always using your most common one."""
+    cross-validated by track, it picks your length more often than always using your most common one. Fitted in
+    Rust, or with sklearn=True by scikit-learn (as train)."""
     from collections import Counter
-
-    from sklearn.model_selection import StratifiedGroupKFold
 
     X, y, grp = [], [], []
     for k, r in enumerate(rows):
@@ -833,11 +874,21 @@ def train_lengths(rows: list) -> tuple:
     X = np.array(X)
     common, base = n.most_common(1)[0][0], n.most_common(1)[0][1] / len(y)
     pred = np.zeros(len(y), int)
-    for tr, te in StratifiedGroupKFold(5, shuffle=True, random_state=0).split(X, y, grp):
-        pred[te] = _length_model().fit(X[tr], y[tr]).predict(X[te])
+    if sklearn:
+        from sklearn.model_selection import StratifiedGroupKFold
+
+        folds = list(StratifiedGroupKFold(5, shuffle=True, random_state=0).split(X, y, grp))
+    else:
+        from .analysis import dsp
+
+        codes = np.searchsorted(np.unique(y), y).tolist()
+        folds = [(np.array(tr, np.intp), np.array(te, np.intp))
+                 for tr, te in dsp().ml_stratified_group_kfold(codes, grp, 5, True, 0)]
+    for tr, te in folds:
+        pred[te] = _fit(X[tr], y[tr], LENGTH_HGB, sklearn).predict(X[te])
     acc = float((pred == y).mean())
     used = acc > base
-    return (_length_model().fit(X, y) if used else None), {
+    return (_fit(X, y, LENGTH_HGB, sklearn) if used else None), {
         "loops": len(y), "exact": round(acc, 3), f"always_{common}_bars": round(base, 3), "used": used,
         "per_length_found": {str(L): f"{int(((pred == L) & (y == L)).sum())}/{n[L]}" for L in LOOP_LENGTHS if n[L]}}
 

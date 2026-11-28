@@ -41,7 +41,7 @@ from .model_files import (  # noqa: E402,F401 - re-exported: other modules read 
 HOME = Path(os.environ.get("TRACK_ANALYZER_HOME", Path(__file__).resolve().parents[2] / "data")).expanduser()
 MODELS_DIR = HOME / "models"
 CACHE_DB = HOME / "cache.db"
-GENRE_MODEL = HOME / "my_genres.joblib"
+GENRE_MODEL = HOME / "my_genres.json"  # ml.saved: or my_genres.joblib, trained before stage 7
 SETTINGS = HOME / "settings.json"  # choices made on the page (e.g. where Traktor's collection is), read by the CLI too
 
 
@@ -91,7 +91,7 @@ ARC_FEATURES = ["drop_lift_db", "intro_sec", "breakdown_share", "longest_break_s
 
 # Traktor's 7 track colours, as stored in collection.nml (INFO COLOR="1".."7"), in menu order.
 COLOR_NAMES = ["Red", "Orange", "Yellow", "Green", "Blue", "Violet", "Magenta"]
-COLOR_MODEL = HOME / "my_colors.joblib"
+COLOR_MODEL = HOME / "my_colors.json"  # ml.saved: or my_colors.joblib, trained before stage 7
 # Starter models shipped with the app (scripts/make_starter.py): one DJ's colours and cues, used until you train your own.
 STARTER_DIR = Path(__file__).resolve().parent / "starter"
 STARTER_COLOR_MODEL = STARTER_DIR / "colors.joblib"
@@ -676,24 +676,28 @@ _color_bundle: dict = {}
 
 
 def own_or_starter(own: Path, starter: Path) -> Path | None:
-    """Your trained model, else the starter model shipped with the app, else None."""
-    return own if own.exists() else starter if starter.exists() else None
+    """Your trained model (ml.saved: its .json, or an older .joblib), else the starter model shipped with the
+    app, else None."""
+    from . import ml
+
+    return ml.saved(own) or ml.saved(starter)
 
 
 def _load_color(path: Path | None):
-    if path is None or not path.exists():
+    from . import ml
+
+    path = ml.saved(path) if path is not None else None
+    if path is None:
         return None
     mtime = (st := path.stat()).st_mtime_ns, st.st_size  # size too: on Windows two quick writes can share a time
     hit = _color_bundle.get(path)
     if not hit or hit[0] != mtime:
-        import joblib
-
-        from . import colors
+        from . import colors, ml
 
         # Models trained before the move into the dj_track_analyzer package pickled colors.BlockWeights
         # under the plain module name `colors`.
         sys.modules.setdefault("colors", colors)
-        hit = _color_bundle[path] = (mtime, joblib.load(path))
+        hit = _color_bundle[path] = (mtime, ml.load(path))  # its models predicted in Rust (crates/ml)
     return hit[1]
 
 
@@ -738,11 +742,13 @@ def switch_weight(own: dict | None) -> float:
 
 
 def own_color_model():
-    return _load_color(COLOR_MODEL) if COLOR_MODEL.exists() else None
+    return _load_color(COLOR_MODEL)
 
 
 def color_model_mode() -> str:
-    return switch_mode("colour_model_mode", own_color_model(), STARTER_COLOR_MODEL.exists())
+    from . import ml
+
+    return switch_mode("colour_model_mode", own_color_model(), ml.saved(STARTER_COLOR_MODEL) is not None)
 
 
 def _norm_ident(text: str) -> str:
@@ -1834,15 +1840,16 @@ SAME_TRACK_COS = 0.995  # a copy of an example (other path or format; 0.99999 me
 
 def my_genre_bundle() -> dict | None:
     """What `train` saved (model, counts, report, …), loaded once per process (again after a retrain), or None."""
-    if not GENRE_MODEL.exists():
+    from . import ml
+
+    path = ml.saved(GENRE_MODEL)
+    if path is None:
         _genre_bundle.clear()
         return None
-    mtime = (st := GENRE_MODEL.stat()).st_mtime_ns, st.st_size
+    mtime = str(path), (st := path.stat()).st_mtime_ns, st.st_size
     if _genre_bundle.get("mtime") != mtime:
-        import joblib
-
         _genre_bundle.clear()
-        _genre_bundle.update(joblib.load(GENRE_MODEL), mtime=mtime)
+        _genre_bundle.update(ml.load(path), mtime=mtime)  # predicted in Rust (crates/ml)
     return _genre_bundle
 
 
@@ -2507,11 +2514,7 @@ def train(folder: str | None = None, progress=log, sets: dict[str, list] | None 
           source: dict | None = None) -> dict:
     """Learn your genres from `folder` (one subfolder or playlist per genre) or from `sets` ({genre: files}, e.g. a
     Traktor playlist folder or Traktor's Genre field; `source` says which, so the page can learn again from it)."""
-    from sklearn.linear_model import LogisticRegression
-    from sklearn.model_selection import StratifiedKFold, cross_val_predict
-    from sklearn.pipeline import make_pipeline
-    from sklearn.preprocessing import StandardScaler
-    import joblib
+    from . import ml
 
     if sets is None:
         sets = collect_training_set(folder)
@@ -2553,10 +2556,10 @@ def train(folder: str | None = None, progress=log, sets: dict[str, list] | None 
                          f"your music sounds like (found {len(B)}). Scan your collection first, then learn your genres again.")
     Xa = np.vstack([X, B])
     ya = np.concatenate([y, np.full(len(B), OTHER_GENRE, dtype=object)]).astype(str)
-    clf = make_pipeline(
-        StandardScaler(),
-        LogisticRegression(max_iter=5000, C=0.5, class_weight="balanced"),
-    )
+    # make_pipeline(StandardScaler(), LogisticRegression(max_iter=5000, C=0.5, class_weight="balanced")), fitted
+    # in Rust (crates/ml train.rs; the embeddings float32, the fit in f64)
+    labels, codes = np.unique(ya, return_inverse=True)
+    Xf = np.ascontiguousarray(Xa, dtype=np.float64)
 
     report: dict = {"genres": counts, "tracks_used": int(len(y)), "everything_else": int(len(B))}
     min_count = min(counts.values())
@@ -2564,7 +2567,7 @@ def train(folder: str | None = None, progress=log, sets: dict[str, list] | None 
         # Cross-validated: each example and each of your other tracks judged by a model that didn't learn from it
         folds = min(5, min_count)
         progress("Measuring how well it tells them apart...")
-        pred = cross_val_predict(clf, Xa, ya, cv=StratifiedKFold(folds, shuffle=True, random_state=0))
+        pred = labels[np.asarray(dsp().ml_genre_cv(Xf, codes.tolist(), folds))]  # StratifiedKFold(shuffle, rs=0)
         ex, rest = pred[: len(y)], pred[len(y):]
         report["cross_validated_accuracy"] = round(float((ex == y).mean()), 3)  # examples given their own genre
         report["accuracy_per_genre"] = {g: round(float((ex[y == g] == g).mean()), 3) for g in counts}
@@ -2580,12 +2583,12 @@ def train(folder: str | None = None, progress=log, sets: dict[str, list] | None 
         report["cross_validated_accuracy"] = None
         report["note"] = "Add at least 3 tracks per genre to get an accuracy estimate (20+ is better)."
 
-    clf.fit(Xa, ya)
+    clf = ml.from_spec(dsp().ml_genre_fit(Xf, codes.tolist(), len(labels)), labels)
     HOME.mkdir(parents=True, exist_ok=True)
-    joblib.dump({"model": clf, "counts": counts, "trained_at": time.strftime("%Y-%m-%d %H:%M"),
+    ml.save(GENRE_MODEL, {"model": clf, "counts": counts, "trained_at": time.strftime("%Y-%m-%d %H:%M"),
                  "source": source.get("folder") if source.get("kind") in ("folder", "folder_tags") else None,
-                 "source_kind": source, "report": report, "examples": used}, GENRE_MODEL)
-    report["saved_to"] = str(GENRE_MODEL)
+                 "source_kind": source, "report": report, "examples": used})
+    report["saved_to"] = str(ml.saved(GENRE_MODEL))
     if failed:
         report["skipped_files"] = failed[:20]
     not_ready = my_genres_not_ready({"model": clf, "counts": counts})

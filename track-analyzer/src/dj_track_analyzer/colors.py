@@ -30,7 +30,7 @@ warnings.filterwarnings("ignore", category=FutureWarning)  # scikit-learn deprec
 
 from . import collection
 from . import analysis
-from . import library, traktor
+from . import library, ml, traktor
 from .analysis import COLOR_NAMES, COLOR_MODEL, log
 
 
@@ -164,9 +164,10 @@ def _make(kind: str, weights: np.ndarray | None = None):
                          KNeighborsRegressor(n_neighbors=15, weights="distance"))
 
 
-def _calibrator(kind: str, X, y, weights=None):
+def _calibrator_sklearn(kind: str, X, y, weights=None):
     """Stretch the scale back out: plain regression pulls everything toward the middle colours.
-    Fitted on predictions for tracks the model didn't see (inner cross-validation)."""
+    Fitted on predictions for tracks the model didn't see (inner cross-validation). scikit-learn's, the reference
+    dsp/check_cv.py measures the Rust trainers against (and make_starter.py's)."""
     from sklearn.isotonic import IsotonicRegression
     from sklearn.model_selection import KFold, cross_val_predict
 
@@ -175,9 +176,24 @@ def _calibrator(kind: str, X, y, weights=None):
     return IsotonicRegression(y_min=1, y_max=len(COLOR_NAMES), out_of_bounds="clip").fit(inner, y)
 
 
-def _fit(kind, calibrate, X, y, weights=None):
+def _fit_sklearn(kind, calibrate, X, y, weights=None):
     m = _make(kind, weights).fit(X, y)
-    cal = _calibrator(kind, X, y, weights) if calibrate else None
+    cal = _calibrator_sklearn(kind, X, y, weights) if calibrate else None
+    return m, cal
+
+
+def _f64(X) -> np.ndarray:
+    return np.ascontiguousarray(X, dtype=np.float64)  # the features are float32: the Rust fits run in f64
+
+
+def _fit(kind, calibrate, X, y, weights=None):
+    """_make(kind, weights).fit(X, y) and its calibrator, on the Rust fits (crates/ml train.rs) as RustModels."""
+    from . import ml
+
+    d = analysis.dsp()
+    yf, w = np.asarray(y, dtype=np.float64), None if weights is None else _f64(weights)
+    m = ml.from_spec(d.ml_colour_fit(_f64(X), yf, kind, w), np.unique(y) if kind == "classes" else None)
+    cal = ml.from_spec(d.ml_colour_calibrator(_f64(X), yf, kind, len(COLOR_NAMES), w)) if calibrate else None
     return m, cal
 
 
@@ -194,13 +210,22 @@ def _predict(kind, m, cal, X):
 
 
 def _cv(kind, calibrate, X, y, folds, weights=None):
-    """Every track predicted by a model that never saw it."""
+    """Every track predicted by a model that never saw it: StratifiedKFold(folds, shuffle, random_state=0), the
+    model and its calibrator fitted on the other folds, in Rust with the folds on threads."""
+    d = analysis.dsp()
+    p, h = d.ml_colour_cv(_f64(X), np.asarray(y, dtype=np.float64), kind, bool(calibrate), int(folds),
+                          len(COLOR_NAMES), None if weights is None else _f64(weights))
+    return np.frombuffer(p, dtype=np.float64).copy(), np.frombuffer(h, dtype=np.float64).astype(int)
+
+
+def _cv_sklearn(kind, calibrate, X, y, folds, weights=None):
+    """_cv on scikit-learn (the reference for dsp/check_cv.py)."""
     from sklearn.model_selection import StratifiedKFold
 
     from joblib import Parallel, delayed
 
     def one(tr, te):
-        m, cal = _fit(kind, calibrate, X[tr], y[tr], weights)
+        m, cal = _fit_sklearn(kind, calibrate, X[tr], y[tr], weights)
         return te, _predict(kind, m, cal, X[te])
 
     pos = np.zeros(len(y))
@@ -273,7 +298,7 @@ def extract_deep(paths: list[str], workers: int | None = None, progress=log) -> 
 def train(nml: str | None = None, progress=log, deep: bool = True, workers: int | None = None,
           use: str | None = None) -> dict:
     """Learn your colour scale; `use`: then set the switch (starter / both / mine / auto) before recolouring."""
-    import joblib
+    from . import ml
 
     if use is not None and use not in (*analysis.MODEL_MODES, "auto"):
         raise ValueError(f"use must be one of {', '.join(analysis.MODEL_MODES)} or auto")
@@ -401,7 +426,7 @@ def train(nml: str | None = None, progress=log, deep: bool = True, workers: int 
     progress(f"  best: {best}. Fitting it on all {len(y)} tracks...")  # the page's bar shows this line
     model, cal = _fit(kind, calibrate, Xs[fs], y, block_weights(fs, inputs[0]))
     COLOR_MODEL.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump({"model": model, "calibrator": cal, "kind": kind, "feature_set": fs, "name": best,
+    ml.save(COLOR_MODEL, {"model": model, "calibrator": cal, "kind": kind, "feature_set": fs, "name": best,
                  "instruments": analysis.instrument_features() if "instruments" in analysis.FEATURE_SETS[fs] else None,
                  "trained_at": time.strftime("%Y-%m-%d %H:%M"), "tracks": int(len(y)), "counts": counts,
                  "metrics": metrics, "baseline": baseline, "disagreements": disagreements[:100],
@@ -410,10 +435,10 @@ def train(nml: str | None = None, progress=log, deep: bool = True, workers: int 
                  # the colours it learned from, so new_labels() can tell when there's something new
                  "labels": dict(pairs), "collection": str(nml_path),
                  # the Setup tab's switch: starter / Both / yours measured on your tracks (analysis.switch_mode)
-                 **({"switch": switch} if switch else {})}, COLOR_MODEL)
+                 **({"switch": switch} if switch else {})})
     analysis._color_bundle.clear()
     if use is not None:
-        check_mode(use, analysis.own_color_model(), analysis.STARTER_COLOR_MODEL.exists(), "colours")
+        check_mode(use, analysis.own_color_model(), ml.saved(analysis.STARTER_COLOR_MODEL) is not None, "colours")
         analysis.save_app_setting("colour_model_mode", None if use == "auto" else use)
 
     updated = refresh_predictions(con, traktor_colors=colors, progress=progress)
@@ -435,7 +460,7 @@ def train(nml: str | None = None, progress=log, deep: bool = True, workers: int 
                                   for d in disagreements[:10]],
         **({"switch": {k: v for k, v in switch.items() if k != "starter_position"}} if switch else {}),
         "model_in_use": analysis.color_model_mode(),
-        "predictions_updated": updated, "saved_to": str(COLOR_MODEL),
+        "predictions_updated": updated, "saved_to": str(ml.saved(COLOR_MODEL)),
         **({"tempo_views_refreshed": views} if views else {}),
     }
 
@@ -517,7 +542,7 @@ def mode_status() -> dict:
 def set_mode(mode: str, progress=log) -> dict:
     """The colour switch: "starter", "both", "mine", or "auto" (the lowest error training measured). Recolours the
     scanned tracks and the tempo views in the analyzer's own data; Traktor gets them the next time colours are written."""
-    check_mode(mode, analysis.own_color_model(), analysis.STARTER_COLOR_MODEL.exists(), "colours")
+    check_mode(mode, analysis.own_color_model(), ml.saved(analysis.STARTER_COLOR_MODEL) is not None, "colours")
     analysis.save_app_setting("colour_model_mode", None if mode == "auto" else mode)
     con = collection.db()
     try:

@@ -1,0 +1,12 @@
+[package]
+name = "ml"
+version = "0.5.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+# The app's scikit-learn models in Rust (docs/RUST.md stage 6): read from the JSON that ml.py exports from the joblib
+# bundles, and predicted the way sklearn 1.9.1 predicts them. 6a: predicting; 6b: training.
+[dependencies]
+# dense eigendecomposition and SVD for RidgeCV and PCA (6b part 2); no rayon: one thread, the same bits every run
+faer = { version = "0.24.4", default-features = false, features = ["std", "linalg"] }

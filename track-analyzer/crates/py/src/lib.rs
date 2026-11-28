@@ -4,6 +4,7 @@
 
 mod glue;
 mod tags;
+mod ml;
 #[cfg(feature = "core")]
 mod pipeline;
 
@@ -488,6 +489,7 @@ fn track_analyzer_dsp(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(_halve, m)?)?;
     glue::register(m)?;
     tags::register(m)?;
+    ml::register(m)?;
     #[cfg(feature = "ffmpeg")]
     {
         m.add_function(wrap_pyfunction!(decode_audio, m)?)?;

@@ -17,7 +17,7 @@ from pathlib import Path
 
 import joblib
 
-from dj_track_analyzer import analysis, colors, cues
+from dj_track_analyzer import analysis, colors, cues, ml
 
 sys.modules.setdefault("colors", colors)  # see analysis.color_model()
 
@@ -39,17 +39,29 @@ def learned_from(b: dict) -> list[str]:
 
 
 def clean(src: Path, dst: Path, keep: list[str], empty: dict) -> None:
-    b = joblib.load(src)
+    src = ml.saved(src)  # .json since stage 7 (colours) and 8 (cues); an older .joblib still works
+    if src is None:
+        raise SystemExit("Train it first")
+    b = joblib.load(src) if src.suffix == ".joblib" else ml.load(src)
     out = {k: b[k] for k in keep if k in b} | empty | {"starter": True, "learned_from": learned_from(b)}
     if "cv" in out:
         out["cv"] = {"position": list(out["cv"]["position"]), "truth": list(out["cv"]["truth"])}
-    raw = pickle.dumps(out)  # checked before compression, which would hide the text
-    found = PERSONAL.search(raw)
+    text = ml.to_json(out)  # what the app reads (crates/ml, docs/RUST.md stage 6)
+    found = PERSONAL.search(text.encode())
     if found:
-        raise SystemExit(f"{dst.name}: still holds {raw[max(0, found.start() - 40):found.end() + 40]!r}; not written")
+        raise SystemExit(f"{dst.name}: its JSON still holds {text[max(0, found.start() - 40):found.end() + 40]!r}; not written")
     dst.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump(out, dst, compress=3)
-    print(f"{dst}  ({dst.stat().st_size // 1024} KB, trained {out['trained_at']})")
+    if src.suffix == ".joblib":  # sklearn models: the joblib too (dsp/check_ml.py's reference)
+        raw = pickle.dumps(out)  # checked before compression, which would hide the text
+        found = PERSONAL.search(raw)
+        if found:
+            raise SystemExit(f"{dst.name}: still holds {raw[max(0, found.start() - 40):found.end() + 40]!r}; not written")
+        joblib.dump(out, dst, compress=3)
+    else:  # trained in Rust: JSON only; a starter .joblib left from before would be older than it, so unused
+        dst.with_suffix(".joblib").unlink(missing_ok=True)
+    ml.write_json(dst, text)
+    shown = ml.json_path(dst)
+    print(f"{shown}  ({shown.stat().st_size // 1024} KB, trained {out['trained_at']})")
 
 
 clean(analysis.COLOR_MODEL, analysis.STARTER_COLOR_MODEL, COLOUR_KEEP, {"disagreements": []})

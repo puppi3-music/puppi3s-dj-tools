@@ -456,14 +456,14 @@ def correction_counts() -> dict[str, int] | None:
     """{path: proposed corrections of your cues}, worked out in the background (≈30 s for 470 tracks) and again
     only for tracks whose grid or cues changed in the DJ app's collection (all of them when the cue model changes).
     None while counting."""
-    from . import cues
+    from . import cues, ml
     from . import library as dj_app
 
     try:  # the DJ app's own library file (Rekordbox's master.db in Rekordbox mode), so a switch of app counts again
         f = dj_app.find_collection(None)
         stamp = lambda m: ((st := m.stat()).st_mtime_ns, st.st_size)  # size too: two quick writes can share a time
-        key = (stamp(cues.MODEL), cues.model_mode(),  # the cue switch: Both changes the suggestions' moves
-               stamp(cues.STARTER_MODEL) if cues.STARTER_MODEL.exists() else None,
+        key = (stamp(cues._model_file()), cues.model_mode(),  # the cue switch: Both changes the suggestions' moves
+               stamp(ml.saved(cues.STARTER_MODEL)) if cues.has_starter() else None,
                dj_app.app(), str(f), dj_app.changed_at(f))
         g = cue_grids()
     except (OSError, SystemExit):
