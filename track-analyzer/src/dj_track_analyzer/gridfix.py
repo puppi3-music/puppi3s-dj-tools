@@ -501,7 +501,7 @@ def _shift_cue_rows(con, path: str, shift: float, new_bpm: float, new_grid_ms: f
     con.execute("UPDATE cue_ignore SET from_ms=from_ms+?, to_ms=to_ms+? WHERE path=?", (shift, shift, path))
 
 
-def apply(nml: str | None = None, dry_run: bool = False) -> dict:
+def apply(nml: str | None = None, dry_run: bool = False, python: bool = False) -> dict:
     """Move each approved track's grid marker, cues, loops and markers by its shift (Traktor closed). A track whose
     grid changed since you approved is left alone. Backup + `traktor --undo`."""
     from . import cues, library
@@ -559,7 +559,24 @@ def apply(nml: str | None = None, dry_run: bool = False) -> dict:
     c1 = text.find("</COLLECTION>", c0)
     if c0 == -1 or c1 == -1:
         raise SystemExit(f"{path} doesn't look like a Traktor collection (no COLLECTION section).")
-    body = re.sub(r"<ENTRY\b.*?</ENTRY>", fix_entry, text[c0:c1], flags=re.S)
+    rs = traktor._NO
+    if all(all(cues._num(t.get(k)) for k in ("bpm", "grid_ms", "shift_ms")) for t in todo.values()):
+        try:
+            rs = traktor._rs("grid_write_pass", python, text,
+                             {p: (float(t["bpm"]), float(t["grid_ms"]), float(t["shift_ms"])) for p, t in todo.items()})
+        except TypeError:
+            rs = traktor._NO
+    if rs is not traktor._NO:  # crates/library (docs/RUST.md stage 9b-2)
+        new_text, (n, moved), skipped, ex, did = rs
+        stats["tracks"] += n
+        stats["cues_moved"] += moved
+        stats["skipped"] += skipped
+        examples += ex
+        for p, bpm, g in did:
+            done[p] = (todo[p]["shift_ms"], bpm, g)
+        body = new_text[c0:len(new_text) - (len(text) - c1)]
+    else:
+        body = re.sub(r"<ENTRY\b.*?</ENTRY>", fix_entry, text[c0:c1], flags=re.S)
     stats["changes"] = examples
     out = traktor._save(path, text, text[:c0] + body + text[c1:], stats, dry_run)
     if not dry_run and out.get("changed"):

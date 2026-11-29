@@ -2,7 +2,16 @@
 import os
 from pathlib import Path
 
+import pytest
+
 from dj_track_analyzer import traktor
+
+
+@pytest.fixture(autouse=True)
+def _ffprobe():
+    """These fake ffprobe's output: keep the probe on ffprobe even in a build with crates/audio's."""
+    with traktor.python_only():
+        yield
 
 
 def test_offset_kept_on_disk_until_file_changes(tmp_path, monkeypatch):

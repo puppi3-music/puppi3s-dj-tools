@@ -43,6 +43,42 @@ BACKUP_PREFIX = "collection.nml.before-track-analyzer-"
 UUID_NS = uuid.UUID("6f1c0a52-2d0e-4b4e-9a51-7a3c6f0d9e11")
 
 
+_NO = object()  # "not done in Rust": the Python code answers
+_python_only = contextvars.ContextVar("traktor_python_only", default=False)
+
+
+@contextlib.contextmanager
+def python_only():
+    """Everything in here on the Python code, the helpers each function calls too (dsp/check.py's reference side)."""
+    token = _python_only.set(True)
+    try:
+        yield
+    finally:
+        _python_only.reset(token)
+
+
+def _settings() -> str:
+    """data/settings.json, looked up each time (tests swap analysis.SETTINGS)."""
+    from . import analysis
+
+    return str(analysis.SETTINGS)
+
+
+def _rs(name: str, python: bool, *args):
+    """crates/library's version of a function here (docs/RUST.md stage 9), or _NO with python=True (the reference,
+    for dsp/check.py and the tests), inside python_only(), on a module built before stage 9, or where Rust leaves it
+    to Python."""
+    from .analysis import _rust
+
+    f = _rust("traktor_" + name, python or _python_only.get())
+    if f is None:
+        return _NO
+    try:
+        return f(*args)
+    except (NotImplementedError, UnicodeEncodeError):  # a lone surrogate can't cross into Rust: Python's code
+        return _NO
+
+
 _offsets: dict[str, int] = {}  # path -> audio_offset
 _offset_disk: dict[str, tuple[int, int, int]] | None = None  # path -> (size, mtime_ns, offset), cache.db's audio_offset table
 
@@ -58,14 +94,15 @@ def _mp3_info_frame(path: Path) -> bool:
     return j is not None and (b.find(b"Xing", j, j + 200) != -1 or b.find(b"Info", j, j + 200) != -1)
 
 
-def audio_offset(path: Path) -> int:
+def audio_offset(path: Path, python: bool = False) -> int:
     """Samples (at the file's own rate) by which Traktor's timeline runs ahead of ffmpeg's and Essentia's for this file:
     Traktor time = decoded time + this. ffmpeg skips an MP3's Xing/Info frame and the encoder/decoder delay its LAME tag
     gives (ffmpeg's start_time); Traktor plays both. Checked to the sample against Traktor 4 Remix Deck captures for
     each kind of MP3 in a test library: 2257 (Info frame + 1105 delay), 1152 (Info frame, no delay), 1681 (Info frame +
     529), 0 (neither). An m4a with an edit list (AAC priming, e.g. 1024 for an ffmpeg-made file): minus its length,
     Traktor plays it that much earlier than ffmpeg (which trims it). Seen on one ffmpeg-made AAC m4a: its NUO stem and
-    Traktor's grid (right by eye in Traktor) both read 23.2 ms off with 0 and on with -1024. Other formats: 0."""
+    Traktor's grid (right by eye in Traktor) both read 23.2 ms off with 0 and on with -1024. Other formats: 0.
+    The probe is crates/audio's (an ffmpeg build) or ffprobe's (python=True, or a build without FFmpeg)."""
     k = str(path)
     if k not in _offsets:
         stamp = _stamp(path)
@@ -75,30 +112,45 @@ def audio_offset(path: Path) -> int:
             return _offsets[k]
         n = 0
         if path.suffix.lower() in (".m4a", ".mp4"):
-            from .analysis import find_tool
-
-            out = subprocess.run([find_tool("ffprobe") or "ffprobe", "-v", "error", "-select_streams", "a:0", "-read_intervals", "%+#1",
-                                  "-show_entries", "packet=pts_time:stream=sample_rate", "-of", "json", k],
-                                 capture_output=True, text=True, timeout=30).stdout
             try:  # the first packet starts at minus the edit list's priming (0 without one, e.g. ALAC)
-                j = json.loads(out)
-                n = min(0, round(float(j["packets"][0]["pts_time"]) * int(j["streams"][0]["sample_rate"])))
-            except (ValueError, KeyError, IndexError, TypeError):
+                sr, pts = _probe(k, True, python)
+                n = min(0, round(float(pts) * int(sr)))
+            except (ValueError, TypeError):
                 n = 0
         elif path.suffix.lower() == ".mp3":
-            from .analysis import find_tool
-
-            out = subprocess.run([find_tool("ffprobe") or "ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=start_time,sample_rate",
-                                  "-of", "csv=p=0", k], capture_output=True, text=True, timeout=30).stdout.strip().split(",")
             try:
-                sr, st = int(out[0]), float(out[1])
-            except (ValueError, IndexError):
+                sr, st = _probe(k, False, python)
+                sr, st = int(sr), float(st)
+            except (ValueError, TypeError):
                 sr, st = 44100, 0.0
             n = round(st * sr) + (1152 if _mp3_info_frame(path) else 0)
         _offsets[k] = n
         if stamp:
             _offset_save(k, stamp, n)
     return _offsets[k]
+
+
+def _probe(k: str, packet: bool, python: bool = False) -> tuple[str, str] | None:
+    """(sample rate, start_time or the first packet's pts_time) as ffprobe prints them for the first audio stream,
+    or None where it prints nothing."""
+    from .analysis import _rust, find_tool
+
+    f = _rust("probe_offset", python or _python_only.get())
+    if f is not None:
+        r = f(k, packet)
+        return None if r is None else (str(r[0]), r[1])
+    if packet:
+        out = subprocess.run([find_tool("ffprobe") or "ffprobe", "-v", "error", "-select_streams", "a:0", "-read_intervals", "%+#1",
+                              "-show_entries", "packet=pts_time:stream=sample_rate", "-of", "json", k],
+                             capture_output=True, text=True, timeout=30).stdout
+        try:
+            j = json.loads(out)
+            return str(j["streams"][0]["sample_rate"]), j["packets"][0]["pts_time"]
+        except (ValueError, KeyError, IndexError, TypeError):
+            return None
+    out = subprocess.run([find_tool("ffprobe") or "ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=start_time,sample_rate",
+                          "-of", "csv=p=0", k], capture_output=True, text=True, timeout=30).stdout.strip().split(",")
+    return (out[0], out[1]) if len(out) > 1 else None
 
 
 def _stamp(path: Path) -> tuple[int, int] | None:
@@ -156,7 +208,9 @@ def warm_offsets(paths) -> None:
         from concurrent.futures import ThreadPoolExecutor
 
         with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 4)) as ex:
-            list(ex.map(audio_offset, todo))
+            # each thread gets a copy of this context, so python_only() reaches the probes too
+            for f in [ex.submit(contextvars.copy_context().run, audio_offset, p) for p in todo]:
+                f.result()
 
 
 def offset_key(path: Path) -> str:
@@ -189,9 +243,11 @@ TESTED_TRAKTOR = (4, 5, 0)
 TESTED_FORMATS = ("20",)  # <NML VERSION="…">: the collection file's own format number
 
 
-def collection_version(path: Path) -> dict:
+def collection_version(path: Path, python: bool = False) -> dict:
     """Traktor's version (from its folder's name) and the collection's format, and whether they're newer than tested:
     untested = None, "newer" (a newer Traktor, same file format: should work) or "format" (a file format not seen)."""
+    if (rs := _rs("collection_version", python, Path(path))) is not _NO:
+        return rs
     try:
         with open(path, "rb") as f:
             head = f.read(4096).decode("utf-8", "replace")
@@ -376,7 +432,7 @@ def tempo_view_in(path: Path) -> dict | None:
         return None
 
 
-def running_state() -> bool | None:
+def running_state(python: bool = False) -> bool | None:
     """True/False: Traktor is or isn't running. None: this process can't tell (in a container, or the process list
     failed), and a write must not assume it's closed."""
     if CONTAINER:
@@ -385,11 +441,15 @@ def running_state() -> bool | None:
         if sys.platform == "win32":
             out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, errors="replace",
                                  timeout=30)
+            if (rs := _rs("running_from", python, True, out.returncode, out.stdout)) is not _NO:
+                return rs
             names = [ln.split('","')[0].strip('"') for ln in out.stdout.splitlines() if ln.startswith('"')]
             if out.returncode or not names:
                 return None
             return any(re.fullmatch(r"traktor.*\.exe", n, re.I) for n in names)
         out = subprocess.run(["pgrep", "-i", "-x", "traktor.*"], capture_output=True, text=True, timeout=30)
+        if (rs := _rs("running_from", python, False, out.returncode, out.stdout)) is not _NO:
+            return rs
         return {0: True, 1: False}.get(out.returncode)  # 2, 3: pgrep failed
     except (OSError, subprocess.SubprocessError):
         return None
@@ -460,20 +520,26 @@ def check_closed(dry_run: bool = False, what: str = "these changes") -> None:
 ATTR_RE = re.compile(r'([A-Za-z_][\w.-]*)="([^"]*)"')
 
 
-def attrs(tag_text: str) -> dict:
+def attrs(tag_text: str, python: bool = False) -> dict:
+    if (rs := _rs("attrs", python, tag_text)) is not _NO:
+        return rs
     return {k: html.unescape(v) for k, v in ATTR_RE.findall(tag_text)}
 
 
-def esc(s: str) -> str:
+def esc(s: str, python: bool = False) -> str:
+    if (rs := _rs("esc", python, s)) is not _NO:
+        return rs
     return s.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 WINDOWS_DRIVE = re.compile(r"[A-Za-z]:")
 
 
-def location_paths(loc: dict) -> list[str]:
+def location_paths(loc: dict, python: bool = False) -> list[str]:
     """Possible paths for a Traktor LOCATION: on a Mac the boot volume or /Volumes/<name>; Windows Traktor's VOLUME is
     the drive letter ("C:"), the same DIR form ("/:Users/:me/:") then gives C:\\Users\\me\\."""
+    if (rs := _rs("location_paths", python, dict(loc))) is not _NO:
+        return rs
     vol = loc.get("VOLUME", "")
     if WINDOWS_DRIVE.fullmatch(vol):
         return [vol + loc.get("DIR", "").replace("/:", "\\") + loc.get("FILE", "")]
@@ -485,8 +551,10 @@ def location_paths(loc: dict) -> list[str]:
     return out
 
 
-def set_attr(tag: str, name: str, value: str) -> str:
+def set_attr(tag: str, name: str, value: str, python: bool = False) -> str:
     """Set an attribute inside one start tag like <INFO A="1" ...>."""
+    if (rs := _rs("set_attr", python, tag, name, value)) is not _NO:
+        return rs
     pat = re.compile(rf'(\s{name}=")[^"]*(")')
     if pat.search(tag):
         return pat.sub(lambda m: m.group(1) + esc(value) + m.group(2), tag, count=1)
@@ -499,14 +567,18 @@ def set_attr(tag: str, name: str, value: str) -> str:
 # ----------------------------------------------------------------------------
 
 
-def query_term(genre: str) -> str:
+def query_term(genre: str, python: bool = False) -> str:
     """Text to search for. Characters that mean something in Traktor's query language are avoided:
     'Melodic House & Techno' is searched as 'Melodic House'."""
+    if (rs := _rs("query_term", python, genre)) is not _NO:
+        return rs
     parts = [p.strip() for p in re.split(r'[&|"()!%$]', genre) if p.strip()]
     return max(parts, key=len) if parts else genre
 
 
-def smartlist_query(genre: str, all_genres: list[str]) -> str:
+def smartlist_query(genre: str, all_genres: list[str], python: bool = False) -> str:
+    if (rs := _rs("smartlist_query", python, genre, list(all_genres))) is not _NO:
+        return rs
     term = query_term(genre)
     q = f'$GENRE % "{term}"'
     # 'Trance' must not also catch 'Hard Trance': exclude other names that contain this one. Checked
@@ -534,11 +606,13 @@ def known_genres() -> set[str]:
     return names
 
 
-def smartlist_folder(genres: list[str], folder: str = FOLDER_NAME) -> str:
+def smartlist_folder(genres: list[str], folder: str = FOLDER_NAME, python: bool = False) -> str:
     # Exclusions consider every known genre name, not just the ones with tracks right now, so
     # e.g. "Hardcore" never catches "Happy Hardcore" tracks tagged by hand.
     from . import analysis
 
+    if (rs := _rs("smartlist_folder", python, list(genres), list(analysis.dj_rules()), folder)) is not _NO:
+        return rs
     universe = sorted(set(genres) | set(analysis.dj_rules()))
     nodes = []
     for g in sorted(genres, key=str.lower):
@@ -551,8 +625,10 @@ def smartlist_folder(genres: list[str], folder: str = FOLDER_NAME) -> str:
             + "".join(nodes) + "</SUBNODES>\n</NODE>\n")
 
 
-def _node_span(text: str, start: int) -> int:
+def _node_span(text: str, start: int, python: bool = False) -> int:
     """End index of the <NODE ...> element starting at `start` (handles nesting)."""
+    if (rs := _rs("node_span", python, text, start)) is not _NO:
+        return rs
     depth, i = 0, start
     tok = re.compile(r"<NODE\b[^>]*?(/?)>|</NODE>")
     for m in tok.finditer(text, start):
@@ -595,9 +671,11 @@ def _parent_subnodes(text: str, i: int) -> re.Match | None:
     return None
 
 
-def remove_root_folder(text: str, folder: str) -> tuple[str, str | None]:
+def remove_root_folder(text: str, folder: str, python: bool = False) -> tuple[str, str | None]:
     """Take a folder out of the playlist tree (from under the root, or from the folder of yours you moved it into;
     that one's count goes down). Returns (text, the removed node's text or None)."""
+    if (rs := _rs("remove_root_folder", python, text, folder)) is not _NO:
+        return rs
     i = text.find(f'<NODE TYPE="FOLDER" NAME="{esc(folder)}">')
     if i == -1:
         return text, None
@@ -611,9 +689,11 @@ def remove_root_folder(text: str, folder: str) -> tuple[str, str | None]:
     return text, node
 
 
-def swap_root_folder(text: str, folder: str, node: str) -> tuple[str, str | None]:
+def swap_root_folder(text: str, folder: str, node: str, python: bool = False) -> tuple[str, str | None]:
     """Put `node` exactly where the folder named `folder` is (same place in the playlist tree).
     Returns (text, the replaced node's text), or (text unchanged, None) if there's no such folder."""
+    if (rs := _rs("swap_root_folder", python, text, folder, node)) is not _NO:
+        return rs
     i = text.find(f'<NODE TYPE="FOLDER" NAME="{esc(folder)}">')
     if i == -1:
         return text, None
@@ -621,8 +701,10 @@ def swap_root_folder(text: str, folder: str, node: str) -> tuple[str, str | None
     return text[:i] + node + text[end:], text[i:end]
 
 
-def insert_root_node(text: str, node: str) -> str:
+def insert_root_node(text: str, node: str, python: bool = False) -> str:
     """Put a node (folder or playlist text) first under the playlist root."""
+    if (rs := _rs("insert_root_node", python, text, node)) is not _NO:
+        return rs
     m = ROOT_RE.search(text)
     if m:
         head = m.group(0).replace(f'COUNT="{m.group(1)}"', f'COUNT="{int(m.group(1)) + 1}"')
@@ -639,8 +721,12 @@ def insert_root_node(text: str, node: str) -> str:
     return text[:idx] + block + text[idx:]
 
 
-def install_smartlists(text: str, genres: list[str], folder: str = FOLDER_NAME) -> tuple[str, bool]:
+def install_smartlists(text: str, genres: list[str], folder: str = FOLDER_NAME, python: bool = False) -> tuple[str, bool]:
     """Replace (or add) our Smartlist folder directly under Traktor's playlist root."""
+    from . import analysis
+
+    if (rs := _rs("install_smartlists", python, text, list(genres), list(analysis.dj_rules()), folder)) is not _NO:
+        return rs
     text, old = remove_root_folder(text, folder)
     return insert_root_node(text, smartlist_folder(genres, folder)), old is not None
 
@@ -713,9 +799,12 @@ def setting(collection: Path, name: str) -> str | None:
     return html.unescape(m.group(1)) if m else None
 
 
-def set_setting(collection: Path, name: str, value: str, backup_tag: str = "before-track-analyzer-") -> str | None:
+def set_setting(collection: Path, name: str, value: str, backup_tag: str = "before-track-analyzer-",
+                python: bool = False) -> str | None:
     """Change one existing value in Traktor Settings.tsi (text edit, backup first). Returns the old value,
     or None if the entry isn't there (nothing is written then)."""
+    if (rs := _rs("set_setting", python, Path(collection), name, value, backup_tag)) is not _NO:
+        return rs
     tsi = collection.with_name("Traktor Settings.tsi")
     text = tsi.read_text(encoding="utf-8")
     pat = re.compile(rf'(<Entry\s+Name="{re.escape(name)}"[^>]*\sValue=")([^"]*)(")')
@@ -725,7 +814,9 @@ def set_setting(collection: Path, name: str, value: str, backup_tag: str = "befo
     if m.group(2) != esc(value):
         backup = tsi.with_name(f"{tsi.name}.{backup_tag}{time.strftime('%Y%m%d-%H%M%S')}")
         n = 1
-        while backup.exists():  # two changes within the same second
+        # two changes within the same second; a name undo freed (now .restored) is skipped too, or a newer backup
+        # would sort before an older "-n" one and the next undo would restore the wrong file
+        while backup.exists() or backup.with_name(backup.name + ".restored").exists():
             n += 1
             backup = tsi.with_name(f"{tsi.name}.{backup_tag}{time.strftime('%Y%m%d-%H%M%S')}-{n}")
         shutil.copy2(tsi, backup)
@@ -753,8 +844,10 @@ def tag_writing_on(collection: Path) -> bool:
 # (UTC date, seconds into that day; verified 2026-10-22). When the file's mtime differs, Traktor reads the
 # tags again on deck load and they replace INFO GENRE, COLOR etc.
 
-def entry_stamp(entry: str) -> str | None:
+def entry_stamp(entry: str, python: bool = False) -> str | None:
     """'DATE TIME' of an ENTRY, e.g. '2026/10/22 38471'."""
+    if (rs := _rs("entry_stamp", python, entry)) is not _NO:
+        return rs
     m = re.match(r"<ENTRY\b(?:[^>\x22]|\x22[^\x22]*\x22)*>", entry)
     a = attrs(m.group(0)) if m else {}
     if "MODIFIED_DATE" not in a or "MODIFIED_TIME" not in a:
@@ -762,8 +855,10 @@ def entry_stamp(entry: str) -> str | None:
     return f"{a['MODIFIED_DATE']} {a['MODIFIED_TIME']}"
 
 
-def file_stamp(path: str) -> str | None:
+def file_stamp(path: str, python: bool = False) -> str | None:
     """A file's mtime the way Traktor writes it into MODIFIED_DATE / MODIFIED_TIME."""
+    if (rs := _rs("file_stamp", python, str(path))) is not _NO:
+        return rs
     try:
         t = time.gmtime(os.path.getmtime(path))
     except OSError:
@@ -777,8 +872,10 @@ def _stamp_key(stamp: str) -> tuple[int, ...]:
     return (*map(int, date.split("/")), int(secs))
 
 
-def set_entry_stamp(entry: str, stamp: str | None) -> str:
+def set_entry_stamp(entry: str, stamp: str | None, python: bool = False) -> str:
     """Set (or, for None, remove) MODIFIED_DATE / MODIFIED_TIME on an ENTRY."""
+    if (rs := _rs("set_entry_stamp", python, entry, stamp)) is not _NO:
+        return rs
     m = re.match(r"<ENTRY\b(?:[^>\x22]|\x22[^\x22]*\x22)*>", entry)
     if not m:
         return entry
@@ -800,6 +897,8 @@ def file_tags(path: str, python: bool = False) -> dict | None:
 
     from .collection import _rust_tags
 
+    if (rs := _rs("file_tags", python, path)) is not _NO:
+        return rs
     try:
         rs = _rust_tags(path, False, python)
         if rs is not None:
@@ -835,11 +934,13 @@ def file_tags(path: str, python: bool = False) -> dict | None:
             "comment": first("comment", "description")}
 
 
-def tags_match(entry: str, path: str) -> bool:
+def tags_match(entry: str, path: str, python: bool = False) -> bool:
     """Does Traktor still show the file's title, artist, album and comment? False means the file's tags were
     edited since Traktor read them. Only fields the file has are compared (Traktor fills a missing title from
     the file name, and a comment typed in Traktor needn't be in the file); genre isn't, since `traktor` puts
     genres into Traktor that aren't in the files. The Hype part of a comment is ignored on both sides."""
+    if (rs := _rs("tags_match", python, entry, path)) is not _NO:
+        return rs
     tags = file_tags(path)
     if tags is None:
         return True  # unreadable: nothing for Traktor to pick up either
@@ -857,12 +958,14 @@ def tags_match(entry: str, path: str) -> bool:
     return all(norm(v) == norm(ours[k]) for k, v in tags.items() if norm(v))
 
 
-def stamp_if_unchanged(entry: str, paths: list[str]) -> tuple[str, str]:
+def stamp_if_unchanged(entry: str, paths: list[str], python: bool = False) -> tuple[str, str]:
     """Mark Traktor as up to date with the file (MODIFIED_DATE/TIME = its mtime), so a tag re-read on deck load
     doesn't replace what we wrote, but only when the file's tags still match the entry: tags edited elsewhere
     are left for Traktor to read. Tags that differ in a file older than the entry aren't edits Traktor still has
     to read: Traktor wrote the entry after the file last changed (a title renamed in Traktor, a tagger's comment
     Traktor never took in), so it won't re-read them on its own. Returns (entry, "" | "stamped" | "tags_changed")."""
+    if (rs := _rs("stamp_if_unchanged", python, entry, list(paths))) is not _NO:
+        return rs
     p = next((p for p in paths if file_stamp(p)), None)
     if p is None:
         return entry, ""
@@ -875,10 +978,12 @@ def stamp_if_unchanged(entry: str, paths: list[str]) -> tuple[str, str]:
     return set_entry_stamp(entry, stamp), "stamped"
 
 
-def collection_tracks(nml: str | None = None) -> tuple[Path, list[Path], int]:
+def collection_tracks(nml: str | None = None, python: bool = False) -> tuple[Path, list[Path], int]:
     """Every audio file in Traktor's collection that exists on disk.
     Returns (collection path, files, number of tracks Traktor lists but that are missing)."""
     path = find_collection(nml)
+    if (rs := _rs("collection_tracks", python, path, sorted(collection.AUDIO_EXTS))) is not _NO:
+        return path, sorted(map(Path, rs[0])), rs[1]
     text = path.read_text(encoding="utf-8")
     c0, c1 = text.find("<COLLECTION"), text.find("</COLLECTION>")
     files, missing, seen = [], 0, set()
@@ -896,13 +1001,16 @@ def collection_tracks(nml: str | None = None) -> tuple[Path, list[Path], int]:
     return path, sorted(files), missing
 
 
-def track_info(nml: str | None = None) -> dict[str, tuple[float | None, str | None]]:
+def track_info(nml: str | None = None, python: bool = False) -> dict[str, tuple[float | None, str | None]]:
     """{file path: (Traktor's BPM, Traktor's key as Camelot)} from collection.nml. These are what the
     user sees and mixes with in Traktor, and may have been corrected by hand.
     MUSICAL_KEY VALUE: 0-11 = C..B major, 12-23 = C..B minor (checked against INFO KEY)."""
     from . import analysis
 
-    text = find_collection(nml).read_text(encoding="utf-8")
+    path = find_collection(nml)
+    if (rs := _rs("track_info", python, path)) is not _NO:
+        return rs
+    text = path.read_text(encoding="utf-8")
     c0, c1 = text.find("<COLLECTION"), text.find("</COLLECTION>")
     out = {}
     for entry in re.findall(r"<ENTRY\b.*?</ENTRY>", text[c0:c1], flags=re.S):
@@ -946,12 +1054,15 @@ def _num(v, scale: float = 1) -> float | None:
         return None
 
 
-def track_meta(nml: str | None = None) -> dict[str, dict]:
+def track_meta(nml: str | None = None, python: bool = False) -> dict[str, dict]:
     """{file path: Traktor's browser fields} for the Tracks tab's optional columns, with library.META_FIELDS's
     names plus artist and title (the Tracks tab's names where the file has none); empty fields are left out.
     RATING is Traktor's Comment 2, RANKING its stars (51 a star),
     FILESIZE kB."""
-    root = ET.parse(find_collection(nml)).getroot()
+    path = find_collection(nml)
+    if (rs := _rs("track_meta", python, path)) is not _NO:
+        return rs
+    root = ET.parse(path).getroot()
     out = {}
     for e in root.find("COLLECTION").iter("ENTRY"):
         loc = e.find("LOCATION")
@@ -991,11 +1102,14 @@ def _collection_files(root) -> dict[str, tuple[str, dict]]:
     return out
 
 
-def playlists(nml: str | None = None) -> list[dict]:
+def playlists(nml: str | None = None, python: bool = False) -> list[dict]:
     """Every playlist in Traktor's collection, for learning genres (each ticked playlist = a genre named after it):
     [{"path": "DJ / Genre Training / Hyperpop", "name": "Hyperpop", "files": [audio files]}], in Traktor's order.
     This app's own folders, smartlists and empty playlists are left out; tracks missing on disk too."""
-    root = ET.parse(find_collection(nml)).getroot()
+    path = find_collection(nml)
+    if (rs := _rs("playlists", python, path, sorted(collection.AUDIO_EXTS))) is not _NO:
+        return rs
+    root = ET.parse(path).getroot()
     files = _collection_files(root)
     out = []
 
@@ -1019,10 +1133,13 @@ def playlists(nml: str | None = None) -> list[dict]:
     return out
 
 
-def genre_field(nml: str | None = None) -> dict:
+def genre_field(nml: str | None = None, python: bool = False) -> dict:
     """Traktor's Genre field, for learning genres from it: {"genres": {genre: [audio files]}, "multi": n}. Tracks
     whose Genre names several ("A; B", "A, B", "A / B") are left out (counted in multi): one example, one genre."""
-    root = ET.parse(find_collection(nml)).getroot()
+    path = find_collection(nml)
+    if (rs := _rs("genre_field", python, path, sorted(collection.AUDIO_EXTS))) is not _NO:
+        return rs
+    root = ET.parse(path).getroot()
     genres: dict[str, list[str]] = {}
     multi = 0
     for path, info in _collection_files(root).values():
@@ -1036,7 +1153,9 @@ def genre_field(nml: str | None = None) -> dict:
     return {"genres": {g: sorted(set(v)) for g, v in sorted(genres.items())}, "multi": multi}
 
 
-def file_genre(path: str) -> str | None:
+def file_genre(path: str, python: bool = False) -> str | None:
+    if (rs := _rs("file_genre", python, path)) is not _NO:
+        return rs
     try:
         f, mode = collection._open_tags(Path(path))
         return collection._get_tag(f, mode, "genre")
@@ -1044,8 +1163,10 @@ def file_genre(path: str) -> str | None:
         return None
 
 
-def _set_info_attr(entry: str, name: str, value: str) -> tuple[str, str | None]:
+def _set_info_attr(entry: str, name: str, value: str, python: bool = False) -> tuple[str, str | None]:
     """Set one attribute on the entry's <INFO> element (creating it if needed). Returns (entry, old value)."""
+    if (rs := _rs("set_info_attr", python, entry, name, value)) is not _NO:
+        return rs
     info_m = re.search(r"<INFO\b(?:[^>\x22]|\x22[^\x22]*\x22)*>", entry)
     if info_m:
         old = attrs(info_m.group(0)).get(name)
@@ -1058,7 +1179,7 @@ def _set_info_attr(entry: str, name: str, value: str) -> tuple[str, str | None]:
 
 def sync(nml: str | None = None, dry_run: bool = False, update_genres: bool = True,
          make_smartlists: bool = True, colors: bool = True, overwrite_colors: bool = False,
-         color_min_confidence: float = 0.0, genres_from_analysis: bool = False) -> dict:
+         color_min_confidence: float = 0.0, genres_from_analysis: bool = False, python: bool = False) -> dict:
     """Genres from the files' tags (written by `tag`), or with genres_from_analysis straight from the analysis
     (as `tag --multi` would pick them; a genre set by hand as typed), leaving the files as they are."""
     from . import analysis
@@ -1096,6 +1217,14 @@ def sync(nml: str | None = None, dry_run: bool = False, update_genres: bool = Tr
     examples, genres_seen, traktor_colors = [], set(), {}
     guessed = {}  # colours written without anyone checking them: training leaves them out until you do
     genre_held, colour_held = collection.held("genre"), collection.held("colour")
+    rs = _NO
+    if update_genres or colors:
+        try:
+            rs = _rs("sync_pass", python, text, scanned, analysed if genres_from_analysis else None, predicted,
+                     set(genre_held), set(colour_held), update_genres, colors, overwrite_colors,
+                     list(analysis.COLOR_NAMES))
+        except TypeError:
+            rs = _NO
 
     def fix_entry(m: re.Match) -> str:
         entry = m.group(0)
@@ -1151,7 +1280,21 @@ def sync(nml: str | None = None, dry_run: bool = False, update_genres: bool = Tr
                     examples.append(f"{Path(p).name}: {was} → {analysis.COLOR_NAMES[want - 1]}")
         return entry
 
-    if update_genres or colors:  # only the track list itself; playlists also contain <ENTRY> elements
+    if rs is not _NO:
+        new_text, counts, held_order, examples, seen, tc, gs = rs
+        if new_text is None:
+            raise SystemExit(f"{path} doesn't look like a Traktor collection (no COLLECTION section).")
+        no_genre = "no_genre_from_analysis" if genres_from_analysis else "no_genre_tag_in_file"
+        for k, v in zip(("traktor_tracks", "matched_scanned_tracks", "genres_updated", "already_up_to_date", no_genre,
+                         "colours_set", "colours_kept", "no_colour_prediction"), counts):
+            if k in stats:
+                stats[k] = v
+        for k in held_order:
+            stats[k] = counts[8 if k == "genre_held" else 9]
+        genres_seen.update(seen)
+        traktor_colors.update(tc)
+        guessed.update(gs)
+    elif update_genres or colors:  # only the track list itself; playlists also contain <ENTRY> elements
         c0 = text.find("<COLLECTION")
         c1 = text.find("</COLLECTION>", c0)
         if c0 == -1 or c1 == -1:
@@ -1184,13 +1327,14 @@ def sync(nml: str | None = None, dry_run: bool = False, update_genres: bool = Tr
             stats["smartlists"] = []
             stats["note"] = "No genre tags found in the scanned files yet. Run `uv run dj-track-analyzer tag` first."
     stats["examples"] = examples
-    out = _save(path, text, new_text, stats, dry_run)
+    out = _save(path, text, new_text, stats, dry_run, python=python)
     if out.get("changed") and not dry_run:
         collection.add_guesses(guessed)
     return out
 
 
-def _save(path: Path, text: str, new_text: str, stats: dict, dry_run: bool, prefix: str = BACKUP_PREFIX) -> dict:
+def _save(path: Path, text: str, new_text: str, stats: dict, dry_run: bool, prefix: str = BACKUP_PREFIX,
+          python: bool = False) -> dict:
     """Validate, back up and write the edited collection (or only report, for a dry run)."""
     stats["dry_run"] = dry_run
     note = untested_note(path)
@@ -1201,23 +1345,30 @@ def _save(path: Path, text: str, new_text: str, stats: dict, dry_run: bool, pref
         stats["changed"] = False
         return stats
     try:  # never write a file Traktor couldn't parse
-        ET.fromstring(new_text.encode("utf-8"))
-    except ET.ParseError as err:
-        raise SystemExit(f"Aborted, the edited collection would not be valid XML ({err}). Nothing was changed.")
+        if _rs("check_xml", python, new_text) is _NO:
+            ET.fromstring(new_text.encode("utf-8"))
+    except ET.ParseError:  # ET's own message (and ET has the last word)
+        try:
+            ET.fromstring(new_text.encode("utf-8"))
+        except ET.ParseError as err:
+            raise SystemExit(f"Aborted, the edited collection would not be valid XML ({err}). Nothing was changed.")
     stats["changed"] = True
     if dry_run:
         return stats
-    backup = path.with_name(prefix + time.strftime("%Y%m%d-%H%M%S"))
-    n = 1
-    while backup.exists():  # two changes within the same second
-        n += 1
-        backup = path.with_name(prefix + time.strftime("%Y%m%d-%H%M%S") + f"-{n}")
-    shutil.copy2(path, backup)
-    tmp = path.with_name(path.name + ".track-analyzer-tmp")
-    tmp.write_text(new_text, encoding="utf-8")
-    os.replace(tmp, path)
-    # Fingerprint of what we wrote, so --undo can tell whether Traktor changed the file since.
-    _written(backup).write_text(_sha1(path))
+    if (backup := _rs("save", python, Path(path), new_text, prefix)) is _NO:
+        backup = path.with_name(prefix + time.strftime("%Y%m%d-%H%M%S"))
+        n = 1
+        # two changes within the same second; a name undo freed (now .restored) is skipped too, or a newer backup
+        # would sort before an older "-n" one and the next undo would restore the wrong file
+        while backup.exists() or backup.with_name(backup.name + ".restored").exists():
+            n += 1
+            backup = path.with_name(prefix + time.strftime("%Y%m%d-%H%M%S") + f"-{n}")
+        shutil.copy2(path, backup)
+        tmp = path.with_name(path.name + ".track-analyzer-tmp")
+        tmp.write_text(new_text, encoding="utf-8")
+        os.replace(tmp, path)
+        # Fingerprint of what we wrote, so --undo can tell whether Traktor changed the file since.
+        _written(backup).write_text(_sha1(path))
     stats["backup"] = str(backup)
     log(f"Updated {path}\nBackup: {backup}")
     return stats
@@ -1229,8 +1380,10 @@ def _save(path: Path, text: str, new_text: str, stats: dict, dry_run: bool, pref
 from .comments import HYPE_RE, with_hype  # noqa: E402,F401  (traktor.with_hype: older callers)
 
 
-def _set_or_drop_info(entry: str, name: str, value: str) -> str:
+def _set_or_drop_info(entry: str, name: str, value: str, python: bool = False) -> str:
     """Set an INFO attribute, or drop it when value is empty instead of leaving NAME=""."""
+    if (rs := _rs("set_or_drop_info", python, entry, name, value)) is not _NO:
+        return rs
     if value:
         return _set_info_attr(entry, name, value)[0]
     info_m = re.search(r"<INFO\b(?:[^>\x22]|\x22[^\x22]*\x22)*>", entry)
@@ -1240,7 +1393,7 @@ def _set_or_drop_info(entry: str, name: str, value: str) -> str:
 
 
 def write_hype(hype: dict[str, int], nml: str | None = None, dry_run: bool = False, remove: bool = False,
-               comment2_only: bool = False, force: bool = False) -> dict:
+               comment2_only: bool = False, force: bool = False, python: bool = False) -> dict:
     """Put 'Hype NN' into the Comment of scanned tracks, after any text already there, and take any
     old 'Hype NN' out of Comment 2. remove=True takes the Hype part out again everywhere;
     comment2_only=True only takes the old one out of Comment 2."""
@@ -1257,6 +1410,10 @@ def write_hype(hype: dict[str, int], nml: str | None = None, dry_run: bool = Fal
     stats = {"collection": str(path), "comment_updated": 0, "already_up_to_date": 0, "kept_your_text": 0,
              "moved_out_of_comment2": 0, "restamped": 0, "skipped_file_tags_changed": 0}
     examples, skipped = [], []
+    try:
+        rs = _rs("write_hype_pass", python, text, hype, remove, comment2_only)
+    except TypeError:
+        rs = _NO
 
     def fix_entry(m: re.Match) -> str:
         entry = m.group(0)
@@ -1299,11 +1456,19 @@ def write_hype(hype: dict[str, int], nml: str | None = None, dry_run: bool = Fal
             examples.append(f"{Path(paths[0]).name}: {cur or '(empty)'} → {new or '(empty)'}")
         return entry
 
-    c0 = text.find("<COLLECTION")
-    c1 = text.find("</COLLECTION>", c0)
-    if c0 == -1 or c1 == -1:
-        raise SystemExit(f"{path} doesn't look like a Traktor collection (no COLLECTION section).")
-    body = re.sub(r"<ENTRY\b.*?</ENTRY>", fix_entry, text[c0:c1], flags=re.S)
+    if rs is not _NO:
+        new_text, counts, examples, skipped = rs
+        if new_text is None:
+            raise SystemExit(f"{path} doesn't look like a Traktor collection (no COLLECTION section).")
+        for k, v in zip(("comment_updated", "already_up_to_date", "kept_your_text", "moved_out_of_comment2",
+                         "restamped", "skipped_file_tags_changed"), counts):
+            stats[k] = v
+    else:
+        c0 = text.find("<COLLECTION")
+        c1 = text.find("</COLLECTION>", c0)
+        if c0 == -1 or c1 == -1:
+            raise SystemExit(f"{path} doesn't look like a Traktor collection (no COLLECTION section).")
+        new_text = text[:c0] + re.sub(r"<ENTRY\b.*?</ENTRY>", fix_entry, text[c0:c1], flags=re.S) + text[c1:]
     stats["examples"] = examples
     if skipped:
         stats["skipped_examples"] = skipped
@@ -1312,10 +1477,11 @@ def write_hype(hype: dict[str, int], nml: str | None = None, dry_run: bool = Fal
                                 "quit, and run this again.")
     if tag_warning:
         stats["warning"] = tag_warning
-    return _save(path, text, text[:c0] + body + text[c1:], stats, dry_run)
+    return _save(path, text, new_text, stats, dry_run, python=python)
 
 
-def set_colors(changes: dict[str, tuple[int, int]], nml: str | None = None, dry_run: bool = False) -> dict:
+def set_colors(changes: dict[str, tuple[int, int]], nml: str | None = None, dry_run: bool = False,
+               python: bool = False) -> dict:
     """Recolour specific tracks: {path: (colour it must have now, new colour)}. A track whose colour
     in Traktor is no longer the expected one (you changed it since) is left alone."""
     from . import analysis
@@ -1326,6 +1492,20 @@ def set_colors(changes: dict[str, tuple[int, int]], nml: str | None = None, dry_
     text = path.read_text(encoding="utf-8")
     stats = {"collection": str(path), "colours_changed": 0, "skipped_changed_since": 0}
     examples, done, changed = [], set(), []
+    try:
+        rs = _rs("set_colors_pass", python, text, [(p, e, w) for p, (e, w) in changes.items()], list(analysis.COLOR_NAMES))
+    except TypeError:  # values that aren't ints: Python's own rules
+        rs = _NO
+    if rs is not _NO:
+        new_text, stats["colours_changed"], stats["skipped_changed_since"], n_done, examples, changed = rs
+        if new_text is None:
+            raise SystemExit(f"{path} doesn't look like a Traktor collection (no COLLECTION section).")
+        stats["not_in_collection"] = len(changes) - n_done
+        stats["changes"] = examples
+        out = _save(path, text, new_text, stats, dry_run, python=python)
+        if out.get("changed") and not dry_run:
+            collection.accept_guesses(changed)
+        return out
 
     def fix_entry(m: re.Match) -> str:
         entry = m.group(0)
@@ -1355,13 +1535,14 @@ def set_colors(changes: dict[str, tuple[int, int]], nml: str | None = None, dry_
     body = re.sub(r"<ENTRY\b.*?</ENTRY>", fix_entry, text[c0:c1], flags=re.S)
     stats["not_in_collection"] = len(changes) - len(done)
     stats["changes"] = examples
-    out = _save(path, text, text[:c0] + body + text[c1:], stats, dry_run)
+    out = _save(path, text, text[:c0] + body + text[c1:], stats, dry_run, python=python)
     if out.get("changed") and not dry_run:
         collection.accept_guesses(changed)  # you said yes to these: yours now, even where the app had guessed
     return out
 
 
-def set_genres(changes: dict[str, tuple[str | None, str]], nml: str | None = None, dry_run: bool = False) -> dict:
+def set_genres(changes: dict[str, tuple[str | None, str]], nml: str | None = None, dry_run: bool = False,
+               python: bool = False) -> dict:
     """INFO GENRE of specific tracks: {path: (genre it must have now, or None for none; new genre)}. A track whose
     genre changed since (not the expected one) is left alone, as set_colors."""
     path = find_collection(nml)
@@ -1370,6 +1551,17 @@ def set_genres(changes: dict[str, tuple[str | None, str]], nml: str | None = Non
     text = path.read_text(encoding="utf-8")
     stats = {"collection": str(path), "genres_changed": 0, "skipped_changed_since": 0}
     examples, done = [], set()
+    try:
+        rs = _rs("set_genres_pass", python, text, [(p, e, w) for p, (e, w) in changes.items()])
+    except TypeError:
+        rs = _NO
+    if rs is not _NO:
+        new_text, stats["genres_changed"], stats["skipped_changed_since"], n_done, examples, _ = rs
+        if new_text is None:
+            raise SystemExit(f"{path} doesn't look like a Traktor collection (no COLLECTION section).")
+        stats["not_in_collection"] = len(changes) - n_done
+        stats["changes"] = examples
+        return _save(path, text, new_text, stats, dry_run, python=python)
 
     def fix_entry(m: re.Match) -> str:
         entry = m.group(0)
@@ -1398,7 +1590,7 @@ def set_genres(changes: dict[str, tuple[str | None, str]], nml: str | None = Non
     body = re.sub(r"<ENTRY\b.*?</ENTRY>", fix_entry, text[c0:c1], flags=re.S)
     stats["not_in_collection"] = len(changes) - len(done)
     stats["changes"] = examples
-    return _save(path, text, text[:c0] + body + text[c1:], stats, dry_run)
+    return _save(path, text, text[:c0] + body + text[c1:], stats, dry_run, python=python)
 
 
 def camelot_value(cam: str) -> int:
@@ -1415,9 +1607,12 @@ def open_key(cam: str) -> str:
     return f"{(int(cam[:-1]) + 4) % 12 + 1}{'m' if cam[-1].upper() == 'A' else 'd'}"
 
 
-def read_track(path: str, nml: str | None = None) -> dict | None:
+def read_track(path: str, nml: str | None = None, python: bool = False) -> dict | None:
     """What Traktor has for one track now: {colour 1-7, camelot, genre, comment}, or None if it isn't listed."""
-    text = find_collection(nml).read_text(encoding="utf-8")
+    found = find_collection(nml)
+    if (rs := _rs("read_track", python, path, found)) is not _NO:
+        return rs
+    text = found.read_text(encoding="utf-8")
     c0, c1 = text.find("<COLLECTION"), text.find("</COLLECTION>")
     for entry in re.findall(r"<ENTRY\b.*?</ENTRY>", text[c0:c1], flags=re.S):
         loc = re.search(r"<LOCATION\b(?:[^>\x22]|\x22[^\x22]*\x22)*>", entry)
@@ -1439,7 +1634,7 @@ def read_track(path: str, nml: str | None = None) -> dict | None:
 
 
 def set_track(path: str, colour: int | None = None, camelot: str | None = None, genre: str | None = None,
-              hype: int | None = None, nml: str | None = None, dry_run: bool = False) -> dict:
+              hype: int | None = None, nml: str | None = None, dry_run: bool = False, python: bool = False) -> dict:
     """One track's values set by hand: INFO COLOR, the key (MUSICAL_KEY VALUE + INFO KEY as Open Key), INFO
     GENRE, and the Hype in Comment only where Comment already carries one (from `hype --traktor`) and Traktor
     doesn't write tags into the files. None = leave as it is. Backup + `traktor --undo` as every write."""
@@ -1449,6 +1644,34 @@ def set_track(path: str, colour: int | None = None, camelot: str | None = None, 
     text = p.read_text(encoding="utf-8")
     stats = {"collection": str(p), "changed_fields": []}
     found = []
+    rs = _NO
+    if (type(colour) is int or colour is None) and (type(hype) is int or hype is None) \
+            and isinstance(path, str) and (genre is None or isinstance(genre, str)):
+        try:
+            key = None if camelot is None else (str(camelot_value(camelot)), open_key(camelot))
+        except Exception:  # Python's code raises only when the track is there
+            key = _NO
+        if key is not _NO:
+            try:
+                rs = _rs("set_track_pass", python, text, path, colour, key, genre, hype,
+                         hype is not None and tag_writing_on(p))
+            except TypeError:
+                rs = _NO
+    if rs is not _NO:
+        new_text, n_found, fields, notes = rs
+        if new_text is None:
+            raise SystemExit(f"{p} doesn't look like a Traktor collection (no COLLECTION section).")
+        stats["changed_fields"] = list(fields)
+        for k in notes:
+            stats[k] = ("Traktor writes tags into your files, so the Hype in Comment wasn't changed (it would go "
+                        "into the file's comment)") if k == "hype_comment_skipped" else (
+                "This file's tags changed since Traktor read them: when Traktor reads them again, the file's "
+                "genre/colour/comment may replace what was set here")
+        if not n_found:
+            stats["not_in_collection"] = True
+            stats["changed"] = False
+            return stats
+        return _save(p, text, new_text, stats, dry_run, python=python)
 
     def fix_entry(m: re.Match) -> str:
         entry = m.group(0)
@@ -1504,7 +1727,7 @@ def set_track(path: str, colour: int | None = None, camelot: str | None = None, 
         stats["not_in_collection"] = True
         stats["changed"] = False
         return stats
-    return _save(p, text, text[:c0] + body + text[c1:], stats, dry_run)
+    return _save(p, text, text[:c0] + body + text[c1:], stats, dry_run, python=python)
 
 
 WRITTEN_SUFFIX = ".written-sha1"
@@ -1520,15 +1743,25 @@ def _written(backup: Path) -> Path:
     return backup.with_name(backup.name + WRITTEN_SUFFIX)
 
 
-def undo(nml: str | None = None, force: bool = False) -> dict:
+def _backup_order(b: Path):
+    """Backups oldest first: by name (case-folded on Windows, as Path sorts there), with a same-second "-n" counted as
+    a number ("-10" after "-9")."""
+    name = b.name.lower() if os.name == "nt" else b.name
+    m = re.fullmatch(r"(.*[0-9]{8}-[0-9]{6})-([0-9]+)", name, flags=re.S)
+    return (m.group(1), int(m.group(2)), name) if m else (name, 1, name)  # ties: by name, as Rust
+
+
+def undo(nml: str | None = None, force: bool = False, python: bool = False) -> dict:
     """Put back the collection from before our last change. Refuses (unless force) when the file
     changed after we wrote it, since restoring would also throw away what Traktor saved since
     (plays, cue points, new tracks, your own edits)."""
     path = find_collection(nml)
     refuse_if_tempo_view(path)
     check_closed()
-    backups = sorted(b for b in path.parent.glob(BACKUP_PREFIX + "*")
-                     if not b.name.endswith(".restored") and not b.name.endswith(WRITTEN_SUFFIX))
+    if (rs := _rs("undo", python, Path(path), force, BACKUP_PREFIX)) is not _NO:
+        return {"restored_from": str(rs), "collection": str(path)}
+    backups = sorted((b for b in path.parent.glob(BACKUP_PREFIX + "*")
+                      if not b.name.endswith(".restored") and not b.name.endswith(WRITTEN_SUFFIX)), key=_backup_order)
     if not backups:
         raise SystemExit(f"No Puppi3's Track Analyzer backups next to {path}")
     latest = backups[-1]
@@ -1576,67 +1809,102 @@ def _pkey(loc: dict) -> str:
     return loc.get("VOLUME", "") + loc.get("DIR", "") + loc.get("FILE", "")
 
 
+def _plain_tracks(p: dict) -> bool:
+    """A plan Rust's edit takes as Python would: str keys and paths (UTF-8, no lone surrogates), titles/artists such
+    a str or None, sizes int (not bool) below 2**63 or None."""
+    def s(v):
+        if type(v) is not str:
+            return False
+        try:
+            v.encode("utf-8")
+        except UnicodeEncodeError:
+            return False
+        return True
+
+    def opt_s(v):
+        return v is None or s(v)
+
+    def opt_n(v):
+        return v is None or (type(v) is int and -2**63 < v < 2**63)
+
+    return (all(s(k) and s(v) for k, v in p["moves"].items())
+            and all(type(t) is dict and s(t.get("path")) and opt_s(t.get("title")) and opt_s(t.get("artist"))
+                    and opt_n(t.get("size")) for t in p["adds"]))
+
+
 def sync_tracks(nml: str | None = None, dry_run: bool = False, tracks: list[dict] | None = None,
-                relink: bool = True) -> dict:
+                relink: bool = True, python: bool = False) -> dict:
     """Relink tracks whose file moved and add analysed tracks Traktor doesn't list (trackfiles.plan). A relinked
     track keeps its entry (cues, grid, plays), and its playlist entries follow it. Added tracks get a bare entry;
-    Traktor reads their tags and analyses them when it loads them."""
+    Traktor reads their tags and analyses them when it loads them. The scan and the edit are crates/library's
+    (tracks.rs) when the plan is plain (str paths and names, int sizes); the plan, stats and _save stay here."""
     from . import trackfiles
 
     path = find_collection(nml)
     refuse_if_tempo_view(path)
     text = path.read_text(encoding="utf-8")
-    c0, c1 = text.find("<COLLECTION"), text.find("</COLLECTION>")
-    present, missing, vols = set(), [], {}
-    for m in re.finditer(r"<ENTRY\b.*?</ENTRY>", text[c0:c1], flags=re.S):
-        loc_m = re.search(r"<LOCATION\b(?:[^>\x22]|\x22[^\x22]*\x22)*>", m.group(0))
-        if not loc_m:
-            continue
-        loc = attrs(loc_m.group(0))
-        cands = location_paths(loc)
-        if any("/TraktorContent/" in c for c in cands):
-            continue
-        found = next((c for c in cands if os.path.isfile(c)), None)
-        if found:
-            present.add(trackfiles.nfc(found))
-            v = loc.get("VOLUME", "")
-            key = v if WINDOWS_DRIVE.fullmatch(v) else (v if found.startswith("/Volumes/") else "")
-            vols.setdefault(key, f"{v}\0{loc.get('VOLUMEID', '')}")
-        elif loc.get("FILE"):
-            info = re.search(r"<INFO\b(?:[^>\x22]|\x22[^\x22]*\x22)*>", m.group(0))
-            kb = attrs(info.group(0)).get("FILESIZE") if info else None
-            missing.append((loc_m.group(0), loc["FILE"], int(kb) * 1024 if kb and kb.isdigit() else None))
+    if (rs := _rs("tracks_scan", python, text)) is not _NO:
+        present, missing, vols = set(rs[0]), rs[1], dict(rs[2])
+    else:
+        c0, c1 = text.find("<COLLECTION"), text.find("</COLLECTION>")
+        present, missing, vols = set(), [], {}
+        for m in re.finditer(r"<ENTRY\b.*?</ENTRY>", text[c0:c1], flags=re.S):
+            loc_m = re.search(r"<LOCATION\b(?:[^>\x22]|\x22[^\x22]*\x22)*>", m.group(0))
+            if not loc_m:
+                continue
+            loc = attrs(loc_m.group(0))
+            cands = location_paths(loc)
+            if any("/TraktorContent/" in c for c in cands):
+                continue
+            found = next((c for c in cands if os.path.isfile(c)), None)
+            if found:
+                present.add(trackfiles.nfc(found))
+                v = loc.get("VOLUME", "")
+                key = v if WINDOWS_DRIVE.fullmatch(v) else (v if found.startswith("/Volumes/") else "")
+                vols.setdefault(key, f"{v}\0{loc.get('VOLUMEID', '')}")
+            elif loc.get("FILE"):
+                info = re.search(r"<INFO\b(?:[^>\x22]|\x22[^\x22]*\x22)*>", m.group(0))
+                kb = attrs(info.group(0)).get("FILESIZE") if info else None
+                missing.append((loc_m.group(0), loc["FILE"], int(kb) * 1024 if kb and kb.isdigit() else None))
     p = trackfiles.plan(present, missing if relink else [], tracks)
     stats = {"collection": str(path)}
-    new_text, no_volume = text, []
-    for old_tag, new_path in p["moves"].items():
-        loc = _location_for(new_path, vols)
-        if loc is None:
-            no_volume.append(new_path)
-            continue
-        old_key = _pkey(attrs(old_tag))
-        new_text = new_text.replace(old_tag, _loc_tag(loc), 1)
-        new_text = new_text.replace(f'KEY="{esc(old_key)}"', f'KEY="{esc(_pkey(loc))}"')  # playlists follow it
-    entries = []
-    for t in p["adds"]:
-        loc = _location_for(t["path"], vols)
-        if loc is None:
-            no_volume.append(t["path"])
-            continue
-        title = t.get("title") or os.path.splitext(os.path.basename(t["path"]))[0]
-        artist = f' ARTIST="{esc(t["artist"])}"' if t.get("artist") else ""
-        size = f'<INFO FILESIZE="{t["size"] // 1024}"></INFO>' if t.get("size") else ""
-        entries.append(f'<ENTRY TITLE="{esc(title)}"{artist}>{_loc_tag(loc)}</LOCATION>{size}</ENTRY>\n')
-    if entries:
-        at = new_text.find("</COLLECTION>")
-        new_text = new_text[:at] + "".join(entries) + new_text[at:]
-        new_text = re.sub(r'(<COLLECTION\b[^>]*\bENTRIES=")(\d+)"',
-                          lambda m: f'{m.group(1)}{int(m.group(2)) + len(entries)}"', new_text, count=1)
+    rs = _NO
+    if _plain_tracks(p):
+        rs = _rs("tracks_edit", python, text, list(p["moves"].items()),
+                 [(t["path"], t.get("title"), t.get("artist"), t.get("size")) for t in p["adds"]], list(vols.items()))
+    if rs is not _NO:
+        new_text, no_volume, n_added = rs
+    else:
+        new_text, no_volume = text, []
+        for old_tag, new_path in p["moves"].items():
+            loc = _location_for(new_path, vols)
+            if loc is None:
+                no_volume.append(new_path)
+                continue
+            old_key = _pkey(attrs(old_tag))
+            new_text = new_text.replace(old_tag, _loc_tag(loc), 1)
+            new_text = new_text.replace(f'KEY="{esc(old_key)}"', f'KEY="{esc(_pkey(loc))}"')  # playlists follow it
+        entries = []
+        for t in p["adds"]:
+            loc = _location_for(t["path"], vols)
+            if loc is None:
+                no_volume.append(t["path"])
+                continue
+            title = t.get("title") or os.path.splitext(os.path.basename(t["path"]))[0]
+            artist = f' ARTIST="{esc(t["artist"])}"' if t.get("artist") else ""
+            size = f'<INFO FILESIZE="{t["size"] // 1024}"></INFO>' if t.get("size") else ""
+            entries.append(f'<ENTRY TITLE="{esc(title)}"{artist}>{_loc_tag(loc)}</LOCATION>{size}</ENTRY>\n')
+        if entries:
+            at = new_text.find("</COLLECTION>")
+            new_text = new_text[:at] + "".join(entries) + new_text[at:]
+            new_text = re.sub(r'(<COLLECTION\b[^>]*\bENTRIES=")(\d+)"',
+                              lambda m: f'{m.group(1)}{int(m.group(2)) + len(entries)}"', new_text, count=1)
+        n_added = len(entries)
     stats |= trackfiles.stats(p, lambda tag: attrs(tag).get("FILE", ""))
     if no_volume:
         stats["left_for_traktor"] = f"{len(no_volume)} on a drive Traktor has no tracks from yet: add them in Traktor"
         stats["relinked"] = len(p["moves"]) - sum(1 for x in no_volume if x in p["moves"].values())
-        stats["added"] = len(entries)
+        stats["added"] = n_added
     if not p["moves"] and not p["adds"]:
         raise SystemExit("every analysed track is in Traktor and no moved files were found")
-    return _save(path, text, new_text, stats, dry_run)
+    return _save(path, text, new_text, stats, dry_run, python=python)

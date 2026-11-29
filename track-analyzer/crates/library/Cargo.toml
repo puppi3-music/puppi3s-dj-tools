@@ -1,0 +1,17 @@
+[package]
+name = "library"
+version = "0.5.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+# The DJ apps' libraries (docs/RUST.md stages 9-10). So far Traktor's collection.nml: the text edits and reads of
+# traktor.py with Python's own rules (re's \w, \s and \d, html.unescape, int() and float(), ElementTree's attributes).
+[dependencies]
+sha1_smol = "=1.0.1"
+realfft = "=3.5.0"
+libc = "=0.2.191"
+getrandom = "=0.3.4"
+tags = { path = "../tags" }
+# files.json in a grid write's backup: Python's json.loads / dumps
+store = { path = "../store" }

@@ -4,6 +4,7 @@
 
 mod glue;
 mod tags;
+mod traktor;
 mod ml;
 #[cfg(feature = "core")]
 mod pipeline;
@@ -403,6 +404,14 @@ fn decode_stems(py: Python<'_>, path: std::path::PathBuf, rate: u32) -> PyResult
     s.map(|v| v.into_iter().map(|x| f32_bytearray(py, x)).collect()).transpose()
 }
 
+/// `traktor.audio_offset`'s ffprobe call in Rust: (sample rate, start_time or the first packet's pts_time, as ffprobe
+/// prints them), or None where ffprobe prints nothing.
+#[cfg(feature = "ffmpeg")]
+#[pyfunction]
+fn probe_offset(py: Python<'_>, path: std::path::PathBuf, packet: bool) -> Option<(i64, String)> {
+    py.detach(|| audio::probe_offset(&path, packet))
+}
+
 /// The FFmpeg version the decoder runs on.
 #[cfg(feature = "ffmpeg")]
 #[pyfunction]
@@ -490,11 +499,13 @@ fn track_analyzer_dsp(m: &Bound<'_, PyModule>) -> PyResult<()> {
     glue::register(m)?;
     tags::register(m)?;
     ml::register(m)?;
+    traktor::register(m)?;
     #[cfg(feature = "ffmpeg")]
     {
         m.add_function(wrap_pyfunction!(decode_audio, m)?)?;
         m.add_function(wrap_pyfunction!(decode_stems, m)?)?;
         m.add_function(wrap_pyfunction!(ffmpeg_version, m)?)?;
+        m.add_function(wrap_pyfunction!(probe_offset, m)?)?;
     }
     #[cfg(feature = "tf")]
     {

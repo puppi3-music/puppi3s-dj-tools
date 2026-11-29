@@ -1523,7 +1523,33 @@ def same_cue(a: dict, b: dict) -> bool:
     return a["hotcue"] == b["hotcue"] and a["type"] == b["type"] and abs(a["ms"] - b["ms"]) < 1
 
 
-def resolve(every: list[dict], plan: dict, bpm: float) -> tuple[list[dict], list[tuple[dict, int]], list[dict], list[str], list[dict]]:
+def _num(x) -> bool:
+    return type(x) is float or (type(x) is int and abs(x) < 2 ** 53)
+
+
+def _hot(x) -> bool:
+    return type(x) is int and -2 ** 63 <= x < 2 ** 63 - 1
+
+
+def _plain_plan(plan: dict):
+    """A plan as crates/library takes it (docs/RUST.md stage 9b-2), or None where its shape isn't the one the app
+    saves (Python's code answers then, with its own errors)."""
+    try:
+        adds = [(a["name"], a["type"], a["ms"], a["len_ms"], a.get("slot"), bool(a.get("hand")), a.get("source") or None)
+                for a in plan.get("add", [])]
+        moves = [(m["hotcue"], m["from_ms"], m["to_ms"]) for m in plan.get("move", [])]
+        removes = [(r["hotcue"], r["type"], r["ms"], r["name"]) for r in plan.get("remove", [])]
+    except (KeyError, TypeError, AttributeError):
+        return None
+    if not (all(type(n) is str and type(t) is str and _num(ms) and _num(ln) and (sl is None or _hot(sl))
+                and (src is None or type(src) is str) for n, t, ms, ln, sl, _h, src in adds)
+            and all(_hot(h) and _num(f) and _num(t) for h, f, t in moves)
+            and all(_hot(h) and type(t) is str and _num(ms) and (n is None or type(n) is str) for h, t, ms, n in removes)):
+        return None
+    return adds, moves, removes, bool(plan.get("renumber"))
+
+
+def resolve(every: list[dict], plan: dict, bpm: float, python: bool = False) -> tuple[list[dict], list[tuple[dict, int]], list[dict], list[str], list[dict]]:
     """What an approval does to a track's cues, the same for the preview in the web page and for `apply`:
     (moves that still apply, [(cue to add, hot-cue slot)], renumbered cues, reasons for what's skipped). every = all
     the track's cues except the grid marker: {ms, type, hotcue}. Moves need your cue still where it was; new cues go
@@ -1536,6 +1562,20 @@ def resolve(every: list[dict], plan: dict, bpm: float) -> tuple[list[dict], list
     Deleted cues (the 5th item: those still where they were) go first: your hot cues after a deleted one in slots 1-7
     slide back to close the gap (deleting cue 1 makes 2-7 into 1-6); slot 8 keeps its cue. With "renumber", the cue
     points in slots 1-7 (yours and new) end up in time order, filling the slots no loop or marker holds."""
+    pp = _plain_plan(plan) if _num(bpm) and type(plan) is dict else None
+    try:
+        ev = [(c["ms"], c["type"], c["hotcue"]) for c in every] if pp else None
+    except (KeyError, TypeError):
+        ev = pp = None
+    if pp and all(_num(ms) and (t is None or type(t) is str) and _hot(h) for ms, t, h in ev):
+        try:
+            rs = traktor._rs("cues_resolve", python, ev, pp, float(bpm))
+        except TypeError:
+            rs = traktor._NO
+        if rs is not traktor._NO:
+            mi, ai, renum, skipped, ri = rs
+            return ([plan["move"][i] for i in mi], [(plan["add"][i], s) for i, s in ai],
+                    [{"hotcue": h, "ms": ms, "to": to} for h, ms, to in renum], skipped, [plan["remove"][i] for i in ri])
     bar_ms = 4 * 60000 / bpm
     moves, skipped, removes = [], [], []
     for r in plan.get("remove", []):
@@ -1717,7 +1757,22 @@ def _apply_rekordbox(db: str | None, dry_run: bool, restore: bool = False, other
     return out
 
 
-def apply(nml: str | None = None, dry_run: bool = False, restore: bool = False, other: bool = False) -> dict:
+def _write_pass(text: str, todo: dict, python: bool):
+    """apply()'s pass over the COLLECTION in crates/library, or traktor._NO (Python's fix_entry then)."""
+    plain = {}
+    for p, t in todo.items():
+        pp = _plain_plan(t.get("plan")) if type(t.get("plan")) is dict else None
+        b = t.get("bpm") or None
+        if pp is None or type(t.get("grid")) is not str or not (b is None or _num(b)):
+            return traktor._NO
+        plain[p] = (t["grid"], pp, None if b is None else float(b), bool(t.get("restore")))
+    try:
+        return traktor._rs("cues_write_pass", python, text, plain)
+    except TypeError:
+        return traktor._NO
+
+
+def apply(nml: str | None = None, dry_run: bool = False, restore: bool = False, other: bool = False, python: bool = False) -> dict:
     """Write the approved cues into collection.nml: new ones into free hot-cue slots (cue points in slots 1-7 in
     time order, the loop in slot 8 when free), corrections by moving your cue, deleted ones taken out. A track whose beat grid changed
     since you approved, or whose cue was moved since, is left alone. Backup + `traktor --undo`. With Rekordbox
@@ -1759,7 +1814,7 @@ def apply(nml: str | None = None, dry_run: bool = False, restore: bool = False, 
         old = entry
         every = [{"ms": float(t["START"]), "type": CUE_TYPES.get(t.get("TYPE"), t.get("TYPE")), "hotcue": int(t.get("HOTCUE", -1))}
                  for t in (traktor.attrs(c.group(0)) for c in cue_tags) if t.get("TYPE") != "4"]
-        moves, adds, renum, skipped, removes = resolve(every, plan["plan"], bpm or plan.get("bpm") or 120)
+        moves, adds, renum, skipped, removes = resolve(every, plan["plan"], bpm or plan.get("bpm") or 120, python=python)
         stats["skipped"] += [] if quiet else [f"{name}: {why}" for why in skipped]
         code = {v: k for k, v in CUE_TYPES.items()}
         for r in removes:  # first: a renumbered cue may take the slot it frees
@@ -1806,7 +1861,17 @@ def apply(nml: str | None = None, dry_run: bool = False, restore: bool = False, 
     c1 = text.find("</COLLECTION>", c0)
     if c0 == -1 or c1 == -1:
         raise SystemExit(f"{path} doesn't look like a Traktor collection (no COLLECTION section).")
-    body = re.sub(r"<ENTRY\b.*?</ENTRY>", fix_entry, text[c0:c1], flags=re.S)
+    rs = _write_pass(text, todo, python)
+    if rs is not traktor._NO:
+        new_text, counts, skipped, ex, did = rs
+        for k, v in zip(("tracks", "cues_added", "cues_moved", "cues_renumbered", "cues_deleted"), counts):
+            stats[k] += v
+        stats["skipped"] += skipped
+        examples += ex
+        done.update(did)
+        body = new_text[c0:len(new_text) - (len(text) - c1)]
+    else:
+        body = re.sub(r"<ENTRY\b.*?</ENTRY>", fix_entry, text[c0:c1], flags=re.S)
     if dry_run:
         _preview_pending(todo, examples, stats)
     stats["not_in_collection"] = sum(not t.get("restore") for t in todo.values()) - len(done) - sum("beat grid changed" in s for s in stats["skipped"])

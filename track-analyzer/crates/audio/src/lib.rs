@@ -473,3 +473,31 @@ mod tests {
         assert!(decode_stems(&p, 44100).unwrap().is_none());
     }
 }
+
+/// ffprobe's time print (`ts * av_q2d(time_base)` as "%f", "N/A" without a timestamp).
+fn ffprobe_time(ts: i64, tb: ff::Rational) -> String {
+    if ts == ffi::AV_NOPTS_VALUE {
+        return "N/A".into();
+    }
+    format!("{:.6}", ts as f64 * (tb.numerator() as f64 / tb.denominator() as f64))
+}
+
+/// What `traktor.audio_offset`'s ffprobe prints for the first audio stream (`-select_streams a:0`): its sample rate
+/// and either its `start_time` (packet = false, the MP3 call) or the first packet's `pts_time` (packet = true, the
+/// m4a call with `-read_intervals %+#1`), as ffprobe formats them. None where ffprobe prints nothing: the file
+/// doesn't open, has no audio stream, or (packet) no packet.
+pub fn probe_offset(path: &Path, packet: bool) -> Option<(i64, String)> {
+    let mut ictx = open_input(path).ok()?;
+    let st = ictx.streams().find(|s| s.parameters().medium() == ff::media::Type::Audio)?;
+    let (idx, tb) = (st.index(), st.time_base());
+    let sr = unsafe { (*(*st.as_ptr()).codecpar).sample_rate } as i64;
+    if !packet {
+        return Some((sr, ffprobe_time(st.start_time(), tb)));
+    }
+    for (s, pkt) in ictx.packets() {
+        if s.index() == idx {
+            return Some((sr, ffprobe_time(pkt.pts().unwrap_or(ffi::AV_NOPTS_VALUE), tb)));
+        }
+    }
+    None
+}
