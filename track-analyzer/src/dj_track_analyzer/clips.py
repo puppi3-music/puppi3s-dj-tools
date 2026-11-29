@@ -7,6 +7,7 @@ Times come from the analysis JSON (video times, so it must have been run with --
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -17,7 +18,13 @@ from pathlib import Path
 
 import numpy as np
 
-from .tracklist import _seconds, fmt_time
+from .tracklist import _NO, _seconds, fmt_time
+from .tracklist import _rs as _tl_rs
+
+
+def _rs(name: str, python: bool, *args):
+    """crates/library's mixtools.rs version (docs/RUST.md stage 12a-2a), or _NO: the Python below then runs."""
+    return _tl_rs(name, python, *args, prefix="mixtools_")
 
 
 def _tool(name: str) -> str:
@@ -29,29 +36,39 @@ PREVIEW_HEIGHT, PREVIEW_BITRATE = 720, "4M"
 MOTION_W, MOTION_H, MOTION_FPS = 64, 36, 2  # movement: frame-to-frame change of a tiny greyscale copy
 
 
-@cache
 def _encoder() -> tuple[str, ...]:
     """Hardware H.264 (VideoToolbox) when this ffmpeg has it, else software x264."""
-    out = subprocess.run([_tool("ffmpeg"), "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
+    return _encoder_of(_tool("ffmpeg"))
+
+
+@cache
+def _encoder_of(ffmpeg: str) -> tuple[str, ...]:  # once per ffmpeg (docs/notes/bugs.md: undecodable output)
+    out = subprocess.run([ffmpeg, "-hide_banner", "-encoders"], capture_output=True, text=True, errors="replace").stdout
     return ("-c:v", "h264_videotoolbox") if "h264_videotoolbox" in out else ("-c:v", "libx264", "-preset", "fast")
 
 
 def _duration(video: Path) -> float:
     out = subprocess.run([_tool("ffprobe"), "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(video)],
-                         capture_output=True, text=True)
+                         capture_output=True, text=True, errors="replace")
     try:
-        return float(out.stdout.strip())
+        length = float(out.stdout.strip())
+        if math.isfinite(length):  # "nan" / "inf" are no duration (docs/notes/bugs.md)
+            return length
     except ValueError:
-        raise SystemExit(f"Couldn't read {video} with ffprobe: {out.stderr.strip() or 'no duration'}")
+        pass
+    raise SystemExit(f"Couldn't read {video} with ffprobe: {out.stderr.strip() or 'no duration'}")
 
 
 def suggestions(analysis: Path) -> list[dict]:
     """The clip suggestions in video time, numbered as in the summary."""
     try:
         result = json.loads(analysis.read_text())
-    except (OSError, json.JSONDecodeError) as e:
+    except (OSError, ValueError) as e:  # ValueError: bad JSON, or bytes that aren't UTF-8 (docs/notes/bugs.md)
         raise SystemExit(f"Couldn't read the analysis {analysis}: {e}")
-    hl = result.get("highlights") or []
+    malformed = SystemExit(f"{analysis} has clip suggestions this version can't read: run analyze again")
+    hl = (result.get("highlights") or []) if isinstance(result, dict) else []
+    if hl and not (isinstance(hl, list) and all(isinstance(h, dict) for h in hl)):
+        raise malformed
     if not hl:
         raise SystemExit(f"{analysis} has no clip suggestions: run analyze with --highlights 5 --offset M:SS")
     if not all("video" in h for h in hl):
@@ -61,13 +78,21 @@ def suggestions(analysis: Path) -> list[dict]:
               "with --highlights 5 for five ranked ideas", file=sys.stderr)
     out = []
     for i, h in enumerate(hl, 1):
-        a, b = h["video"].split("-")
-        out.append({"n": i, "start": _seconds(a), "end": _seconds(b), "rank": h.get("rank"), "track": h.get("track")})
+        try:
+            a, b = h["video"].split("-")
+            a, b = _seconds(a), _seconds(b)
+        except (AttributeError, ValueError):
+            raise malformed from None
+        out.append({"n": i, "start": a, "end": b, "rank": h.get("rank"), "track": h.get("track")})
     return out
 
 
-def parse_pick(item: str, clips: list[dict]) -> dict:
+def parse_pick(item: str, clips: list[dict], python: bool = False) -> dict:
     """--pick item: a suggestion number ('1') or an own range ('7:35-8:15')."""
+    rs = _rs("parse_pick", python, item, clips) if isinstance(item, str) else _NO
+    if rs is not _NO:
+        i, ab = rs
+        return clips[i] if i is not None else {"n": None, "start": ab[0], "end": ab[1], "rank": None, "track": None}
     if item.isdigit():
         n = int(item)
         found = next((c for c in clips if c["n"] == n), None)
@@ -104,13 +129,19 @@ def _cut(video: Path, start: float, end: float, dest: Path, height: int, bitrate
         raise SystemExit(f"ffmpeg failed on {dest.name}:\n{done.stderr.decode(errors='replace').strip()}")
     if not measure:
         return None
-    frames = np.frombuffer(done.stdout, np.uint8).reshape(-1, MOTION_H, MOTION_W).astype(np.float32)
+    whole = len(done.stdout) - len(done.stdout) % (MOTION_H * MOTION_W)  # whole frames only (docs/notes/bugs.md)
+    frames = np.frombuffer(done.stdout[:whole], np.uint8).reshape(-1, MOTION_H, MOTION_W).astype(np.float32)
     return float(np.abs(np.diff(frames, axis=0)).mean()) if len(frames) > 1 else 0.0
 
 
-def rank_with_movement(clips: list[dict]) -> None:
+def rank_with_movement(clips: list[dict], python: bool = False) -> None:
     """Overall rank = mean of the audio rank and the movement rank among these clips (ties: audio first).
     On a test set the audio's #2 pick was one of the stillest stretches of the video; movement lifts the lively ones."""
+    rs = _rs("rank_with_movement", python, clips)
+    if rs is not _NO:
+        for c, (m, o) in zip(clips, rs):
+            c["move_rank"], c["overall"] = m, o
+        return
     by_move = sorted(clips, key=lambda c: -c["movement"])
     for i, c in enumerate(by_move, 1):
         c["move_rank"] = i
@@ -119,14 +150,22 @@ def rank_with_movement(clips: list[dict]) -> None:
         c["overall"] = i
 
 
-def _stamp(sec: float) -> str:
+def _stamp(sec: float, python: bool = False) -> str:
     """7:35 -> '7m35s', 1:07:35 -> '1h07m35s' (file names can't hold ':' on every system)."""
+    rs = _rs("stamp", python, sec)
+    if rs is not _NO:
+        return rs
     *h, m, s = fmt_time(sec).split(":")
     return (f"{h[0]}h" if h else "") + f"{m}m{s}s"
 
 
-def _check_fits(clips: list[dict], length: float) -> None:
+def _check_fits(clips: list[dict], length: float, python: bool = False) -> None:
     """All clips start inside the video (checked before cutting any, so nothing is left half done)."""
+    rs = _rs("check_fits", python, clips, length)
+    if rs is not _NO:
+        if rs:
+            raise SystemExit(rs)
+        return
     late = [c for c in clips if c["start"] >= length]
     if late:
         raise SystemExit(f"{', '.join(_label(c) for c in late)}: starts after the video ends ({fmt_time(length)}). "
@@ -136,27 +175,39 @@ def _check_fits(clips: list[dict], length: float) -> None:
 PREVIEW_NAME = re.compile(r"(#\d+ )?\.?clip-\d+.*\.mp4")  # "#2 clip-4 7m35s.mp4", and ".clip-4.mp4" left by a stopped run
 
 
-def _label(c: dict) -> str:
+def _label(c: dict, python: bool = False) -> str:
+    rs = _rs("label", python, c)
+    if rs is not _NO:
+        return rs
     span = f"{fmt_time(c['start'])}-{fmt_time(c['end'])}"
     rank = f"  #{c['rank']} best" if c.get("rank") else ""
     return f"{span}{rank}" + (f"  ({c['track']})" if c.get("track") else "")
 
 
-def main(args) -> None:
-    from .analysis import find_tool, install_hint
+def main(args, python: bool = False) -> None:
+    from . import analysis as an
 
-    if not find_tool("ffmpeg") or not find_tool("ffprobe"):
-
-        raise SystemExit(f"clips needs ffmpeg: {install_hint('ffmpeg')}")
+    if not an.find_tool("ffmpeg") or not an.find_tool("ffprobe"):
+        raise SystemExit(f"clips needs ffmpeg: {an.install_hint('ffmpeg')}")
     video, analysis = Path(args.video).expanduser(), Path(args.analysis).expanduser()
     if not video.is_file():
         raise SystemExit(f"No video at {video}")
+    tmp = Path("/tmp") if Path("/tmp").is_dir() else Path(tempfile.gettempdir())  # /tmp: easy to find, emptied on restart
+    previews = Path(args.previews or tmp / "clip-previews").expanduser()
+    out = Path(args.out).expanduser() if args.out else video.parent
+    rs = an._rust("clips_main", python)  # docs/RUST.md stage 12b-6; TypeError: a file Rust can't hold, Python reads it
+    if rs is not None:
+        try:
+            return rs(str(video), str(analysis), video.stem, analysis.stem, analysis.name,
+                      list(args.pick) if args.pick else None, str(previews), str(out), args.height, args.bitrate,
+                      bool(args.force), bool(args.dry_run), list(an.TOOL_DIRS))
+        except TypeError:
+            pass
     clips = suggestions(analysis)
     length = _duration(video)
 
     if not args.pick:
-        tmp = Path("/tmp") if Path("/tmp").is_dir() else Path(tempfile.gettempdir())  # /tmp: easy to find, emptied on restart
-        folder = Path(args.previews or tmp / "clip-previews").expanduser() / analysis.stem
+        folder = previews / analysis.stem
         _check_fits(clips, length)
         print(f"Previews ({PREVIEW_HEIGHT}p) in {folder}")
         if args.dry_run:
@@ -166,7 +217,7 @@ def main(args) -> None:
             return
         folder.mkdir(parents=True, exist_ok=True)
         for old in folder.iterdir():
-            if PREVIEW_NAME.fullmatch(old.name):
+            if PREVIEW_NAME.fullmatch(old.name) and not old.is_dir():  # a folder of that name stays
                 old.unlink()  # earlier previews of this analysis
         for c in clips:
             c["end"] = min(c["end"], length)
@@ -184,7 +235,7 @@ def main(args) -> None:
                   f"{c['movement']:>6.2f} (#{c['move_rank']}) {'#' + str(c['overall']):>7}  {c.get('track') or ''}")
         print("Watch them, then: clips … --pick N [N] (clip numbers, or own ranges like 7:35-8:15)")
         return
-    folder = Path(args.out).expanduser() if args.out else video.parent
+    folder = out
     picks = [parse_pick(p, clips) for p in args.pick]
     todo = []
     for c in picks:  # named by suggestion number (or range), so later --pick runs don't collide

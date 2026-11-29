@@ -143,6 +143,49 @@ The trial:
 3. If it measures better, adopt it behind a flag, downbeats for grids and cues first. It replaces the BPM only
    through the BPM gate and a rescan. If it doesn't, log it in `docs/notes/tried.md`.
 
+### Stage 12b: plan (November 2026)
+After 12a, every pure function of tracklist.py, mixreport.py, clips.py, clipdesc.py and standalone.py runs in
+Rust (`crates/library` mixes.rs, mixtools.rs, standalone.rs, standalone_find.rs). These still run in Python on the
+app's routes, the `analyze --tracklist` job, the Mixes tab report and the `clips` / `clips describe` jobs:
+- **tracklist.py, reading the history:** `recording_start`, `_key_name`, `_location_key`, `_local_path`,
+  `_tracks_tail`, `_tracks_index`, `read_history`, `_overlap`, `find_history` and `prepare` (with
+  `rekordbox.histories` for Rekordbox; `NoHistory`).
+- **tracklist.py, `check`:** placing and the key picks are Rust, but the driver is Python: `pool.measure` (rhythm
+  and KeyCNN on windows, in `AudioPool`'s processes), `_fit_keys`, `_sound_references` and `_in_view` (cache.db
+  and the tempo view's cache, through analysis' globals), `_patch_mean`, `_overlap_share`, `_acts`, the per-track
+  rows, `_rejudge_genres` and `summary` (the terminal text, with `_genres` and `_cut`).
+- **Not in these four files, but on the same route:** `analysis._mix_steps`, meaning `groove_measure`, `_rounded`,
+  `groove_headline` and groove_genre.py's mix side (`analyze`'s driver, `window_starts`, `find_breakdowns`,
+  `summarize`, `_tempo_sections`, `_range_fit`, `_ramp`, `genre_evidence`, `why`). `_rejudge_genres` calls
+  `groove_headline`. Stage 4 left these to stage 12. One window's features are Rust already (stage 3).
+- **mixreport.py:** `load` (with web's `_json_in`), `_library_keys` and `report`, behind `/api/mixes-report` and
+  the page data.
+- **clips.py:** `suggestions`, `_tool`, `_encoder`, `_duration`, `_cut` (the ffmpeg runs and the movement measure)
+  and `main`'s preview and pick flow.
+- **clipdesc.py:** `decode`, `Recording.match` (FFT cross-correlation), `clip_files`, `_rise`, `own_sound`,
+  `describe`, `save` and `main`'s printing.
+
+These stay Python after 12b: argparse and `jobs.py`'s subprocesses (stages 13 and 14), `web.played_tracks`
+(stage 14), `NoHistory` as the exception class the CLI catches (Rust returns its kind and message), and each
+`python=True` reference. ffmpeg and ffprobe stay external tools. Rust runs them with the same argv.
+
+Parts, in order. Each part has its own gate step, a plant and a spy, and runs pytest. Parts 1 to 4 need no
+audio. Parts 5 and 7 decode recordings, so ask before running them.
+
+| Part | What moves to Rust | Gate |
+|---|---|---|
+| 12b-1 | tracklist's history reads: the functions listed above, on stage 9's NML reader and `location_paths` (the `_tracks_index` collection read once), `find_history`'s ranking (overlap, not " copy", mtime), `prepare`'s choice and messages, and the Rekordbox branch on stage 10's `history_rows`. To check while porting: `read_history`'s `float(DURATION)`, `int(DECK)` and `float(BPM)` sit outside the `try`, and `find_history` catches only `ParseError`, so one bad attribute may stop the whole lookup. If so, fix it on both sides with a test. | step `tracklist-history`: every history file in a read-only copy of Traktor's History folder, read by both sides (plays identical, datetimes included); `find_history` for each saved mix's start, and shifted starts and lengths; `prepare` on named, unnamed and `--start` recordings, on a Rekordbox copy, and with no file; made-up NMLs (bad STARTDATE, missing or odd attributes, broken XML, non-ASCII paths, a history from another computer resolved through the Tracks index). |
+| 12b-2 | mixreport's `load` (`_json_in`'s first-`{` raw decode, newest per recording by mtime, sorted by name), `_library_keys` (read-only URI, stage 9's NFC) and `report` end to end. | step `mixreport`: `report` on logs/ and on copies with teed stderr, broken JSON, non-mix files, equal mtimes, missing or NFD paths, and with no library: identical dicts. |
+| 12b-3 | The groove of a mix: groove_genre's mix side (`analyze`'s driver with the windows on threads, plus the summary and evidence functions), `groove_measure`, `_rounded` and `groove_headline`. | step `groove`, with no audio: seeded window-feature dicts through `summarize` and the rest, and every saved mix's own `groove` and scores through `genre_evidence`, `why` and `groove_headline`: identical (floats by repr). The whole driver on real audio runs in 12b-5's gate. |
+| 12b-4 | `check` from the measurements on: `_library`, `_sound_references` (cache rows through `crates/store`; the view's cache.db and its version passed in directly, not swapped into analysis' globals), `_patch_mean`, `_overlap_share`, `_acts`, the per-track rows, `_rejudge_genres` (with 12b-3's `groove_headline`) and `summary`. `pool.measure` stays a hook into Python here. | step `tracklist-check` on the 15 saved mixes with a history: one stand-in pool answering seeded BPMs and keys, one replaying the saved tracklist's played BPMs and heard keys; acts and moods seeded to each mix's length; the real library, cache.db and tempo-view rows read-only; edges (no model, empty acts, no view within 3 BPM, a view exactly 3 BPM off, a median speed at `SPEED_GENRE`, no BPMs). Result dict and summary text identical. |
+| 12b-5 | The mix's measuring in Rust (the `core` build): `check`'s jobs (rhythm on windows through pipeline's `measure_spans`, KeyCNN on windows through its net) and the groove windows, on threads. `_mix_steps` runs in Rust. Without `core`, `AudioPool` stays. | step `tracklist-real` (slow, only when asked, `--mixes N`): every saved mix with its recording and history, decoded once for both sides. groove, groove_label/why, every dj_genre field, the tracklist dict, the timeline segments' tracks and genres, chapters and the summary text must be identical. Expect at least standalone-real's 13 min. |
+| 12b-6 | clips: `suggestions`, `_tool`, `_encoder`, `_duration`, `_cut` (the same ffmpeg argv; movement as numpy's float32 pairwise mean of the frame differences), `main`'s previews (cut, rank, rename) and picks (names, clashes, `--force`, dry run, printed lines). | step `clips`: a stand-in ffmpeg/ffprobe on PATH that logs its argv and writes seeded frames, over each saved mix's highlights × (dry run, previews, picks with numbers and ranges, a clash, `--force`, a video shorter than the clips): argv, output text and the files made or renamed identical. Then one run on a 60 s synthetic video (testsrc plus a sine) with the real ffmpeg: movement identical, files byte for byte if two Python runs give the same bytes (VideoToolbox may not). |
+| 12b-7 | clipdesc: `decode` (the same ffmpeg argv), `Recording.match` (float64 running sums as numpy's sequential cumsum; FFT through realfft), `clip_files`, `_rise` (Rust loudness), `own_sound` (analyze_core on the temp WAV), `describe`, `save` (`json.dumps` with indent 2 and `ensure_ascii=False`, atomic replace) and `main`'s lines. | step `clipdesc` (decodes recordings, so ask first): the mix that has `described_clips`, plus clips cut from 3 or 4 recordings at known offsets (at -6 dB, with a fade, one from another mix that must not match, one under 1 s, `--at` with and without an offset). Reports identical. `at` must match exactly, but the scores only after `round(…, 3)`, because realfft and pocketfft round differently (12a-2b-1's exactness rule). Saved JSON byte for byte. |
+
+Stage 12 is done after one closing run: every 12a and 12b step, both real gates (`standalone-real`,
+`tracklist-real`) and pytest, then docs/notes/tempo-lexicon-mixes.md updated. That run is stage 12's gate:
+identical tracklists, clips and picks on the recorded mixes.
+
 ## Risks
 - The Apple Silicon build of libtensorflow. Probe B showed that the `tensorflow-macos` 2.15.0 wheel's own
   library works and is bit-identical. Still open: ship it as is (about 610 MB on disk) or build a smaller one
@@ -1062,3 +1105,197 @@ The trial:
   stats, kept lines; 93 of 93 identical (491 tracks, 767 restored, 71 kept). Plant `tempo-nml` caught; nml gate
   still green. One bug fixed on both sides (docs/notes/bugs.md: unload's colour names);
   tests/test_tempo_unload_colours.py.
+- **Stage 12, Mixes, part a-1a: tracklist.py's pure key and placing parts (November 2026).** Plan for 12a: 12a-1a
+  (this), 12a-1b (`_runs`, `chapters`, `parse_offset`, `anchor`, `to_video`, `mood_energy`, `highlights`,
+  `describe_highlights`, `tracks_heard`), 12a-2 (mixreport/clips/clipdesc/standalone pure parts). Now in
+  `crates/library` `mixes.rs`: `parse_start` (strptime's own patterns and priority, `\s+`, case-blind T, datetime's
+  range checks; ASCII only), `place`, `slot`, `window` (builtin min/max), `key_relation`, `camelot_step` (int() on
+  the number), `_speed`, `_off_key` (half-to-even round), `_library`'s reads (on Python's `file:…?mode=ro` URI; NFC
+  stays Python's), `_pick_keylock` (the choosing half of `_fit_keys`, now its own function; `pool.measure` stays
+  Python's), `_key_check` and `_key_summary` (the end of `check`, now their own functions), `corrected`'s psy/juke
+  hold (float32 in and out) and `mixing_effect` (a stable argsort). Bindings in crates/py `mixes.rs`; each takes
+  `python=True`, and a value Rust doesn't take (non-ASCII text, a bool, NaN, a code int() refuses, a non-float32
+  array) falls back to Python. `check`, `_rejudge_genres` and the rest of the measuring stay Python. Gate: step
+  `tracklist` (dsp/check_tracklist.py) on the 15 saved mixes in logs/ with a readable history: plays placed at the
+  recording start and at shifted starts and lengths, every slot/window at each lag, the saved tracks' keys, BPMs and
+  heard keys under both verdicts, the library and the tempo views' rows, 333 tracks' cached style scores (also with
+  ties made on purpose), and made-up edges (odd Camelot codes and --start texts, inf/NaN/negative BPMs): 14872 of
+  14872 identical in 3 s; a spy saw all 14 Rust functions run. Plant `tracklist-key` caught. Two bugs fixed on both
+  sides (bugs.md): `_speed` hung on an inf or negative BPM, and `mixing_effect`'s ties came out in a build-dependent
+  order. Tests: tests/test_tracklist_speed_ties.py.
+- **Stage 12, Mixes, part a-1b: tracklist.py's chapters and clip picks (November 2026).** Now in `mixes.rs`:
+  `_runs`, `parse_offset` (float() per part; past 13 parts, or a text Python exits on, Python runs), `anchor`,
+  `to_video` (builtin max; int - int stays Python's, it is exact there), `chapters`, `mood_energy` (the heads' own
+  dtype for the mean, then numpy's `interp` steps), `highlights` (numpy's pairwise sum for every `mean`, started
+  from 0 as add.reduce does: checked on 3000 random lengths; Python's `round(x, n)` as Rust's exact `{:.n}`; the
+  sort as Python's tuples, a NaN score falls back), `describe_highlights` (all worked out before anything is set,
+  so a fallback sees the dict untouched) and `tracks_heard` (a stable sort), with `fmt_time` and `_seconds` as
+  helpers (divmod's floor for negative times; int() per part). Gate step `tracklist` extended: the saved
+  timelines, chapters and highlights of the 15 mixes and copies with the tracklist cut short, squeezed into 5 s
+  plays, nameless or missing, offsets NaN/negative/int; tracks heard on sliding windows; mood heads and short-term
+  loudness made from each timeline (seeded noise, NaN/-inf, silent ends, float32 and float64, 5 clip settings,
+  energy weights): 19775 of 19775 identical in ~50 s (Python's own `highlights` is the slow half). A spy saw all 9
+  run; the only fallbacks were the planned edges. Plant `highlight-rank` caught. No bugs found.
+  Tests: tests/test_tracklist_clips_rs.py.
+- **Stage 12, Mixes, part a-2a: the pure parts of mixreport, clips, clipdesc and standalone (November 2026).** Plan
+  for the rest of 12a-2: 12a-2a (this), 12a-2b (standalone's `Mix`, `bands`, `_stretch`, `_db` and `find`'s core,
+  with hooks back into Python for the audio; its gate needs the mix audio). Now in `crates/library` `mixtools.rs`,
+  on the saved results as `Json` (store's ordered values, glue's converters; float repr as Python's): mixreport's
+  `_secs`, `keys` (split around `_library_keys`, which stays Python's), `view`, `shape` (web.played_tracks stays
+  Python's and is passed in per mix), `arc`, `report`'s rows and transitions (`report` = `load` + the new
+  `summarise`) and `text`; clips' `parse_pick` (returns the suggestion itself), `rank_with_movement`, `_stamp`,
+  `_label`, `_check_fits`; clipdesc's `confident`, `per_second` (float32 widened as np.where + astype do),
+  `video_offset`, `parse_at`, `line`; standalone's `seconds`, `clock`, `_longest`, `_near`, `_near_bars`, `_plain`
+  (the regex as a scan), `_credit`, `_date` (ASCII; a year before 1000 is Python's), `piece` and `summary_lines`.
+  Python's rules kept: `x or {}`, `.get` defaults, `sum()` left to right (3.11, no compensated sum), numpy's
+  pairwise mean and nanmean, `round(x, n)`, `max` / `Counter.most_common(1)` keeping the first of equals, list
+  indexes that wrap, `str.splitlines`; only floats into numpy means (ints there fall back). Bindings in crates/py
+  `mixtools.rs`; each Python function takes `python=True`, and anything Rust doesn't take runs Python
+  (tracklist's `_rs` gained a `prefix`). I/O stays Python's: `load`, `_library_keys`, ffmpeg, Demucs, the cuts.
+  Gate: step `mixtools` (dsp/check_mixtools.py) on the 18 saved mixes in logs/ (as the Mixes tab loads them) and
+  copies with fields dropped, emptied, None, NaN, int or the wrong type, clips and clip lines made from each mix's
+  highlights, odd --pick / --at texts, NaN/inf times, float32/float64 loudness, seeded level columns: 63419 of 63419
+  identical; a spy saw all 28 Rust functions run. Plant `mixtools-text` caught. No bugs found (one first-run
+  difference was the port's: `_date` on a non-dict). Tests: tests/test_mixtools_rs.py.
+
+- **Stage 12, Mixes, part a-2b-1: standalone's numbers (November 2026).** 12a-2b is split in two: 12a-2b-1 (this)
+  and 12a-2b-2 (`find`'s core, the callbacks for load/load_stems/split/grid/say, its threads). Now in
+  `crates/library` `standalone.rs`: `bands` (realfft in float64 as numpy 1.26's pocketfft; the band sums float32
+  per bin in order, as np.add.at does; frames on threads), `_stretch` (round half to even), the `Mix` class
+  (`keep`, `M`, `W`: float32 means down the columns in turn; `logz` with numpy's pairwise row mean; `locate`, the
+  complex band sum pairwise as numpy's; `line_up`, np.arange's start + i * delta and linspace's rules; `_frames`;
+  `gains`) and scipy 1.17.1's `nnls` (its __nnls.c, Lawson-Hanson, with reference LAPACK's dlarfgp, dlarf and
+  dlartgp). Bindings in crates/py `standalone.rs` (`standalone_*`, class `standalone_Mix`); `bands`, `_stretch`,
+  `Mix(..., python=True)` and `_nnls` keep numpy/scipy as the reference, and input Rust doesn't take runs in Python.
+  Exactness, as commonly accepted for a numeric port: values to float rounding, decisions equal. Gate step
+  `standalone` (dsp/check_standalone.py, seconds, no real audio): three synthetic originals and a 5-minute mix
+  blended from them at other speeds; the Python twin is given Rust's M and W so each step sees the same input.
+  Bands within 1e-5 relative (edge lengths, float64 input); W exactly 1 / M.mean(0); every one of 237 lineup
+  points at the same offset, match within 1e-6 relative (numpy's norm goes through float32 BLAS); the 3 line-ups'
+  speed, offset, agree, span, ok equal, S byte for byte; gains within 1e-9; 600 random NNLS problems (rank-
+  deficient, zero columns, negative b) within 3.5e-14 of scipy, the same ones raising. A spy saw every Mix method
+  run in Rust. Plant `standalone-math` caught. `find` still fits with scipy and Python's loops (12a-2b-2). No bugs found.
+- **Stage 12, Mixes, part a-2b-2: standalone's `find` (November 2026).** `crates/library` `standalone_find.rs`:
+  `find` from the tracks on (`_place`, `reference`, `fit` with the Rust NNLS, `level`, `change`, `changed`,
+  `solo_run`, `_db`, the out dict), on stage 12a-2b-1's `Mix`, calling mixtools' `longest`, `near_bars`, `piece`,
+  `credit`, `date`, `clock`, `st_seconds` directly. load/load_stems/split/grid/say are a `Hooks` trait; the binding
+  (`standalone_find` in crates/py `standalone.rs`) runs with the GIL released and takes it only for each hook call.
+  Threads as Python's: a reader pool (`max(1, min(5, cpus // 2))`) reading each eligible track's original, then its
+  stems, in tracklist order; a lock per track number (lined up once); one lock around Demucs; a pool of `workers`
+  threads running the changes in order, then the solo reworks; the first error in change order re-raises, the jobs
+  not started yet are dropped. A hook error is caught where Python's `except Exception` catches it (its `str()` in
+  the same why/say text); a stop (KeyboardInterrupt, SystemExit) re-raises. MIN_BARS and MIN_SECONDS come from
+  standalone.py (tests set their own); any other constant set differently returns NotImplemented and the Python
+  runs, as does a mix too short for one band frame. `find(python=True)` is the Python reference, every helper in
+  Python too. Output rows are lists where Python's are tuples (the same JSON in the cache). Gate step `standalone`
+  now also runs `find` on its synthetic mix with stand-in hooks (a stem file, a band-split stand-in Demucs, a grid,
+  a missing and an unreadable file) under 4 settings (default, multi off, clean 6 dB with 1 worker, solo and
+  separation off): the whole out dict equal with floats within 0.1 dB (levels are rounded to 0.1), say lines equal;
+  a say raising KeyboardInterrupt / RuntimeError re-raises on both sides; a spy saw Rust's find run. Plant
+  `standalone-find` caught. Rust ~5 s vs Python ~7 s with the Python stand-in Demucs, 0.6 s vs 2.2 s without.
+  The real-mix gate is step `standalone-real` (slow, only when asked; `--mixes N` for the first N): every saved
+  mix in logs/ with a tracklist and its recording on disk, `find` with the app's own hooks (real decoding, stem
+  files, the DJ app's grids, separate_missing off), the mix decoded once for both sides, compared as above; plant
+  `standalone-find` applies. Run 2026-11-29: 14 of 15 mixes identical, every decision equal on all 15. The one
+  miss is known and accepted, not a bug: Recording_2026-11-23_21h11m02s.wav, the bar at 2096.75 s
+  (changes[13].bars[75][3], solos[11].bars[53][3]) reads -37.4 in Rust vs -37.2 in Python. It is a near-silent
+  track in an ill-conditioned NNLS fit (cond 1e8, gain about 2e-5). The NNLS port matches scipy on the same inputs,
+  and the 1e-5 band differences alone move Python's level from -37.32 to -37.07. Don't chase it again. No bugs found.
+- **Stage 12, Mixes, part b: plan (November 2026).** What still runs in Python on the Mixes routes, and the split
+  into 12b-1 to 12b-7 with a gate for each, is in "Stage 12b: plan" above. The plan adds the mix's groove steps
+  (`groove_measure`, `groove_headline` and groove_genre's mix side) as 12b-3. No code ported yet.
+- **Stage 12b-1: reading the history (November 2026).** `recording_start`, `_key_name`, `_tracks_tail`,
+  `_tracks_index`, `read_history` (with `_local_path`), `_overlap` and `find_history` run in Rust (`crates/library`
+  mixes.rs, on stage 9's XML reader and `location_paths`). Python's rules are kept: re's Unicode `\d` and `re.I`
+  (the Kelvin sign and long s), int()/float(), and timedelta's half-to-even microseconds. `_tracks_index` is still
+  read only when a track's file is missing (Rust asks for it). `prepare` stays a Python driver over these, because
+  `resolve_audio`, `_audio_length`, `log` and `NoHistory` are Python. It takes `python=True`, and its Rekordbox
+  branch runs on stage 10's `history_rows` through `rekordbox.histories`. Gate step `tracklist-history`: 610 of 610
+  identical. It covers 174 real history files (only read), `find_history` and `_overlap` at 15 saved mixes' starts
+  and shifted ones, `prepare` (named, unnamed, `--start`, no file, explicit files, a copy of master.db) and made-up
+  NMLs. The plant `tracklist-history` is caught, and a spy fails the step if a Rust function never ran. Bug fixed on
+  both sides: one bad attribute or file stopped the lookup (docs/notes/bugs.md).
+- **Stage 12b-2: the Mixes report (November 2026).** mixreport's `load`, `_library_keys` and `report` run in Rust
+  (`crates/library` mixtools.rs). `load` keeps web._json_in's rules: UTF-8 with errors="replace", `raw_decode` from
+  the first `{` (`store::pyjson::raw_decode`), Path's suffix, name and sort rules, st_mtime as CPython builds the
+  double (1 ns apart reads as equal), and the first of equal mtimes wins. JSON that Python reads but `Json` can't
+  hold (an int past i64, a lone surrogate) makes the call fall back to Python. `_library_keys` opens the library
+  read-only and looks paths up as `str(collection.nfc(p))`, which on POSIX normalises `//` and `/./`. On Windows,
+  paths WindowsPath would rewrite fall back to Python. `report` runs the whole report in one call.
+  `web.played_tracks` (stage 14) stays Python and is called back for shape. If it raises, the whole report runs in
+  Python. Gate step `mixreport`: 28 of 28 identical, on logs/ and on copies (teed stderr, a stray `{`, broken JSON,
+  non-mix files, odd names and `file` values, equal and 1 ns mtimes, two folders, NFD and unnormalised paths, bytes
+  that aren't UTF-8, big ints, lone surrogates, no library, a library under `lib#1?x`). The plant `mixreport` is
+  caught, and a spy fails the step if a Rust function never gave the answer. Two bugs fixed (docs/notes/bugs.md):
+  `#`/`?` in the library's path (both sides), and `\u+041` accepted by Rust's JSON reader.
+- **Stage 12b-3: the groove of a mix (November 2026).** groove_genre's mix side runs in Rust (`crates/analysis`
+  groove.rs, bindings in crates/py groove.rs): `summarize` with `_tempo_sections` and `find_breakdowns` (scipy's
+  `butter(4, [40, 110], fs=11025)` kept as its SOS doubles, `sosfilt` step for step, numpy's pairwise means),
+  `window_starts`, `analyze`'s driver (`groove_analyze`: the windows on threads, a batch per thread count with
+  progress after each), `genre_evidence` (the GENRES table, ALIASES, `_range_fit`, `_ramp` with np.clip's rules)
+  and `why`, plus analysis' `groove_measure` (on `groove_analyze` instead of the pool) and `groove_headline` (with
+  dj_genres.json's rules; nothing written to `result` before it is all worked out). Sorts follow CPython 3.11's
+  (count_run then binary insertion for NaN keys under 64 items; longer NaN lists fall back to Python). One value is
+  not bit for bit: `gallop_profile`'s 48-point FFT isn't pocketfft's (exact on 73 of 300 seeded cases, at most
+  1 ulp off; equal after `_rounded`'s 3 places). Gate step `groove`: 1675 of 1675 identical: seeded windows
+  through `summarize` with and without seeded audio, `find_breakdowns` (odd BPMs, 0, negative, empty), the driver
+  against Python's loop over the same windows, and the 7 saved grooves plus 36 made-up ones (table edges, NaN, inf,
+  ints, missing keys) × seeded score dicts (alias spellings, ties, 400 styles, ints) through `genre_evidence`,
+  `why` and `groove_headline`. The plant `groove` is caught, and a spy fails the step if a Rust function never
+  gave the answer. Bug fixed: a NaN score made `top_styles`/`dj_genre` panic (docs/notes/bugs.md).
+- **Stage 12b-4: the tracklist check (November 2026).** `tracklist.check` after `place` runs in Rust
+  (crates/py check.rs, `mixes_check`): `_library` (read-only, stage 9's NFC), `_sound_references` (cache rows through
+  crates/store on Python's sqlite3 connection; the view's cache.db, version and stretch ratios passed in directly,
+  no global swapped), the played tempo and `_fit_keys` (`pool.measure` stays a Python hook, the meters as Rust
+  closures), `_patch_mean`, `_overlap_share`, `_acts`, the per-track rows and `_rejudge_genres` (np.average as numpy
+  adds it, then 12b-3's Rust `groove_headline`, Python's on a value it doesn't take). Nothing is written to `result`
+  before everything is worked out: a TypeError runs the Python (measuring again). `summary` is Rust too
+  (summary.rs, `mixes_summary`; standalone's lines through `standalone.summary_lines`). Gate step `tracklist-check`:
+  728 of 728 identical against a fully Python run (every `_rust` None) on the 15 saved mixes with a history × 8
+  cases (seeded pool, the saved tracklist replayed, no model, empty acts, no BPMs, a view exactly 3 BPM off, none
+  within 3, a median speed at `SPEED_GENRE`; float32 and float64 moods) on copies of the real library, cache.db and
+  views, plus 8 made-up summaries; all 120 checks answered in Rust. The plant `tracklist-check` is caught, and a
+  spy fails the step if `mixes_check` or `mixes_summary` never gave the answer. Bugs fixed (docs/notes/bugs.md): a
+  view folder that isn't a number, a segment led by a play with no title and no path, "at None BPM", and
+  `_in_view`'s STRETCH and collection.db side effects.
+- **Stage 12b-5: the mix's measuring (November 2026).** On analyze_core's route a mix's steps after the timeline
+  run in a `MixPool` (crates/py mixpool.rs) instead of `AudioPool`'s processes: `measure(jobs, meter)` takes
+  `_measure`'s jobs on rayon threads with the same slices (Python's `int()` and slice rules), RhythmExtractor2013's
+  BPM, Essentia's edma key or the KeyCNN camelot (the Rust net; under ~2 s keycnn's librosa fallback, as Python),
+  the same errors and the same meter lines on `sys.stderr`; another `fn` is a TypeError. No mix copy goes to disk.
+  `_mix_steps` (now with `python`) stays a six-line Python driver over steps that are all Rust: `groove_analyze`
+  (12b-3, windows on threads), `groove_headline` and `mixes_check` (12b-4) measuring in the MixPool.
+  `analysis._mix_pool` picks it; without one (or `python=True`) `AudioPool` stays. Gate step `tracklist-real`
+  (slow, `--mixes N`): each saved mix with its recording and history decoded once by analyze_core on a copy of the
+  home, then `_mix_steps` in Rust against python=True with AudioPool; the result dict, every measure call (jobs and
+  answers), chapters, the summary text and the say lines compared. The plant `tracklist-real` (half a BPM on the
+  first measured tempo) is caught; a spy fails a mix whose measuring wasn't MixPool's or whose groove_analyze,
+  groove_headline or mixes_check didn't answer. pytest: tests/test_mix_pool.py (MixPool against `_measure`).
+- **Stage 12b-6: clips (November 2026).** `clips.main` after the tool and video checks runs in Rust (crates/py
+  clips.rs, `clips_main`): `suggestions`, `_tool` (PATH, then `TOOL_DIRS`, as shutil.which), `_encoder` (once per
+  ffmpeg path; Python's `_encoder_of` now caches the same way), `_duration`, `_cut` with the same ffmpeg argv, the
+  movement measure, the previews (stale ones removed, cut, ranked, renamed) and the picks (names, clashes, `--force`,
+  dry run), printing through Python's `print` and raising the same SystemExit and OSError. Movement is numpy's
+  float32 mean exactly: the reduction runs in buffers of 8192 values (the first starts from its element 0), a
+  pairwise sum in each, then the float64 divide rounded to float32 (numpy 1.26). An analysis that isn't UTF-8 or
+  that Rust's JSON can't hold raises TypeError before anything is printed: Python then reads it. Gate step `clips`:
+  a stand-in ffmpeg/ffprobe over each saved mix (as saved, and with video = recording times) × 14 variants plus
+  11 broken-input cases, 473 cases: argv, text, errors and files identical (2902 lines), the movement of every
+  stand-in decode identical to numpy's; then the real ffmpeg on a 60 s testsrc + sine video (text identical; the
+  file bytes only by name, since two Python runs with VideoToolbox differ). Plant `clips` (one row's spacing) is
+  caught; a spy fails a case Rust didn't answer (or did, on the two files Python must read). Four bugs fixed on
+  both sides (docs/notes/bugs.md). pytest: tests/test_clips_main.py.
+- **Stage 12b-7: clips describe (November 2026).** `clipdesc.main` after the analysis check runs in Rust (crates/py
+  clipdesc.rs, `clipdesc_main`): `decode` (the same ffmpeg argv), `Recording.match` (float64 running sums as numpy's
+  sequential cumsum, `clip.mean()` as numpy's float32 pairwise sum over the whole array, with no 8192-value buffers
+  on a 1-D array, unlike 12b-6's 2-D diff; the FFT through realfft), `_rise` and `own_sound`'s LUFS (Rust loudness),
+  `describe`, `save` (`json.dumps(indent=2, ensure_ascii=False)` as `pyjson::dumps_indent`, then .tmp and rename)
+  and `main`'s lines; `clip_files` too (`clipdesc_clip_files`). ffmpeg is found by Python's `_ffmpeg` (its
+  SystemExit), and each clip's own analysis is Python's `analyze_file` on the temp WAV (analyze_core on the core
+  build). TypeError means fall back to Python only before anything is printed or run; one raised later carries
+  `rust_started` and Python raises it again instead of starting over. Gate step `clipdesc` (decodes recordings):
+  copies of the mix with `described_clips` (its clips cut again where they were placed) and three more recordings
+  (a plain clip, -6 dB with a fade-in, one from another recording, one under 1 s) × plain, --save, --json, --at
+  with the offset and --at with none: text, stderr, report and saved JSON identical; each clip analysed once on a
+  temp cache.db. Plant `clipdesc` (one line's spacing); a spy fails a run Rust didn't answer. pytest:
+  tests/test_clipdesc_main.py (`clipdesc_match` against numpy on synthetic sound: at, score and next identical).

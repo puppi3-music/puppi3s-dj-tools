@@ -20,6 +20,9 @@ from pathlib import Path
 
 import numpy as np
 
+from .tracklist import _NO
+from .tracklist import _rs as _tl_rs
+
 SR = 44100
 HOP = 2048
 NFFT = 4096
@@ -68,17 +71,45 @@ REWORK_OFF = 1.0  # seconds the mix sits off the original's position: looped, cu
 LEVEL_HEARD = 0.05  # a part counts in a bar's level when its original there is 5%+ of the track's loudest part
 
 
-def seconds(text: str) -> float:
+def _rs(name: str, python: bool, *args):
+    """crates/library's mixtools.rs version (docs/RUST.md stage 12a-2a), or _NO: the Python below then runs."""
+    return _tl_rs(name, python, *args, prefix="mixtools_")
+
+
+def seconds(text: str, python: bool = False) -> float:
+    rs = _rs("st_seconds", python, text) if isinstance(text, str) else _NO
+    if rs is not _NO:
+        return rs
     return sum(float(v) * 60 ** i for i, v in enumerate(reversed(text.split(":"))))
 
 
-def clock(t: float) -> str:
+def clock(t: float, python: bool = False) -> str:
+    rs = _rs("clock", python, t)
+    if rs is not _NO:
+        return rs
     t = max(0, int(round(t)))
     return f"{t // 3600}:{t // 60 % 60:02d}:{t % 60:02d}" if t >= 3600 else f"{t // 60}:{t % 60:02d}"
 
 
-def bands(mono44: np.ndarray) -> np.ndarray:
+def _rsf(name: str, python: bool):
+    """crates/library's standalone.rs function or class (docs/RUST.md stage 12a-2b-1), or None with python=True or on
+    an older module."""
+    from . import analysis
+
+    return analysis._rust("standalone_" + name, python)
+
+
+def _f32_2d(X) -> bool:
+    return isinstance(X, np.ndarray) and X.dtype == np.float32 and X.ndim == 2
+
+
+def bands(mono44: np.ndarray, python: bool = False) -> np.ndarray:
     """(frames, 96) mean power per log band, hop 2048 at 44.1 kHz."""
+    if (f := _rsf("bands", python)) is not None and np.ndim(mono44) == 1:
+        try:
+            return np.frombuffer(f(np.ascontiguousarray(mono44, np.float32)), np.float32).reshape(-1, 96)
+        except (TypeError, ValueError):
+            pass
     freqs = np.fft.rfftfreq(NFFT, 1 / SR)
     band = np.digitize(freqs, EDGES) - 1
     inside = (band >= 0) & (band < 96)
@@ -96,26 +127,70 @@ def bands(mono44: np.ndarray) -> np.ndarray:
     return out
 
 
-def _stretch(O: np.ndarray, speed: float) -> np.ndarray:
+def _stretch(O: np.ndarray, speed: float, python: bool = False) -> np.ndarray:
     """An original played at `speed`, as frames at the mix's rate (nearest frame)."""
+    if (f := _rsf("stretch", python)) is not None and _f32_2d(O) and isinstance(speed, (int, float)):
+        try:
+            return np.frombuffer(f(np.ascontiguousarray(O), float(speed)), np.float32).reshape(-1, O.shape[1])
+        except (TypeError, ValueError, OverflowError):
+            pass
     idx = np.round(np.arange(0, len(O) / speed) * speed).astype(int)
     return O[np.minimum(idx, len(O) - 1)]
 
 
+def _nnls(A: np.ndarray, b: np.ndarray, python: bool = False) -> np.ndarray:
+    """scipy.optimize.nnls(A, b)[0] (crates/library's port with python=False)."""
+    if (f := _rsf("nnls", python)) is not None:
+        try:
+            return np.array(f(np.ascontiguousarray(A, np.float64), np.ascontiguousarray(b, np.float64))[0])
+        except (TypeError, ValueError):
+            pass
+    from scipy.optimize import nnls
+
+    return nnls(A, b)[0]
+
+
 class Mix:
-    def __init__(self, mono44: np.ndarray):
-        M = bands(mono44)
+    """The mix's bands, and lining originals up against it. python=True: numpy's own (the reference); otherwise
+    crates/library's standalone.rs does the work (docs/RUST.md stage 12a-2b-1)."""
+
+    def __init__(self, mono44: np.ndarray, python: bool = False):
+        self.python = python
+        M = bands(mono44, python)
+        self._rs = None
+        if (cls := _rsf("Mix", python)) is not None and _f32_2d(M) and len(M):
+            try:
+                self._rs = cls(np.ascontiguousarray(M))
+            except (TypeError, ValueError):
+                pass
+        if self._rs is not None:
+            self.keep = np.frombuffer(self._rs.keep, np.uint8).astype(bool)
+            self.M = np.frombuffer(self._rs.m, np.float32).reshape(len(M), -1)
+            self.W = np.frombuffer(self._rs.w, np.float32)
+            return
         self.keep = M.mean(0) > 0
         self.M = M[:, self.keep]
         self.W = 1 / self.M.mean(0)  # whitened: every band counts, not just the bass
 
+    def _call(self, name: str, *args):
+        if self._rs is None:
+            return _NO
+        try:
+            return getattr(self._rs, name)(*args)
+        except (TypeError, ValueError, OverflowError):
+            return _NO
+
     def logz(self, X: np.ndarray) -> np.ndarray:
+        if _f32_2d(X) and (rs := self._call("logz", np.ascontiguousarray(X))) is not _NO:
+            return np.frombuffer(rs, np.float32).reshape(X.shape)
         L = np.log(X * self.W + 1e-9)
         return L - L.mean(1, keepdims=True)  # spectral shape per frame, level removed
 
     def locate(self, S: np.ndarray, points: list[float]) -> list[tuple[float, float]]:
         """[(offset s, match 0-1)] per point: where mix seconds t..t+PROBE sit in the stretched original S, as
         original time minus mix time (log-spectrum shape cross-correlation, summed over bands)."""
+        if _f32_2d(S) and (rs := self._call("locate", np.ascontiguousarray(S), [float(t) for t in points])) is not _NO:
+            return rs
         o = self.logz(S)
         L = int(PROBE * FPS)
         if len(o) < L:
@@ -142,10 +217,15 @@ class Mix:
         most points agree on the position and the agreeing ones span half the window (that checks the speed).
         Points may disagree where the DJ looped, cut or blended near the window's edges."""
         a, b = window
+        if _f32_2d(O) and (rs := self._call("line_up", np.ascontiguousarray(O), float(own_bpm), float(played_bpm),
+                                             float(a), float(b))) is not _NO:
+            sa, sm, speed, offset, agree, span, need_span, ok, S = rs
+            return {"score": (sa, sm), "speed": speed, "offset": offset, "agree": agree, "span": span,
+                    "S": np.frombuffer(S, np.float32).reshape(-1, O.shape[1]), "need_span": need_span, "ok": ok}
         points = list(np.arange(a, max(a + 1, b - PROBE), STEP))
         best = None
         for s in played_bpm / own_bpm * np.linspace(1 - SPEED_SPAN, 1 + SPEED_SPAN, SPEED_STEPS):
-            S = _stretch(O, s)
+            S = _stretch(O, s, self.python)
             found = self.locate(S, points)
             offs = np.array([f[0] for f in found])
             med = float(np.median(offs))
@@ -161,6 +241,9 @@ class Mix:
         return best
 
     def _frames(self, S: np.ndarray, off: float, x0: float, x1: float) -> np.ndarray:
+        if _f32_2d(S) and (rs := self._call("frames", np.ascontiguousarray(S), float(off), float(x0),
+                                            float(x1))) is not _NO:
+            return np.frombuffer(rs, np.float32).reshape(-1, S.shape[1])
         idx = np.arange(int(x0 * FPS), int(x1 * FPS)) + int(round(off * FPS))
         out = np.zeros((len(idx), S.shape[1]), np.float32)
         good = (idx >= 0) & (idx < len(S))
@@ -169,6 +252,9 @@ class Mix:
 
     def gains(self, x0: float, x1: float, parts: list[tuple[np.ndarray, float]]) -> np.ndarray:
         """NNLS gains of the lined-up originals that best rebuild the mix over x0..x1 (blocks of a bar)."""
+        if all(_f32_2d(S) for S, _ in parts) and (rs := self._call(
+                "gains", float(x0), float(x1), [(np.ascontiguousarray(S), float(off)) for S, off in parts])) is not _NO:
+            return np.array(rs)
         from scipy.optimize import nnls
 
         m = self.M[int(x0 * FPS):int(x1 * FPS)]
@@ -187,9 +273,12 @@ def _db(g: float, ref: float) -> float:
     return 10 * np.log10(max(g, 1e-9) / ref)
 
 
-def _longest(flags: list[bool], gap: int = GAP) -> tuple[int, int]:
+def _longest(flags: list[bool], gap: int = GAP, python: bool = False) -> tuple[int, int]:
     """(start index, length) of the longest run of True that may hold up to `gap` False in a row inside it;
     a run starts and ends on True."""
+    rs = _rs("longest", python, flags, gap) if all(type(f) is bool for f in flags) else _NO
+    if rs is not _NO:
+        return rs
     best = (0, 0)
     start = last = None
     for i, f in enumerate(flags):
@@ -202,9 +291,12 @@ def _longest(flags: list[bool], gap: int = GAP) -> tuple[int, int]:
     return best
 
 
-def _near(col: list[float | None], near_db: float = NEAR_DB) -> list[bool]:
+def _near(col: list[float | None], near_db: float = NEAR_DB, python: bool = False) -> list[bool]:
     """Per bar of one track's levels (dB vs its own level, None: no part sounds): near its own level, or lower
     but steady (see STEADY_DB); near: within near_db."""
+    rs = _rs("near", python, col, near_db)
+    if rs is not _NO:
+        return rs
     out = []
     for i, v in enumerate(col):
         ok = v is not None and abs(v) <= near_db
@@ -215,21 +307,33 @@ def _near(col: list[float | None], near_db: float = NEAR_DB) -> list[bool]:
     return out
 
 
-def _near_bars(levels: list[tuple], near_db: float = NEAR_DB) -> list[list[bool]]:
+def _near_bars(levels: list[tuple], near_db: float = NEAR_DB, python: bool = False) -> list[list[bool]]:
     """_near for each track's column of `levels` rows (mix seconds, dB, dB, ...): [track][bar]."""
+    rs = _rs("near_bars", python, levels, near_db)
+    if rs is not _NO:
+        return rs
     return [_near([r[1 + q] for r in levels], near_db) for q in range(len(levels[0]) - 1)] if levels else []
 
 
-def _plain(title: str) -> str:
+def _plain(title: str, python: bool = False) -> str:
     """'Desire (Deviu, MARTMAD Remix)' -> 'Desire': the mashup title keeps the bare song name."""
+    rs = _rs("plain", python, title or None) if title is None or isinstance(title, str) else _NO
+    if rs is not _NO:
+        return rs
     return re.sub(r"\s*[(\[][^)\]]*[)\]]\s*$", "", title or "").strip() or (title or "?").strip()
 
 
-def _credit(t: dict) -> str:
+def _credit(t: dict, python: bool = False) -> str:
+    rs = _rs("credit", python, t)
+    if rs is not _NO:
+        return rs
     return f"{(t.get('artist') or '?').strip()} - {(t.get('title') or '?').strip()}"
 
 
-def _date(report: dict) -> str:
+def _date(report: dict, python: bool = False) -> str:
+    rs = _rs("date", python, report)
+    if rs is not _NO:
+        return rs
     try:
         d = datetime.strptime(report["recording_start"], "%Y-%m-%d %H:%M:%S")
         return f"{d.day} {d:%b %Y}"
@@ -238,8 +342,11 @@ def _date(report: dict) -> str:
 
 
 def piece(A: dict, B: dict, run: dict, report: dict, name: str = NAMES[0], link: str = "<link>",
-          more: list[dict] | None = None) -> dict:
+          more: list[dict] | None = None, python: bool = False) -> dict:
     """Title, one-line Why and credits for one change (more: other tracks up in the run, in set order)."""
+    rs = _rs("piece", python, A, B, run, report, name, link, more) if isinstance(name, str) and isinstance(link, str) else _NO
+    if rs is not _NO:
+        return rs
     ts = sorted([A, B] + list(more or []), key=lambda t: t.get("n", 0))
     title = " vs ".join((t.get('artist') or '?').strip() for t in ts) + " – " + \
         " x ".join(_plain(t.get('title')) for t in ts) + f" ({name})"
@@ -320,7 +427,7 @@ HOW = {"stems": "its stem file", "separated": "stems separated here", "whole": "
 
 def find(result: dict, mono44: np.ndarray, load=None, load_stems=None, split=None, separate_missing: bool = False,
          grid=None, say=print, workers: int | None = None, multi: bool = True,
-         solo: bool = True, near_db: float = NEAR_DB) -> dict | None:
+         solo: bool = True, near_db: float = NEAR_DB, python: bool = False) -> dict | None:
     """Standalone pieces of a mix whose tracklist has been checked (`result["tracklist"]`).
     load(path) -> mono 44.1 kHz audio of an original (default: decoded like any track).
     load_stems(path) -> its 4 stems from a stem file, or None (default: the Traktor/NUO stem file, by tags).
@@ -332,7 +439,15 @@ def find(result: dict, mono44: np.ndarray, load=None, load_stems=None, split=Non
     tracks is seen; a bar counts when any 2+ tracks are near their own level.
     solo: also look for solo reworks, one track alone and played changed (EQ, stems or re-arranged).
     near_db: how far below its own level a track may be and still count as playing (NEAR_DB for a DJ who blends,
-    CLEAN_DB for clean changes); for a solo rework, the others must be further down than that."""
+    CLEAN_DB for clean changes); for a solo rework, the others must be further down than that.
+    From the tracks on this runs in Rust (crates/library's standalone_find.rs, docs/RUST.md stage 12a-2b-2), the
+    hooks above called back from its threads; python=True: the Python below, every helper too (the reference)."""
+    from functools import partial
+
+    g = globals()
+    seconds, clock, _plain, _near_bars, _longest, piece, _credit, _date, bands, _stretch = (
+        partial(g[k], python=python) for k in ("seconds", "clock", "_plain", "_near_bars", "_longest", "piece",
+                                               "_credit", "_date", "bands", "_stretch"))
     report = result.get("tracklist")
     if not report or len(report.get("tracks", [])) < 2:
         return None
@@ -370,9 +485,23 @@ def find(result: dict, mono44: np.ndarray, load=None, load_stems=None, split=Non
 
         separate_missing = split is not separate or parts_available()
 
+    if (rs := _rsf("find", python)) is not None and np.ndim(mono44) == 1:
+        def f32(x):
+            return np.ascontiguousarray(x, np.float32)
+
+        cpus = max(1, min(5, (os.cpu_count() or 4) // 2))  # as AudioPool / `scan`
+        out = rs(report, f32(mono44), lambda path: f32(load(path)),
+                 lambda path: None if (st := load_stems(path)) is None else [f32(x) for x in st],
+                 lambda path, t0, t1: [f32(x) for x in split(path, t0, t1)], grid, say, bool(separate_missing),
+                 bool(multi), bool(solo), near_db, cpus, max(1, workers or cpus),
+                 {k: float(g[k]) for k in ("MIN_BARS", "MIN_SECONDS", "GAP", "STEADY_DB", "STEADY", "PHRASE", "CONTEXT",
+                                           "SOLO", "REWORK_SHARE", "REWORK_EQ", "EQ_BANDS", "REWORK_STEM",
+                                           "REWORK_STEM2", "STEM_HEARD", "REWORK_OFF", "LEVEL_HEARD", "PROBE", "BLOCKS")})
+        if out is not NotImplemented:
+            return out
     tracks = report["tracks"]
     say(f"standalone pieces: reading the mix, then lining up {len(tracks)} original files")
-    mix = Mix(mono44)
+    mix = Mix(mono44, python)
     placed: dict[int, dict] = {}
 
     # The originals and their stem files are read and turned into bands in parallel threads (decoding and the FFTs
@@ -751,7 +880,10 @@ def find(result: dict, mono44: np.ndarray, load=None, load_stems=None, split=Non
     return out
 
 
-def summary_lines(result: dict, chapters: list[str] | None = None) -> list[str]:
+def summary_lines(result: dict, chapters: list[str] | None = None, python: bool = False) -> list[str]:
+    rs = _rs("summary_lines", python, result, chapters)
+    if rs is not _NO:
+        return rs
     sa = result.get("standalone")
     if not sa:
         return []

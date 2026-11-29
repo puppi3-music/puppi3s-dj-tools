@@ -8,6 +8,15 @@ mod traktor;
 mod rekordbox;
 mod plans;
 mod tempo;
+mod mixes;
+mod mixpool;
+mod mixtools;
+mod clips;
+mod clipdesc;
+mod groove;
+mod check;
+mod summary;
+mod standalone;
 mod ml;
 #[cfg(feature = "core")]
 mod pipeline;
@@ -495,6 +504,7 @@ fn track_analyzer_dsp(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(_key_hpcps, m)?)?;
     m.add_function(wrap_pyfunction!(_key_frame_steps, m)?)?;
     m.add_class::<KeyNet>()?;
+    m.add_class::<mixpool::MixPool>()?;
     m.add_function(wrap_pyfunction!(keycnn_spectrogram, m)?)?;
     m.add_function(wrap_pyfunction!(groove_window, m)?)?;
     m.add_function(wrap_pyfunction!(_groove_spectra, m)?)?;
@@ -506,6 +516,13 @@ fn track_analyzer_dsp(m: &Bound<'_, PyModule>) -> PyResult<()> {
     rekordbox::register(m)?;
     plans::register(m)?;
     tempo::register(m)?;
+    mixes::register(m)?;
+    mixtools::register(m)?;
+    clips::register(m)?;
+    clipdesc::register(m)?;
+    groove::register(m)?;
+    check::register(m)?;
+    standalone::register(m)?;
     #[cfg(feature = "ffmpeg")]
     {
         m.add_function(wrap_pyfunction!(decode_audio, m)?)?;

@@ -669,6 +669,12 @@ def untag(roots: list[str] | None, dry_run: bool = False) -> dict:
 # ----------------------------------------------------------------------------
 
 
+def ro_uri(db: str | Path) -> str:
+    """SQLite's read-only URI for a database file. The path is percent-encoded: a plain "file:<path>?mode=ro" cuts
+    the file name at a '#' or '?' in the path (docs/notes/bugs.md)."""
+    return f"{Path(db).absolute().as_uri()}?mode=ro"
+
+
 def nfc(path: str | Path) -> Path:
     """macOS hands out accented file names decomposed (é = e + accent), Traktor stores them
     composed. Use the composed form everywhere so both refer to the same track (the Mac's file

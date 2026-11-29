@@ -1683,7 +1683,10 @@ def run_style_model(mono16: np.ndarray):
 
 def top_styles(scores: dict[str, float], n: int = 5, min_score: float = 0.05, python: bool = False):
     if (f := _rust("top_styles", python)):
-        return f(scores, n, min_score)
+        try:
+            return f(scores, n, min_score)
+        except TypeError:  # a NaN score (CPython's sort order) or a value it doesn't take
+            pass
     out = []
     for label, score in sorted(scores.items(), key=lambda kv: -kv[1])[:n]:
         if out and score < min_score:
@@ -1785,7 +1788,10 @@ def bpm_fit(bpm: float | None, lo: float, hi: float) -> float:
 def dj_genre(scores: dict[str, float], bpm: float | None, top: int = 3, python: bool = False):
     """Name the track in DJ terms using the pretrained Discogs scores + BPM. No training."""
     if _rust("GenreRules", python):
-        return _genre_rules().dj_genre(scores, bpm, top)
+        try:
+            return _genre_rules().dj_genre(scores, bpm, top)
+        except TypeError:  # a NaN score (CPython's sort order) or a value it doesn't take
+            pass
     score_of = {split_style(c)[0]: v for c, v in scores.items() if c.startswith("Electronic---")}
     out = []
     for name, rule in dj_rules().items():
@@ -1970,10 +1976,10 @@ def analyze_file(path: str, segment_seconds: float | None = None, timeline: bool
         if timeline is not None:
             result["timeline"] = timeline
         if st is not None:
-            extra = {"mono22": resample_medium(mono44, 44100, GROOVE_SR)}
-            with AudioPool(mono44, extra=extra) as pool:
-                _mix_steps(result, pool, extra["mono22"], st["scores"], genre_bpm, acts, st["duration"], tracklist, mood_p, say)
-            extra = None
+            mono22 = resample_medium(mono44, 44100, GROOVE_SR)
+            with _mix_pool(mono44, mono22) as pool:
+                _mix_steps(result, pool, mono22, st["scores"], genre_bpm, acts, st["duration"], tracklist, mood_p, say)
+            mono22 = None
             _standalone_steps(result, mono44, tracklist, say, standalone, standalone_separate, standalone_multi,
                               standalone_solo, standalone_near_db)
         result["analysis_seconds"] = round(time.time() - t0, 1)
@@ -2115,16 +2121,37 @@ def analyze_file(path: str, segment_seconds: float | None = None, timeline: bool
     return result
 
 
-def _mix_steps(result: dict, pool, mono22, scores, genre_bpm, acts, duration: float, tracklist, mood_p, say) -> None:
-    """A mix's steps after the timeline, in the pool: the groove, the headline checked against it, the tracklist."""
-    say(f"measuring the groove ({pool.workers} processes)")
-    groove_measure(result, pool, mono22)
-    groove_headline(result, scores, genre_bpm or result.get("genre_basis", {}).get("bpm"))
+def _mix_steps(result: dict, pool, mono22, scores, genre_bpm, acts, duration: float, tracklist, mood_p, say,
+               python: bool = False) -> None:
+    """A mix's steps after the timeline, in the pool: the groove, the headline checked against it, the tracklist.
+    On analyze_core's route every step is Rust (docs/RUST.md stage 12b-5): the groove windows on threads, the headline,
+    the check and its measuring in a MixPool; python=True runs the Python reference (dsp/check.py tracklist-real)."""
+    say(f"measuring the groove ({pool.workers} {'threads' if _is_mix_pool(pool) else 'processes'})")
+    groove_measure(result, pool, mono22, python=python)
+    groove_headline(result, scores, genre_bpm or result.get("genre_basis", {}).get("bpm"), python=python)
     if tracklist:
         from . import tracklist as tl
 
         say("checking against the tracklist")
-        tl.check(result, pool, acts, scores, duration, *tracklist, moods=mood_p)
+        tl.check(result, pool, acts, scores, duration, *tracklist, moods=mood_p, python=python)
+
+
+def _is_mix_pool(pool) -> bool:
+    cls = getattr(dsp(), "MixPool", None)
+    return cls is not None and isinstance(pool, cls)
+
+
+def _mix_pool(mono44: np.ndarray, mono22: np.ndarray, python: bool = False):
+    """The pool a mix's steps measure in: the Rust MixPool (threads; _measure's jobs on the same slices, docs/RUST.md
+    stage 12b-5) when the module has one, else AudioPool's processes (with the 22.05 kHz copy for the groove windows)."""
+    from . import keycnn
+
+    cls = None if python else getattr(dsp(), "MixPool", None)
+    if cls is None:
+        return AudioPool(mono44, extra={"mono22": mono22})
+    lo, hi = max(40, min(180, int(BPM_MIN))), max(60, min(250, int(BPM_MAX)))  # as rhythm's
+    return cls(np.ascontiguousarray(mono44, dtype=np.float32), _pool_workers(), keycnn._rust_net(), lo, hi,
+               [keycnn.camelot_of(i) for i in range(24)])
 
 
 def _standalone_steps(result: dict, mono44, tracklist, say, standalone: bool, separate: bool, multi: bool, solo: bool,
@@ -2357,11 +2384,21 @@ class AudioPool:
 GROOVE_SR = 22050  # groove_genre.SR
 
 
-def groove_measure(result: dict, pool: AudioPool, mono22: np.ndarray) -> None:
-    """groove_genre's structural features of a whole mix (every 30 s window) -> result["groove"] (its summary)."""
+def groove_measure(result: dict, pool: AudioPool, mono22: np.ndarray, python: bool = False) -> None:
+    """groove_genre's structural features of a whole mix (every 30 s window) -> result["groove"] (its summary).
+    The windows run in Rust on threads when the module has groove_analyze (docs/RUST.md stage 12b-3), else in the
+    pool's processes."""
     from . import groove_genre as gg
 
     meter = lambda n_done, total: f"  groove windows measured: {n_done}/{total}"  # noqa: E731
+    if (rust := _rust("groove_analyze", python)) is not None:
+        def progress(k, n):
+            sys.stderr.write("\r" + meter(k, n) + ("\n" if k == n else ""))
+            sys.stderr.flush()
+
+        summary = rust(np.ascontiguousarray(mono22, dtype=np.float32), 30.0, GROOVE_STRIDE, None, progress)["summary"]
+        result["groove"] = _rounded(summary)
+        return
     run = lambda starts, n: pool.measure([(w0, n) for w0 in starts],  # noqa: E731
                                          lambda k: meter(k, len(starts)), fn=_groove_window)
     summary = gg.analyze(mono22, stride=GROOVE_STRIDE, run=run)["summary"]
@@ -2380,23 +2417,30 @@ def _rounded(x, nd: int = 3):
     return x
 
 
-def groove_headline(result: dict, scores: dict | None, bpm: float | None) -> None:
+def groove_headline(result: dict, scores: dict | None, bpm: float | None, python: bool = False) -> None:
     """Check the style model's scores against the measured groove (result["groove"]) and name the mix from the
     checked ones: dj_genre, plus groove_label, groove_why and discogs_styles_adjusted. scores: the model's, or with
-    a tracklist the psy-capped ones (tracklist._rejudge_genres), so the order is heard -> psy cap -> evidence."""
+    a tracklist the psy-capped ones (tracklist._rejudge_genres), so the order is heard -> psy cap -> evidence.
+    In Rust when the module has it (crates/analysis groove.rs, with dj_genres.json's rules); a value it doesn't take
+    leaves result untouched and runs the Python below."""
     from . import groove_genre as gg
 
+    if (rust := _rust("groove_headline", python)) is not None:
+        try:
+            return rust(result, scores or None, bpm, _genre_rules())
+        except TypeError:
+            pass
     groove = result.get("groove")
     if not groove:
         return
-    ev = gg.genre_evidence(groove, scores or None)
+    ev = gg.genre_evidence(groove, scores or None, python=python)
     result["groove_label"] = ev["label"]
-    result["groove_why"] = gg.why(ev, scores)
+    result["groove_why"] = gg.why(ev, scores, python=python)
     result["groove"]["fits"] = {g: ev["fits"][g]["fit"] for g in ev["ranking"]}
     if scores:
         adjusted = {**scores, **ev["adjusted_model_scores"]}
-        result["discogs_styles_adjusted"] = top_styles(adjusted)
-        result["dj_genre"] = dj_genre(adjusted, bpm or groove.get("bpm"))
+        result["discogs_styles_adjusted"] = top_styles(adjusted, python=python)
+        result["dj_genre"] = dj_genre(adjusted, bpm or groove.get("bpm"), python=python)
 
 
 def timeline_bpm(timeline: list[dict]) -> float | None:

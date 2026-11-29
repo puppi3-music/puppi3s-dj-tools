@@ -13,11 +13,18 @@ from pathlib import Path
 import numpy as np
 
 from .analysis import fmt_time
+from .tracklist import _NO
+from .tracklist import _rs as _tl_rs
 
 MATCH_SR = 2000  # Hz: plenty to line a clip's waveform up with the recording, and a 2-hour mix stays ~58 MB
 MIN_SCORE = 0.5  # normalised correlation at the match (the same audio, re-encoded, scores ~0.9+)
 MIN_MARGIN = 0.15  # ... and this far above the best spot elsewhere in the mix (a repeated loop can score high twice)
 VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"}
+
+
+def _rs(name: str, python: bool, *args):
+    """crates/library's mixtools.rs version (docs/RUST.md stage 12a-2a), or _NO: the Python below then runs."""
+    return _tl_rs(name, python, *args, prefix="mixtools_")
 
 
 def _ffmpeg() -> str:
@@ -77,19 +84,28 @@ class Recording:
         return {"at": best / sr, "score": round(float(score[best]), 3), "next": round(max(nxt, 0.0), 3)}
 
 
-def confident(m: dict) -> bool:
+def confident(m: dict, python: bool = False) -> bool:
+    rs = _rs("confident", python, m)
+    if rs is not _NO:
+        return rs
     return m["at"] is not None and m["score"] >= MIN_SCORE and m["score"] - m["next"] >= MIN_MARGIN
 
 
-def per_second(short: np.ndarray, hop: float = 0.1) -> np.ndarray:
+def per_second(short: np.ndarray, hop: float = 0.1, python: bool = False) -> np.ndarray:
     """Short-term loudness (one value per `hop`) -> one value per second, as tracklist.highlights averages it."""
+    rs = _rs("per_second", python, short, hop)
+    if rs is not _NO:
+        return np.array(rs, dtype=float)
     loud = np.where(np.isfinite(short), short, -70.0).astype(float)
     k = int(round(1 / hop))
     return loud[: len(loud) // k * k].reshape(-1, k).mean(axis=1)
 
 
-def video_offset(result: dict) -> float | None:
+def video_offset(result: dict, python: bool = False) -> float | None:
     """The --offset the analysis was run with, worked back from a clip suggestion's video time (not saved itself)."""
+    rs = _rs("video_offset", python, result) if isinstance(result, dict) else _NO
+    if rs is not _NO:
+        return rs
     from . import tracklist as tl
 
     lead = tl.anchor(result)
@@ -101,8 +117,11 @@ def video_offset(result: dict) -> float | None:
     return None
 
 
-def parse_at(items: list[str] | None) -> dict[int, float]:
+def parse_at(items: list[str] | None, python: bool = False) -> dict[int, float]:
     """--at 2=41:20 3=1:02:05 -> {2: 2480.0, 3: 3725.0} (clip number: its start in the video)."""
+    rs = _rs("parse_at", python, list(items or []))
+    if rs is not _NO:
+        return dict(rs)
     from . import tracklist as tl
 
     out = {}
@@ -114,13 +133,22 @@ def parse_at(items: list[str] | None) -> dict[int, float]:
     return out
 
 
-def clip_files(items: list[str]) -> list[Path]:
+def clip_files(items: list[str], python: bool = False) -> list[Path]:
     """The clips given: video files, or folders of them (in name order)."""
+    from .analysis import _rust
+
+    rs = _rust("clipdesc_clip_files", python)  # docs/RUST.md stage 12b-7; TypeError: a name Rust can't hold
+    if rs is not None:
+        try:
+            return [Path(p) for p in rs([str(Path(i).expanduser()) for i in items])]
+        except TypeError:
+            pass
     out = []
     for item in items:
         p = Path(item).expanduser()
         if p.is_dir():
-            out += sorted(f for f in p.iterdir() if f.suffix.lower() in VIDEO_EXTS and not f.name.startswith("."))
+            out += sorted(f for f in p.iterdir()  # a folder named like a video isn't a clip (docs/notes/bugs.md)
+                          if f.suffix.lower() in VIDEO_EXTS and not f.name.startswith(".") and f.is_file())
         elif p.is_file():
             out.append(p)
         else:
@@ -211,9 +239,12 @@ def describe(analysis: Path, clips: list[Path], recording: Path | None = None, o
     return {"analysis": str(analysis), "recording": str(recording), "offset": offset, "clips": out}
 
 
-def line(c: dict, cli: bool = True) -> str:
+def line(c: dict, cli: bool = True, python: bool = False) -> str:
     """One clip as a "Clip suggestions" line, then its own genre and moods. cli: how to place an unfound clip
     (--at, else the page's time box)."""
+    rs = _rs("line", python, c, cli) if isinstance(cli, bool) else _NO
+    if rs is not _NO:
+        return rs
     head = f"Clip {c['n']} ({c['file']}): "
     if "start" not in c:
         m = c.get("match") or {}
@@ -249,15 +280,27 @@ def save(analysis: Path, report: dict) -> None:
     os.replace(tmp, analysis)
 
 
-def main(args) -> None:
+def main(args, python: bool = False) -> None:
     from . import tracklist as tl
+    from .analysis import _rust
 
     analysis = Path(args.analysis).expanduser()
     if not analysis.is_file():
         raise SystemExit(f"No analysis at {analysis}")
-    report = describe(analysis, clip_files(args.files),
-                      Path(args.recording).expanduser() if args.recording else None,
-                      tl.parse_offset(args.offset) if args.offset is not None else None, parse_at(args.at))
+    clips = clip_files(args.files, python)
+    recording = Path(args.recording).expanduser() if args.recording else None
+    offset = tl.parse_offset(args.offset, python) if args.offset is not None else None
+    at = parse_at(args.at, python)
+    rs = _rust("clipdesc_main", python)  # docs/RUST.md stage 12b-7; TypeError (before anything runs): Python does it
+    if rs is not None:
+        try:
+            return rs(str(analysis), analysis.name, [(str(p), p.name, p.stem) for p in clips],
+                      str(recording) if recording else None, offset, list(at.items()), bool(args.save),
+                      bool(args.json))
+        except TypeError as e:
+            if getattr(e, "rust_started", False):  # raised after Rust started printing and running: not a fallback
+                raise
+    report = describe(analysis, clips, recording, offset, at)
     if args.save:
         save(analysis, report)
     if args.json:

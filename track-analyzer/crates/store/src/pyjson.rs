@@ -102,6 +102,11 @@ fn push_str_ascii(out: &mut String, s: &str) {
 }
 
 fn push_value(out: &mut String, v: &Json) {
+    push_value_as(out, v, true)
+}
+
+fn push_value_as(out: &mut String, v: &Json, ascii: bool) {
+    let text = |out: &mut String, s: &str| if ascii { push_str_ascii(out, s) } else { push_str_utf8(out, s) };
     match v {
         Json::Null => out.push_str("null"),
         Json::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
@@ -115,14 +120,14 @@ fn push_value(out: &mut String, v: &Json) {
                 out.push_str(&float_repr(*f))
             }
         }
-        Json::Str(s) => push_str_ascii(out, s),
+        Json::Str(s) => text(out, s),
         Json::List(items) => {
             out.push('[');
             for (i, item) in items.iter().enumerate() {
                 if i > 0 {
                     out.push_str(", ");
                 }
-                push_value(out, item);
+                push_value_as(out, item, ascii);
             }
             out.push(']');
         }
@@ -132,13 +137,84 @@ fn push_value(out: &mut String, v: &Json) {
                 if i > 0 {
                     out.push_str(", ");
                 }
-                push_str_ascii(out, k);
+                text(out, k);
                 out.push_str(": ");
-                push_value(out, item);
+                push_value_as(out, item, ascii);
             }
             out.push('}');
         }
     }
+}
+
+/// A string as `json.dumps(..., ensure_ascii=False)` writes it: only `"`, `\`, and the controls below U+0020 escaped.
+fn push_str_utf8(out: &mut String, s: &str) {
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            '\0'..='\u{1f}' => out.push_str(&format!("\\u{:04x}", c as u32)),
+            _ => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+fn push_indented(out: &mut String, v: &Json, ascii: bool, depth: usize) {
+    let pad = |out: &mut String, d: usize| {
+        out.push('\n');
+        out.push_str(&"  ".repeat(d));
+    };
+    let key = |out: &mut String, k: &str| if ascii { push_str_ascii(out, k) } else { push_str_utf8(out, k) };
+    match v {
+        Json::Str(s) => key(out, s),
+        Json::List(items) if !items.is_empty() => {
+            out.push('[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                pad(out, depth + 1);
+                push_indented(out, item, ascii, depth + 1);
+            }
+            pad(out, depth);
+            out.push(']');
+        }
+        Json::Object(items) if !items.is_empty() => {
+            out.push('{');
+            for (i, (k, item)) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                pad(out, depth + 1);
+                key(out, k);
+                out.push_str(": ");
+                push_indented(out, item, ascii, depth + 1);
+            }
+            pad(out, depth);
+            out.push('}');
+        }
+        _ => push_value(out, v),
+    }
+}
+
+/// `json.dumps(v, indent=2, ensure_ascii=ascii)`.
+pub fn dumps_indent(v: &Json, ascii: bool) -> String {
+    let mut out = String::new();
+    push_indented(&mut out, v, ascii, 0);
+    out
+}
+
+/// `json.dumps(v, ensure_ascii=False)`.
+pub fn dumps_utf8(v: &Json) -> String {
+    let mut out = String::new();
+    push_value_as(&mut out, v, false);
+    out
 }
 
 /// `json.dumps(v)`.
@@ -150,6 +226,16 @@ pub fn dumps(v: &Json) -> String {
 
 /// `json.loads(text)`: also `NaN`, `Infinity` and `-Infinity`; a repeated key keeps its first place and its last
 /// value, as a dict does. Integers outside i64 are an error (none are stored).
+/// The start of an error for JSON Python reads fine but `Json` can't hold (an int past i64, a lone surrogate): the
+/// caller then lets Python read it.
+pub const UNREPRESENTABLE: &str = "unrepresentable";
+
+/// `json.JSONDecoder().raw_decode(text)`: the value at the start of `text` (no whitespace skipped before it), with
+/// whatever follows it ignored.
+pub fn raw_decode(text: &str) -> Result<Json, String> {
+    Parser { s: text.as_bytes(), i: 0 }.value()
+}
+
 pub fn loads(text: &str) -> Result<Json, String> {
     let mut p = Parser { s: text.as_bytes(), i: 0 };
     p.ws();
@@ -244,13 +330,14 @@ impl Parser<'_> {
         if float {
             t.parse::<f64>().map(Json::Float).map_err(|e| e.to_string())
         } else {
-            t.parse::<i64>().map(Json::Int).map_err(|e| format!("{t}: {e}"))
+            t.parse::<i64>().map(Json::Int).map_err(|e| format!("{UNREPRESENTABLE}: {t}: {e}"))
         }
     }
 
     fn hex4(&mut self) -> Result<u32, String> {
-        let h = self.s.get(self.i..self.i + 4).and_then(|h| std::str::from_utf8(h).ok());
-        let v = h.and_then(|h| u32::from_str_radix(h, 16).ok());
+        // four hex digits, as Python's C scanner checks them (from_str_radix alone would take a leading '+')
+        let h = self.s.get(self.i..self.i + 4).filter(|h| h.iter().all(u8::is_ascii_hexdigit));
+        let v = h.and_then(|h| u32::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok());
         match v {
             Some(v) => {
                 self.i += 4;
@@ -305,7 +392,7 @@ impl Parser<'_> {
                         }
                     }
                     // a lone surrogate (Python keeps it) has no Rust char: refuse rather than change the text
-                    out.push(char::from_u32(u).ok_or("lone surrogate in a string")?);
+                    out.push(char::from_u32(u).ok_or_else(|| format!("{UNREPRESENTABLE}: lone surrogate in a string"))?);
                 }
                 _ => return self.err("invalid escape"),
             }
@@ -397,6 +484,11 @@ mod tests {
         assert_eq!(loads(r#"{"a": 1, "b": 2, "a": 3}"#).unwrap(), Json::Object(vec![
             ("a".into(), Json::Int(3)), ("b".into(), Json::Int(2))]));
         assert_eq!(loads("1e5").unwrap(), Json::Float(1e5));
+        assert!(loads(r#""\u+041""#).is_err(), "Python's scanner wants four hex digits");
+        assert_eq!(loads(r#""\u0041""#).unwrap(), Json::Str("A".into()));
+        assert!(loads("123456789012345678901234567890").unwrap_err().starts_with(UNREPRESENTABLE));
+        assert!(loads(r#""\ud800""#).unwrap_err().starts_with(UNREPRESENTABLE));
+        assert_eq!(raw_decode(r#"{"a": 1} trailing"#).unwrap(), Json::Object(vec![("a".into(), Json::Int(1))]));
         assert_eq!(loads(" -0 ").unwrap(), Json::Int(0));
     }
 }

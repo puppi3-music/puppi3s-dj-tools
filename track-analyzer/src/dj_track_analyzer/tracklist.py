@@ -49,6 +49,21 @@ MIN_MAIN = 30.0      # a track needs this much main stretch for a key verdict
 LAGS = (0, 30, 60, 90, 120, 150)
 SPEED_GENRE = 0.04   # tempo changed by more than this: judge the genre at the track's own BPM
 
+_NO = object()
+
+
+def _rs(name: str, python: bool, *args, prefix: str = "mixes_"):
+    """crates/library's mixes.rs version (docs/RUST.md stages 12a-1a, 12a-1b; mixtools.rs with prefix "mixtools_",
+    stage 12a-2a), or _NO with python=True, on an older module or on values it doesn't take: the Python below then
+    runs, and raises as it always did."""
+    f = analysis._rust(prefix + name, python)
+    if f is None:
+        return _NO
+    try:
+        return f(*args)
+    except (TypeError, OverflowError, UnicodeEncodeError, ValueError):
+        return _NO
+
 
 # ----------------------------------------------------------------------------
 # Reading the history
@@ -64,14 +79,32 @@ class NoHistory(SystemExit):
         self.kind, self.start = kind, start
 
 
-def recording_start(path: str | Path) -> datetime | None:
-    """Start time from a Traktor recording's name (Recording_2026-10-12_16h27m17s.wav)."""
-    m = RECORDING_RE.search(Path(path).name)
-    return datetime(*map(int, m.groups())) if m else None
+def _from_micros(us: int) -> datetime:
+    """crates/library's datetimes: microseconds as date.toordinal() counts days."""
+    return datetime.min + timedelta(microseconds=us - 86_400_000_000)
 
 
-def parse_start(text: str, day: date | None) -> datetime:
+def recording_start(path: str | Path, python: bool = False) -> datetime | None:
+    """Start time from a Traktor recording's name (Recording_2026-10-12_16h27m17s.wav); None for an impossible one
+    (2026-13-01, 25h)."""
+    name = Path(path).name
+    if (rs := _rs("recording_start", python, name)) is not _NO:
+        return datetime(*rs) if rs else None
+    m = RECORDING_RE.search(name)
+    try:
+        return datetime(*map(int, m.groups())) if m else None
+    except ValueError:
+        return None
+
+
+def parse_start(text: str, day: date | None, python: bool = False) -> datetime:
     """--start: 'HH:MM:SS' (on the recording's date, or today) or 'YYYY-MM-DD HH:MM:SS'."""
+    d = day or date.today()
+    rs = _rs("parse_start", python, text, (d.year, d.month, d.day)) if isinstance(text, str) else _NO
+    if rs is not _NO:
+        if rs is None:
+            raise SystemExit(f"--start takes HH:MM:SS or 'YYYY-MM-DD HH:MM:SS', not {text!r}")
+        return datetime(*rs)
     for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M"):
         try:
             return datetime.strptime(text, fmt)
@@ -86,8 +119,10 @@ def parse_start(text: str, day: date | None) -> datetime:
     raise SystemExit(f"--start takes HH:MM:SS or 'YYYY-MM-DD HH:MM:SS', not {text!r}")
 
 
-def _key_name(value: str | None) -> tuple[str, str] | None:
+def _key_name(value: str | None, python: bool = False) -> tuple[str, str] | None:
     """Traktor's MUSICAL_KEY VALUE (0-11 = C..B major, 12-23 = C..B minor) -> ('F', 'minor')."""
+    if (value is None or isinstance(value, str)) and (rs := _rs("key_name", python, value)) is not _NO:
+        return rs
     try:
         v = int(value)
     except (TypeError, ValueError):
@@ -99,16 +134,78 @@ def _location_key(loc: ET.Element) -> str:
     return loc.get("VOLUME", "") + loc.get("DIR", "") + loc.get("FILE", "")
 
 
-def _local_path(loc: ET.Element) -> str:
+def _local_path(loc: ET.Element, python: bool = False) -> str:
     from .traktor import location_paths
 
     paths = location_paths(dict(loc.attrib))
-    return next((p for p in paths if os.path.exists(p)), paths[0])
+    found = next((p for p in paths if os.path.exists(p)), None)
+    if found is None:  # a history from Traktor on another computer: the same file under this one's Tracks folder
+        found = _tracks_index(python).get(_tracks_tail(paths[0], python))
+    return found or paths[0]
 
 
-def read_history(path: str | Path) -> list[dict]:
+def _tracks_tail(path: str, python: bool = False) -> str | None:
+    """The part of a path below a Traktor/Tracks folder, '/'-separated and in lower case; None outside one."""
+    if isinstance(path, str) and (rs := _rs("tracks_tail", python, path)) is not _NO:
+        return rs
+    m = re.search(r"[\\/]Traktor[\\/]Tracks[\\/](.+)$", path, re.I)
+    return m.group(1).replace("\\", "/").lower() if m else None
+
+
+_TRACKS: dict[str, str] | None = None
+
+
+def _tracks_index(python: bool = False) -> dict[str, str]:
+    """This computer's collection files by their place below Traktor/Tracks (read once; empty without a collection)."""
+    global _TRACKS
+    if _TRACKS is None:
+        from .traktor import find_collection, location_paths
+
+        _TRACKS = {}
+        try:
+            nml = find_collection()
+        except (OSError, SystemExit, ValueError):
+            return _TRACKS
+        if (rs := _rs("tracks_index", python, nml)) is not _NO:
+            _TRACKS = rs
+            return _TRACKS
+        try:
+            root = ET.parse(nml).getroot()
+        except (OSError, ET.ParseError, SystemExit, ValueError):
+            return _TRACKS
+        for loc in root.iterfind("COLLECTION/ENTRY/LOCATION"):
+            for q in location_paths(dict(loc.attrib)):
+                if (tail := _tracks_tail(q)) and tail not in _TRACKS and os.path.exists(q):
+                    _TRACKS[tail] = q
+    return _TRACKS
+
+
+def _play(row: tuple) -> dict:
+    found, artist, title, path, bpm, key, start, seconds, deck, public = row
+    track = {"artist": artist, "title": title, "path": path, "bpm": bpm, "key": key} if found else {"path": path}
+    return {**track, "start": _from_micros(start), "seconds": seconds, "deck": deck, "public": public}
+
+
+def _bpm(text: str) -> float | None:
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+def read_history(path: str | Path, python: bool = False) -> list[dict]:
     """Every play in a history file, in order: start time, seconds played, deck and the track's
-    BPM and key as Traktor has them."""
+    BPM and key as Traktor has them. A play whose date, time, length or deck can't be read is left out, and a BPM
+    that isn't a number reads as none (they used to stop the whole read: docs/notes/bugs.md)."""
+    f = analysis._rust("mixes_read_history", python)
+    if f is not None and isinstance(os.fspath(path), str):
+        try:
+            rows = f(os.fspath(path))
+            if rows is None:  # a file not here under Traktor/Tracks: look it up in this computer's collection
+                rows = f(os.fspath(path), _tracks_index())
+            return [_play(r) for r in rows]
+        except (TypeError, OverflowError, UnicodeEncodeError, ValueError):
+            pass  # broken XML, an unreadable file or what the reader doesn't take: Python raises as it always did
     root = ET.parse(path).getroot()
     tracks = {}
     for e in root.iterfind("COLLECTION/ENTRY"):
@@ -117,56 +214,75 @@ def read_history(path: str | Path) -> list[dict]:
             continue
         tempo, mk = e.find("TEMPO"), e.find("MUSICAL_KEY")
         tracks[_location_key(loc)] = {
-            "artist": e.get("ARTIST"), "title": e.get("TITLE"), "path": _local_path(loc),
-            "bpm": float(tempo.get("BPM")) if tempo is not None and tempo.get("BPM") else None,
-            "key": _key_name(mk.get("VALUE")) if mk is not None else None,
+            "artist": e.get("ARTIST"), "title": e.get("TITLE"), "path": _local_path(loc, python),
+            "bpm": _bpm(tempo.get("BPM")) if tempo is not None and tempo.get("BPM") else None,
+            "key": _key_name(mk.get("VALUE"), python) if mk is not None else None,
         }
     plays = []
     for e in root.iter("ENTRY"):
         pk, ext = e.find("PRIMARYKEY"), e.find("EXTENDEDDATA")
         if pk is None or ext is None or ext.get("STARTTIME") is None:
             continue
-        d = int(ext.get("STARTDATE", 0))  # year << 16 | month << 8 | day
         try:
+            d = int(ext.get("STARTDATE", 0))  # year << 16 | month << 8 | day
             start = datetime(d >> 16, (d >> 8) & 255, d & 255) + timedelta(seconds=int(ext.get("STARTTIME")))
-        except ValueError:
+            seconds = float(ext.get("DURATION", 0))
+            start + timedelta(seconds=seconds)  # a length no datetime can carry would stop _overlap
+            deck = "ABCD"[int(ext.get("DECK", 0)) % 4]
+        except (ValueError, OverflowError):
             continue
         track = tracks.get(pk.get("KEY"), {"path": pk.get("KEY")})
-        plays.append({**track, "start": start, "seconds": float(ext.get("DURATION", 0)),
-                      "deck": "ABCD"[int(ext.get("DECK", 0)) % 4], "public": ext.get("PLAYEDPUBLIC") != "0"})
+        plays.append({**track, "start": start, "seconds": seconds, "deck": deck,
+                      "public": ext.get("PLAYEDPUBLIC") != "0"})
     return sorted(plays, key=lambda p: p["start"])
 
 
-def _overlap(plays: list[dict], start: datetime, duration: float) -> float:
+def _overlap(plays: list[dict], start: datetime, duration: float, python: bool = False) -> float:
+    if (rs := _rs("overlap", python, plays, start, duration)) is not _NO:
+        return rs
     end = start + timedelta(seconds=duration)
     return sum(max(0.0, (min(end, p["start"] + timedelta(seconds=p["seconds"])) - max(start, p["start"]))
                    .total_seconds()) for p in plays)
 
 
-def find_history(start: datetime, duration: float) -> Path | None:
+def _name_date(name: str) -> date | None:
+    m = HISTORY_RE.search(name)
+    try:
+        return date(*map(int, m.groups())) if m else None
+    except ValueError:  # history_2026y02m30d
+        return None
+
+
+def find_history(start: datetime, duration: float, python: bool = False) -> Path | None:
     """The history file covering most of the recording. Traktor names the file when it closes, so the name's
-    day can be days after the set (quit after midnight, or left open); the day before is kept for safety."""
-    days = {(start + timedelta(days=n)).date() for n in range(-1, HISTORY_DAYS_AFTER + 1)}
-    best = None
+    day can be days after the set (quit after midnight, or left open); the day before is kept for safety.
+    A file that can't be read, or a name with an impossible date, is passed over."""
     from . import traktor
 
-    for f in traktor.traktor_glob(os.path.join("History", "history_*.nml")):
-        m = HISTORY_RE.search(Path(f).name)
-        if not m or date(*map(int, m.groups())) not in days:
+    files = traktor.traktor_glob(os.path.join("History", "history_*.nml"))
+    if (rs := _rs("find_history", python, files, start, duration, HISTORY_DAYS_AFTER, _tracks_index)) is not _NO:
+        return Path(rs) if rs is not None else None
+    days = {(start + timedelta(days=n)).date() for n in range(-1, HISTORY_DAYS_AFTER + 1)}
+    best = None
+    for f in files:
+        if _name_date(Path(f).name) not in days:
             continue
         try:
-            covered = _overlap(read_history(f), start, duration)
-        except ET.ParseError:
+            covered = _overlap(read_history(f, python), start, duration, python)
+            rank = (covered, " copy" not in f, os.path.getmtime(f))  # backup copies of the Traktor folder lose ties
+        except (ET.ParseError, OSError):
             continue
-        rank = (covered, " copy" not in f, os.path.getmtime(f))  # backup copies of the Traktor folder lose ties
         if covered > 0 and (best is None or rank > best[0]):
             best = (rank, Path(f))
     return best[1] if best else None
 
 
-def place(plays: list[dict], start: datetime, duration: float) -> list[dict]:
+def place(plays: list[dict], start: datetime, duration: float, python: bool = False) -> list[dict]:
     """Each play's span in the recording (seconds), and the next track's start. Traktor's play time
     runs on while a faded-out deck keeps playing, so plays overlap most of a mix."""
+    rs = _rs("place", python, plays, start, duration)
+    if rs is not _NO:
+        return [{**plays[i], "rec_start": a, "rec_end": b, "next_start": n} for i, a, b, n in rs]
     out = []
     for p in plays:
         a = (p["start"] - start).total_seconds()
@@ -178,15 +294,21 @@ def place(plays: list[dict], start: datetime, duration: float) -> list[dict]:
     return out
 
 
-def slot(p: dict, lag: float) -> tuple[float, float]:
+def slot(p: dict, lag: float, python: bool = False) -> tuple[float, float]:
     """A track's main stretch: from its start to the next track's start (the usual tracklist cut),
     moved later by the time a blend takes, never past the end of its own play."""
+    rs = _rs("slot", python, p["rec_start"], p["rec_end"], p["next_start"], lag)
+    if rs is not _NO:
+        return rs
     return p["rec_start"] + lag, max(p["rec_start"] + lag, min(p["rec_end"], p["next_start"] + lag))
 
 
-def window(p: dict, lag: float) -> tuple[float, float]:
+def window(p: dict, lag: float, python: bool = False) -> tuple[float, float]:
     """The middle of the main stretch, where the track is most likely the main sound."""
-    a, b = slot(p, lag)
+    rs = _rs("window", python, p["rec_start"], p["rec_end"], p["next_start"], lag)
+    if rs is not _NO:
+        return rs
+    a, b = slot(p, lag, python)
     cut = MAIN_TRIM * (b - a)
     return a + cut, b - cut
 
@@ -200,8 +322,11 @@ def _shift_key(key: tuple[str, str], semitones: int) -> tuple[str, str]:
     return PITCH_NAMES[(analysis.PITCH[key[0]] + semitones) % 12], key[1]
 
 
-def key_relation(expected: str | None, heard: str | None) -> str | None:
+def key_relation(expected: str | None, heard: str | None, python: bool = False) -> str | None:
     """How a heard Camelot code relates to the expected one."""
+    rs = _rs("key_relation", python, expected, heard)
+    if rs is not _NO:
+        return rs
     if not expected or not heard:
         return None
     if expected == heard:
@@ -214,11 +339,17 @@ def key_relation(expected: str | None, heard: str | None) -> str | None:
     return "mismatch"
 
 
-def _speed(played: float | None, own: float | None) -> float | None:
-    """played / own BPM, with half/double-time readings folded back (0.7-1.4)."""
+def _speed(played: float | None, own: float | None, python: bool = False) -> float | None:
+    """played / own BPM, with half/double-time readings folded back (0.7-1.4); None unless a positive finite ratio
+    (an inf or negative BPM looped forever, a NaN one crashed _off_key: docs/notes/bugs.md)."""
+    rs = _rs("speed", python, played, own)
+    if rs is not _NO:
+        return rs
     if not played or not own:
         return None
     r = played / own
+    if not (0 < r < float("inf")):
+        return None
     while r > 1.4:
         r /= 2
     while r < 0.7:
@@ -226,17 +357,24 @@ def _speed(played: float | None, own: float | None) -> float | None:
     return r
 
 
-def _library(paths: list[str], db: Path | None = None) -> dict[str, dict]:
+def _library(paths: list[str], db: Path | None = None, python: bool = False) -> dict[str, dict]:
     """{path: {genre, camelot (our CNN key), mood}} from a library (the normal one: each track at its own tempo;
     or a tempo view's collection.db), where scanned."""
-    from .collection import DB, nfc
+    from .collection import DB, nfc, ro_uri
 
     db = db or DB
     if not db.exists():
         return {}
-    cols = ", ".join(f"mood_{m}" for m in analysis.MOODS)
     out = {}
-    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    rs = _rs("library", python, ro_uri(db), list(analysis.MOODS), [str(nfc(p)) for p in paths])
+    if rs is not _NO:
+        for p, row in zip(paths, rs):
+            if row:
+                out[p] = {"genre": row[0], "camelot": row[1],
+                          "mood": {m: v for m, v in zip(analysis.MOODS, row[2:]) if v is not None}}
+        return out
+    cols = ", ".join(f"mood_{m}" for m in analysis.MOODS)
+    con = sqlite3.connect(ro_uri(db), uri=True)
     try:
         for p in paths:
             row = con.execute(f"SELECT genre, cnn_camelot, {cols} FROM tracks WHERE path=?", (str(nfc(p)),)).fetchone()
@@ -248,9 +386,12 @@ def _library(paths: list[str], db: Path | None = None) -> dict[str, dict]:
     return out
 
 
-def camelot_step(a: str | None, b: str | None) -> str | None:
+def camelot_step(a: str | None, b: str | None, python: bool = False) -> str | None:
     """How a change of key from a to b sits on the Camelot wheel: "same key", "one step" (the relative key or a
     neighbour), "two steps" (a neighbour's relative, or two numbers along) or "clash"."""
+    rs = _rs("camelot_step", python, a, b)
+    if rs is not _NO:
+        return rs
     if not a or not b:
         return None
     (n1, l1), (n2, l2) = (int(a[:-1]), a[-1]), (int(b[:-1]), b[-1])
@@ -267,9 +408,12 @@ def _patch_mean(patches: dict, duration: float, a: float, b: float) -> dict:
     return out
 
 
-def _off_key(p: dict) -> str | None:
+def _off_key(p: dict, python: bool = False) -> str | None:
     """The key a track has played with key lock off (pitch moves with the tempo); None when the
     pitch would sit between two keys."""
+    rs = _rs("off_key", python, p.get("key") or None, p.get("speed") or None)
+    if rs is not _NO:
+        return rs
     if not p.get("key") or not p.get("speed"):
         return None
     semis = 12 * np.log2(p["speed"])
@@ -291,6 +435,20 @@ def _fit_keys(placed: list[dict], pool) -> dict:
     # minor swapped (11A as 2B)
     measured = pool.measure([(*window(placed[i], lag), False, "cnn") for i, lag in cells], meter)
     heard = {cell: m["cnn_camelot"] for cell, m in zip(cells, measured)}
+    out = _pick_keylock(placed, heard)
+    for i, p in enumerate(placed):
+        if (i, out["blend_lag_seconds"]) in heard:
+            p["heard"] = heard[i, out["blend_lag_seconds"]]
+    return out
+
+
+def _pick_keylock(placed: list[dict], heard: dict, python: bool = False) -> dict:
+    """The key lock setting and blend lag under which most heard keys ({(track, lag): camelot}) match."""
+    rs = _rs("pick_keylock", python, [(p["camelot"], p.get("off_key")) for p in placed], list(heard.items()))
+    if rs is not _NO:
+        mode, on, off, lag, per = rs
+        return {"verdict": mode, "matches_with_keylock_on": on, "matches_with_keylock_off": off,
+                "blend_lag_seconds": lag, "matches_per_lag": {str(k): n for k, n in per}}
     best, per_lag = {}, {"on": {}, "off": {}}
     for lag in LAGS:
         on = sum(heard.get((i, lag)) == p["camelot"] for i, p in enumerate(placed) if (i, lag) in heard)
@@ -301,21 +459,46 @@ def _fit_keys(placed: list[dict], pool) -> dict:
                 best[mode] = (n, lag)
     mode = "off" if best["off"][0] >= best["on"][0] + 2 else "on"
     lag = best[mode][1]
-    for i, p in enumerate(placed):
-        if (i, lag) in heard:
-            p["heard"] = heard[i, lag]
     return {"verdict": mode, "matches_with_keylock_on": best["on"][0], "matches_with_keylock_off": best["off"][0],
             "blend_lag_seconds": lag, "matches_per_lag": per_lag[mode]}  # how clearly that lag won
 
 
+def _check_env() -> dict:
+    """What the Rust check (crates/py check.rs) reads from here and from analysis: the constants, the databases and
+    caches as this process has them now (a tempo view's are passed in, not swapped into analysis' globals), and
+    the costly ones as callables, worked out only when needed."""
+    from . import collection, tempo
+
+    return {"moods": list(analysis.MOODS), "min_main": MIN_MAIN, "lags": list(LAGS), "speed_genre": SPEED_GENRE,
+            "bpm_min": analysis.BPM_MIN, "bpm_max": analysis.BPM_MAX,
+            "library_db": str(collection.DB) if collection.DB.exists() else None,
+            "db": analysis._db, "cache_version": analysis.CACHE_VERSION,
+            "recover_length": lambda p: analysis._recover_length(Path(p)),
+            "audio_length": lambda p: analysis._audio_length(Path(p)),
+            "home": str(analysis.HOME), "base_cache_version": tempo.BASE_CACHE_VERSION,
+            "view_stretch": tempo.VIEW_STRETCH, "psy_styles": list(tempo.PSY_STYLES),
+            "juke_styles": list(tempo.JUKE_STYLES), "psy_gate": tempo.PSY_GATE,
+            "classes": analysis.style_classes, "label_classes": lambda: list(analysis.style_models()["classes"]),
+            "style_names": lambda: [analysis.split_style(c)[0] for c in analysis.style_classes()],
+            "rules": analysis._genre_rules}
+
+
 def check(result: dict, pool, acts, scores: dict | None, duration: float,
-          plays: list[dict], history: Path, start: datetime, moods: dict | None = None) -> None:
+          plays: list[dict], history: Path, start: datetime, moods: dict | None = None, python: bool = False) -> None:
     """Add a per-track report to an analysed mix (result), and judge its genres at the tracks' own BPMs.
-    moods: analysis.mood_patches of the mix, for each track's mood as heard."""
+    moods: analysis.mood_patches of the mix, for each track's mood as heard. In Rust when the module has it
+    (docs/RUST.md stage 12b-4; pool.measure stays Python's); a value it doesn't take leaves result as it was and
+    runs the Python below (measuring again)."""
     placed = place(plays, start, duration)
     if not placed:
         raise SystemExit(f"None of the tracks in {history} play during this recording "
                          f"(taken to start at {start:%Y-%m-%d %H:%M:%S}; set it with --start)")
+    if (f := analysis._rust("mixes_check", python)) is not None and analysis._rust("GenreRules"):
+        try:
+            return f(result, placed, pool, acts, scores, float(duration), str(history),
+                     f"{start:%Y-%m-%d %H:%M:%S}", moods, _check_env())
+        except TypeError:
+            pass
     library = _library([p["path"] for p in placed if p.get("path")])
     # the tempo each was played at: any stretch of it will do
     timed = [p for p in placed if p.get("bpm") and window(p, 0)[1] - window(p, 0)[0] >= MIN_MAIN]
@@ -353,12 +536,7 @@ def check(result: dict, pool, acts, scores: dict | None, duration: float,
             t["camelot"] = p["camelot"]
         if p.get("heard"):
             t["heard_camelot"] = p["heard"]
-            expected = p["camelot"] if keylock["verdict"] == "on" else p.get("off_key")
-            if expected != p["camelot"]:
-                t["expected_camelot"] = expected
-            t["key_check"] = key_relation(expected, p["heard"]) or "pitch between two keys"
-            if keylock["verdict"] == "on" and t["key_check"] != "match" and p.get("off_key") == p["heard"]:
-                t["key_check"] += " (fits key lock off for this track)"
+            t.update(_key_check(keylock["verdict"], p["camelot"], p.get("off_key"), p["heard"]))
         if p.get("library_genre"):
             t["library_genre"] = p["library_genre"]
         if (p.get("own") or {}).get("camelot"):
@@ -391,9 +569,41 @@ def check(result: dict, pool, acts, scores: dict | None, duration: float,
                 t["mixing"] = mixing_effect(heard - p["view_acts"])
         tracks.append(t)
 
-    # each change of track as heard (with key lock off, the pitch moved with the tempo; heard has that)
+    transitions = _key_summary(tracks, keylock)
+    result["tracklist"] = {"history": str(history), "recording_start": f"{start:%Y-%m-%d %H:%M:%S}",
+                           "keylock": keylock, "overlap_share": round(_overlap_share(placed, duration), 2),
+                           "key_model": "cnn", "tracks": tracks, "transitions": transitions}
+    _rejudge_genres(result, placed, acts, scores, duration, lag)
+
+
+def _key_check(verdict: str, camelot: str | None, off_key: str | None, heard: str, python: bool = False) -> dict:
+    """A track's key check: key_check, and expected_camelot where that isn't Traktor's key."""
+    rs = _rs("key_check", python, verdict, camelot, off_key, heard)
+    if rs is not _NO:
+        shown, expected, c = rs
+        return {"expected_camelot": expected, "key_check": c} if shown else {"key_check": c}
+    t = {}
+    expected = camelot if verdict == "on" else off_key
+    if expected != camelot:
+        t["expected_camelot"] = expected
+    t["key_check"] = key_relation(expected, heard, python) or "pitch between two keys"
+    if verdict == "on" and t["key_check"] != "match" and off_key == heard:
+        t["key_check"] += " (fits key lock off for this track)"
+    return t
+
+
+def _key_summary(tracks: list[dict], keylock: dict, python: bool = False) -> dict:
+    """Each change of track as heard (with key lock off, the pitch moved with the tempo; heard has that) into
+    tracks' "transition", the key lock's basis and summary into keylock; the transitions counted."""
+    rs = _rs("key_summary", python, [(t.get("heard_camelot"), t.get("key_check")) for t in tracks], keylock["verdict"])
+    if rs is not _NO:
+        steps, counts, keylock["basis"], keylock["summary"] = rs
+        for t, step in zip(tracks, steps):
+            if step:
+                t["transition"] = step
+        return dict(counts)
     for prev, t in zip(tracks, tracks[1:]):
-        step = camelot_step(prev.get("heard_camelot"), t.get("heard_camelot"))
+        step = camelot_step(prev.get("heard_camelot"), t.get("heard_camelot"), python)
         if step:
             t["transition"] = step
     steps = [t["transition"] for t in tracks if t.get("transition")]
@@ -407,12 +617,7 @@ def check(result: dict, pool, acts, scores: dict | None, duration: float,
     keylock["summary"] = (f"{match} of {judged} tracks match"
                           + (f", {close} more one step away on the Camelot wheel" if close else "")
                           + (f"; {len(tracks) - judged} too short to judge" if len(tracks) > judged else ""))
-    result["tracklist"] = {"history": str(history), "recording_start": f"{start:%Y-%m-%d %H:%M:%S}",
-                           "keylock": keylock, "overlap_share": round(_overlap_share(placed, duration), 2),
-                           "key_model": "cnn", "tracks": tracks,
-                           "transitions": {k: steps.count(k) for k in ("same key", "one step", "two steps", "clash")
-                                           if k in steps}}
-    _rejudge_genres(result, placed, acts, scores, duration, lag)
+    return {k: steps.count(k) for k in ("same key", "one step", "two steps", "clash") if k in steps}
 
 
 def _overlap_share(placed: list[dict], duration: float) -> float:
@@ -433,12 +638,27 @@ def _in_view(bpm: float):
     """Read the tempo view's cache for a while, then put the normal library back."""
     from . import collection, tempo
 
-    saved = (analysis.CACHE_DB, analysis.CACHE_VERSION, collection.DB, collection.DEFAULT_CSV)
+    saved = (analysis.CACHE_DB, analysis.CACHE_VERSION, collection.DB, collection.DEFAULT_CSV, dict(analysis.STRETCH))
     try:
-        tempo.view_db(bpm).close()
+        # the view's paths and stretch ratios, read-only: tempo.view_db added columns to (or made) the view's
+        # collection.db, and STRETCH stayed the view's after the check (docs/notes/bugs.md)
+        tempo.use_view(bpm)
+        stretch = {}
+        if collection.DB.exists():
+            con = sqlite3.connect(collection.ro_uri(collection.DB), uri=True)
+            try:
+                stretch = {p: bpm / b for p, b in con.execute("SELECT path, source_bpm FROM tracks WHERE source_bpm > 0")}
+            except sqlite3.OperationalError:  # no source_bpm column: none, as the view's own columns would be empty
+                pass
+            finally:
+                con.close()
+        analysis.STRETCH.clear()
+        analysis.STRETCH.update(stretch)
         yield
     finally:
-        analysis.CACHE_DB, analysis.CACHE_VERSION, collection.DB, collection.DEFAULT_CSV = saved
+        analysis.CACHE_DB, analysis.CACHE_VERSION, collection.DB, collection.DEFAULT_CSV, stretch = saved
+        analysis.STRETCH.clear()
+        analysis.STRETCH.update(stretch)
 
 
 def _sound_references(placed: list[dict]) -> None:
@@ -455,8 +675,9 @@ def _sound_references(placed: list[dict]) -> None:
     if not played:
         return
     bpm = float(np.median(played))
-    views = [float(m[1]) for d in analysis.HOME.glob("at-*") if (m := re.fullmatch(r"at-([\d.]+)", d.name))
-             and (d / "cache.db").exists()]
+    # a folder name that isn't a number (at-1.2.3) is skipped: float() crashed the check (docs/notes/bugs.md)
+    views = [float(m[1]) for d in analysis.HOME.glob("at-*")
+             if (m := re.fullmatch(r"at-([0-9]*\.?[0-9]*)", d.name)) and m[1] not in ("", ".") and (d / "cache.db").exists()]
     near = [v for v in views if abs(v - bpm) <= 3]
     if not near:
         return
@@ -474,7 +695,7 @@ def _sound_references(placed: list[dict]) -> None:
                     p["view_bpm"] = view
 
 
-def corrected(heard: np.ndarray, p: dict) -> tuple[np.ndarray, str]:
+def corrected(heard: np.ndarray, p: dict, python: bool = False) -> tuple[np.ndarray, str]:
     """The mix as heard, with only the models' tempo shortcut held back: sped up, they hear psytrance
     in almost any four-on-the-floor. As in the tempo view (tempo.PSY_GATE), psy counts only up to 1.5x
     what the track had at its own tempo. Juke/Footwork gets the same hold: house sped up to ~160 sounds
@@ -485,6 +706,12 @@ def corrected(heard: np.ndarray, p: dict) -> tuple[np.ndarray, str]:
     from .tempo import JUKE_STYLES, PSY_GATE, PSY_STYLES
 
     names = analysis.style_classes()
+    basis = "as heard, psy and juke held to 1.5x the track's own-tempo level"
+    if analysis._f32(heard) and analysis._f32(p["native_acts"]):
+        groups = [[names.index(k) for k in g if k in names] for g in (PSY_STYLES, JUKE_STYLES)]
+        rs = _rs("hold", python, heard, p["native_acts"], groups, PSY_GATE)
+        if rs is not _NO:
+            return np.frombuffer(rs, dtype=np.float32).copy(), basis
     out = heard.copy()
     for group in (PSY_STYLES, JUKE_STYLES):
         group = [k for k in group if k in names]
@@ -493,13 +720,17 @@ def corrected(heard: np.ndarray, p: dict) -> tuple[np.ndarray, str]:
         cap = PSY_GATE * max(p["native_acts"][names.index(k)] for k in group)
         for k in group:
             out[names.index(k)] = min(out[names.index(k)], cap)
-    return out, "as heard, psy and juke held to 1.5x the track's own-tempo level"
+    return out, basis
 
 
-def mixing_effect(diff: np.ndarray, n: int = 3, min_change: float = 0.05) -> dict:
-    """Styles the mixing (stems, layers, effects) pushed up or down, against the track alone at that tempo."""
+def mixing_effect(diff: np.ndarray, n: int = 3, min_change: float = 0.05, python: bool = False) -> dict:
+    """Styles the mixing (stems, layers, effects) pushed up or down, against the track alone at that tempo.
+    Ties in index order (a stable sort: numpy's default quicksort orders them by build and CPU; bugs.md)."""
     names = [analysis.split_style(c)[0] for c in analysis.style_classes()]
-    order = np.argsort(diff)
+    rs = _rs("mixing_effect", python, diff, names, n, min_change) if analysis._f32(diff) else _NO
+    if rs is not _NO:
+        return {k: v for k, v in (("up", rs[0]), ("down", rs[1])) if v}
+    order = np.argsort(diff, kind="stable")
     up = [f"{names[i]} +{diff[i]:.2f}" for i in order[::-1][:n] if diff[i] >= min_change]
     down = [f"{names[i]} {diff[i]:.2f}" for i in order[:n] if diff[i] <= -min_change]
     return {k: v for k, v in (("up", up), ("down", down)) if v}
@@ -536,9 +767,12 @@ def _rejudge_genres(result: dict, placed: list[dict], acts, scores: dict | None,
     capped = label_scores(np.average(fixed, axis=0, weights=weights))
     result["dj_genre"] = dj_genre(capped, played_bpm)
     analysis.groove_headline(result, capped, played_bpm)  # then the measured groove checks what the cap left
+    # the styles behind dj_genre (psy limited, then groove-checked), next to the raw discogs_styles
+    result["discogs_styles_limited"] = result.get("discogs_styles_adjusted") or analysis.top_styles(capped)
     gated = scanned / sum(weights)
     result["genre_basis"] = {**result.get("genre_basis", {}),
-                             "dj_genre": f"the mix as heard at {played_bpm} BPM, psy and juke held to 1.5x each track's "
+                             # no BPM at all: no "at None BPM" (docs/notes/bugs.md)
+                             "dj_genre": f"the mix as heard{f' at {played_bpm} BPM' if played_bpm else ''}, psy and juke held to 1.5x each track's "
                                          f"own-tempo level ({gated:.0%} of the mix; the rest has no scan)"}
     if diffs:
         # averaged over the mix, the pushes partly cancel, so smaller changes count
@@ -550,7 +784,8 @@ def _rejudge_genres(result: dict, placed: list[dict], acts, scores: dict | None,
         here = sorted(((t, p) for t, p in here if t > 0), key=lambda x: -x[0])
         if not here:
             continue
-        seg["tracks"] = [p.get("title") or Path(p.get("path", "")).stem for _t, p in here]
+        # a play with no title and no path (None) crashed Path() (docs/notes/bugs.md)
+        seg["tracks"] = [p.get("title") or Path(p.get("path") or "").stem for _t, p in here]
         main = here[0][1]
         g = dj_genre(label_scores(corrected(_acts(acts, duration, a, b), main)[0]),
                      seg.get("bpm") or main.get("played_bpm"), top=1)
@@ -564,13 +799,14 @@ def _seconds(text: str) -> float:
     return float(sum(v * 60 ** i for i, v in enumerate(reversed(parts))))
 
 
-def prepare(recording: str, history: str, start_text: str | None) -> tuple[list[dict], Path, datetime]:
+def prepare(recording: str, history: str, start_text: str | None, python: bool = False,
+            rb_db: str | None = None) -> tuple[list[dict], Path, datetime]:
     """Everything `analyze --tracklist` needs before decoding: the plays, which history file, and when
     the recording started. Stops with what to do when something can't be found."""
     rec = analysis.resolve_audio(recording)
-    named = recording_start(rec)
+    named = recording_start(rec, python)
     if start_text:
-        start = parse_start(start_text, named.date() if named else None)
+        start = parse_start(start_text, named.date() if named else None, python)
     elif named:
         start = named
     else:
@@ -583,7 +819,7 @@ def prepare(recording: str, history: str, start_text: str | None) -> tuple[list[
         from . import rekordbox
 
         length = analysis._audio_length(rec) or 6 * 3600
-        best = max(((_overlap(h["plays"], start, length), h) for h in rekordbox.histories()),
+        best = max(((_overlap(h["plays"], start, length, python), h) for h in rekordbox.histories(rb_db, python)),
                    key=lambda x: x[0], default=(0, None))
         if not best[0]:
             raise NoHistory(f"No Rekordbox History playlist covers a recording starting {start:%Y-%m-%d %H:%M:%S}. "
@@ -594,7 +830,7 @@ def prepare(recording: str, history: str, start_text: str | None) -> tuple[list[
                      f"play lengths, so each runs to the next track's load), recording taken to start {start:%H:%M:%S})")
         return plays, Path(f"rekordbox-history/{best[1]['name']}"), start
     if history == "auto":
-        found = find_history(start, analysis._audio_length(rec) or 6 * 3600)
+        found = find_history(start, analysis._audio_length(rec) or 6 * 3600, python)
         if not found:
             raise NoHistory(f"No Traktor history file covers a recording starting {start:%Y-%m-%d %H:%M:%S} "
                             f"(looked in {HISTORY_GLOB}). Traktor saves one per session when it closes: quit "
@@ -606,8 +842,8 @@ def prepare(recording: str, history: str, start_text: str | None) -> tuple[list[
         if not path.exists():
             raise SystemExit(f"{path} does not exist")
     try:
-        plays = read_history(path)
-    except ET.ParseError as err:
+        plays = read_history(path, python)
+    except (ET.ParseError, OSError) as err:
         raise SystemExit(f"{path} isn't a readable Traktor history file ({err})")
     if not plays:
         raise SystemExit(f"{path} has no played tracks with start times. Export the session's history from "
@@ -634,8 +870,11 @@ def _cut(text: str | None, n: int) -> str:
     return text if len(text) <= n else text[: n - 1] + "…"
 
 
-def _runs(timeline: list[dict], field: str) -> list[str]:
+def _runs(timeline: list[dict], field: str, python: bool = False) -> list[str]:
     """Neighbouring segments with the same value merged: '0:00-8:00 Trance'."""
+    rs = _rs("runs", python, timeline, field)
+    if rs is not _NO:
+        return rs
     out = []
     for seg in timeline:
         v = seg.get(field)
@@ -646,17 +885,30 @@ def _runs(timeline: list[dict], field: str) -> list[str]:
     return [f"{a}-{b} {v}" for a, b, v in out if v]
 
 
-def summary(result: dict) -> str:
+def summary(result: dict, python: bool = False) -> str:
     """A readable report of an analysed DJ mix (with or without --tracklist), for the terminal."""
+    if (f := analysis._rust("mixes_summary", python)) is not None:
+        try:
+            return f(result)
+        except TypeError:
+            pass
     lines = [f"DJ mix: {Path(result['file']).name} ({result['duration']})", ""]
     if result.get("tracklist_skipped"):
         lines += [f"  No tracklist check: {result['tracklist_skipped']}", ""]
-    lines.append(f"  Genre      {_genres(result.get('dj_genre'))}")
+    top4 = lambda xs: ", ".join(f"{s['style']} {s['score']:.2f}" for s in (xs or [])[:4])  # noqa: E731
+    raw = top4(result.get("discogs_styles"))
     if result.get("dj_genre_uncorrected"):
-        lines.append(f"             without the psy limit: {_genres(result['dj_genre_uncorrected'])}")
-    styles = ", ".join(f"{s['style']} {s['score']:.2f}" for s in result.get("discogs_styles", [])[:4])
-    if styles:
-        lines.append(f"  Styles     {styles}  (as heard, no limit)")
+        lines.append(f"  Genre      {_genres(result.get('dj_genre'))}  (DJ genres, psy limited)")
+        if limited := top4(result.get("discogs_styles_limited")):
+            lines.append(f"  Styles     {limited}  (Discogs styles, psy limited)")
+        lines.append(f"  As heard   {_genres(result['dj_genre_uncorrected'])}  (no limit: sped up, the models hear"
+                     " psy in most music)")
+        if raw:
+            lines.append(f"             {raw}")
+    else:
+        lines.append(f"  Genre      {_genres(result.get('dj_genre'))}  (DJ genres)")
+        if raw:
+            lines.append(f"  Styles     {raw}  (Discogs styles)")
     tl = result.get("timeline", [])
     bpms = [s["bpm"] for s in tl if s.get("bpm")]
     if bpms:
@@ -744,8 +996,11 @@ def first_sound(mono: np.ndarray, sr: int = 44100) -> float:
     return float(loud[0]) / sr if len(loud) else 0.0
 
 
-def parse_offset(text: str | None) -> float:
+def parse_offset(text: str | None, python: bool = False) -> float:
     """--offset: '14', '14.5' or '0:14' -> seconds."""
+    rs = _rs("parse_offset", python, text)
+    if rs is not _NO:
+        return rs
     if not text:
         return 0.0
     try:
@@ -755,25 +1010,34 @@ def parse_offset(text: str | None) -> float:
     return sum(v * 60 ** i for i, v in enumerate(reversed(parts)))
 
 
-def anchor(result: dict) -> float:
+def anchor(result: dict, python: bool = False) -> float:
     """The moment in the recording that --offset (read off the finished video) refers to: the first
     track's start, or the first sound without a tracklist."""
+    rs = _rs("anchor", python, result) if isinstance(result, dict) else _NO
+    if rs is not _NO:
+        return rs
     tracks = (result.get("tracklist") or {}).get("tracks")
     return _seconds(tracks[0]["start"]) if tracks else result.get("first_sound_seconds", 0.0)
 
 
-def to_video(rec_seconds: float, start: float, offset: float) -> float:
+def to_video(rec_seconds: float, start: float, offset: float, python: bool = False) -> float:
     """A time in the recording -> the same moment in the video, where the music starts `offset` s in.
     Trimming the silence off the recording (as transcoding scripts often do) doesn't matter: both are counted from
     the same musical moment."""
+    rs = _rs("to_video", python, rec_seconds, start, offset)
+    if rs is not _NO:
+        return rs
     return max(0.0, rec_seconds - start + offset)
 
 
-def chapters(result: dict, offset: float) -> list[str]:
+def chapters(result: dict, offset: float, python: bool = False) -> list[str]:
     """YouTube chapter lines from the tracklist, for a video where the first track starts `offset`
     seconds in (the user reads that off the finished video). YouTube wants the first at 0:00, at least
     three, and each at least 10 s long, so very short plays are folded into the next chapter, and the
     video's own opening before the music becomes an "Intro" chapter."""
+    rs = _rs("chapters", python, result, offset) if isinstance(result, dict) else _NO
+    if rs is not _NO:
+        return rs
     report = result.get("tracklist")
     if not report:
         return []
@@ -795,8 +1059,11 @@ def chapters(result: dict, offset: float) -> list[str]:
     return [f"{fmt_time(at)} {name}" for at, name in marks] if len(marks) >= 3 else []
 
 
-def mood_energy(moods: dict | None, duration: float) -> np.ndarray | None:
+def mood_energy(moods: dict | None, duration: float, python: bool = False) -> np.ndarray | None:
     """Per second of the recording, how party / aggressive it sounds (mean of the two mood heads, 0-1)."""
+    rs = _rs("mood_energy", python, moods, duration)
+    if rs is not _NO:
+        return None if rs is None else np.frombuffer(rs, dtype=np.float64).copy()
     if not moods or not {"party", "aggressive"} <= set(moods):
         return None
     e = (moods["party"] + moods["aggressive"]) / 2
@@ -804,11 +1071,15 @@ def mood_energy(moods: dict | None, duration: float) -> np.ndarray | None:
 
 
 def highlights(short: np.ndarray, duration: float, n: int = 2, length: float = 40.0,
-               hop: float = 0.1, energy: np.ndarray | None = None, energy_weight: float = 0.0) -> list[dict]:
+               hop: float = 0.1, energy: np.ndarray | None = None, energy_weight: float = 0.0,
+               python: bool = False) -> list[dict]:
     """The n best stretches of `length` seconds for a social clip: loud, and starting where the music
     rises out of something quieter (a drop after a build or breakdown). From EBU short-term loudness.
     energy (mood_energy): each clip says how party / aggressive it sounds; energy_weight (LU for a clip that
     sounds fully so, default 0 = loudness only) adds it to the score."""
+    rs = _rs("highlights", python, short, duration, n, length, hop, energy, energy_weight)
+    if rs is not _NO:
+        return rs
     loud = np.where(np.isfinite(short), short, -70.0).astype(float)
     per_s = int(round(1 / hop))
     sec = loud[: len(loud) // per_s * per_s].reshape(-1, per_s).mean(axis=1)  # one value per second
@@ -837,8 +1108,17 @@ def highlights(short: np.ndarray, duration: float, n: int = 2, length: float = 4
     return [{k: v for k, v in p.items() if k != "_s"} for p in sorted(picked, key=lambda p: p["_s"])]
 
 
-def describe_highlights(result: dict, offset: float | None) -> None:
+def describe_highlights(result: dict, offset: float | None, python: bool = False) -> None:
     """Add video times and the tracks playing to result["highlights"] (in place)."""
+    rs = _rs("describe_highlights", python, result, offset) if isinstance(result, dict) else _NO
+    if rs is not _NO:
+        for h, (video, heard) in zip(result.get("highlights", []), rs):
+            if video is not None:
+                h["video"] = video
+            if heard:
+                heard = [{"name": n, "seconds": sec} for n, sec in heard]
+                h["track"], h["tracks"] = heard[0]["name"], heard
+        return
     lead = anchor(result)
     tracks = (result.get("tracklist") or {}).get("tracks", [])
     for h in result.get("highlights", []):
@@ -851,9 +1131,12 @@ def describe_highlights(result: dict, offset: float | None) -> None:
             h["track"], h["tracks"] = heard[0]["name"], heard  # track: the one heard longest, for older readers
 
 
-def tracks_heard(tracks: list[dict], a: float, b: float) -> list[dict]:
+def tracks_heard(tracks: list[dict], a: float, b: float, python: bool = False) -> list[dict]:
     """The tracks playing between a and b seconds of the mix, the one heard longest first: [{name, seconds}].
     Each track plays from its start to the next track's start (a blend counts for the new track)."""
+    rs = _rs("tracks_heard", python, tracks, a, b)
+    if rs is not _NO:
+        return [{"name": n, "seconds": sec} for n, sec in rs]
     starts = [_seconds(t["start"]) for t in tracks]
     out = []
     for i, t in enumerate(tracks):

@@ -110,3 +110,63 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
   more raised IndexError and the whole unload failed, and "²" (a digit, not a decimal) raised ValueError. Now only
   1-7 (`isdecimal()`) get a name, anything else is shown as it is. Test: `tests/test_tempo_unload_colours.py`
   (both sides).
+- **A mix track's speed hung on an inf or negative BPM (2026-11-28, stage 12a-1a).** `tracklist._speed` halved
+  or doubled played / own BPM until it sat in 0.7-1.4: a Traktor BPM of `inf` (float() takes it) made the ratio 0
+  and a negative one made it negative, and the doubling loop never ended, so `analyze --tracklist` hung. A NaN BPM
+  gave a NaN speed, which `_off_key` then failed on (int(round(nan))). Now anything but a positive finite ratio is
+  no speed. Test: `tests/test_tracklist_speed_ties.py` (both sides).
+- **Tied styles in a mix track's "mixing" line came out in a build-dependent order (2026-11-28, stage 12a-1a).**
+  `mixing_effect` took numpy's default argsort (introsort, not stable) over 400 styles, so styles with the same
+  change could be named in a different order by another numpy version or CPU. Now a stable sort: ties in class
+  order (the highest index first among the ups, as the reversed order gives). Same test.
+- **One odd attribute in a Traktor history file stopped the whole mix lookup (2026-11-29, stage 12b-1).**
+  `read_history` read STARTDATE, DURATION, DECK and BPM outside its `try`, which caught only `ValueError` (a
+  date past 9999 raises `OverflowError`), and `find_history` caught only `ParseError`. So one unreadable value, a
+  NaN/inf/huge DURATION (later in `_overlap`), an unreadable file or a folder named like one in History stopped
+  `analyze --tracklist auto` with a traceback. The same held for impossible dates in a name: `Recording_2026-13-01_…`
+  (`recording_start`) or `history_2026y02m30d_…` (`find_history`) raised `ValueError`. Now such a play is left out,
+  a bad BPM reads as none, an impossible name date is no date, `find_history` passes over files it can't read
+  (`OSError` too), and `prepare` turns an unreadable `--tracklist` file into its message. Fixed in Python and Rust.
+  Tests: `tests/test_history_find.py` (both sides).
+- **A library under a path with `#` or `?` read as empty (fixed 2026-11, stage 12b-2).** mixreport's
+  `_library_keys`, tracklist's `_library`, web's `played_tracks` and two Lexicon reads opened SQLite as
+  `file:<path>?mode=ro`. In a URI a `#` or `?` ends the file name, so a data folder such as `DJ #2` opened another
+  (empty) file: no tracks found, or "no such table". Now `collection.ro_uri` builds the URI from `Path.as_uri()`
+  (percent-encoded), on both sides. Test: `tests/test_ro_uri.py`; the `mixreport` gate step reads a library copy
+  under `lib#1?x`.
+- **Rust's JSON reader took `\u+041` (fixed 2026-11, stage 12b-2; Rust only).** `store::pyjson` read a `\u` escape
+  with `u32::from_str_radix`, which accepts a leading `+`; Python's scanner wants four hex digits and raises. Now
+  each digit is checked. Test: `pyjson`'s unit tests; the `mixreport` gate step has such a file.
+- **A NaN style score made Rust's sort panic (fixed 2026-11, stage 12b-3; Rust only).** `analysis::top_styles` and
+  `dj_genre` sorted with `partial_cmp(..).unwrap_or(Equal)`, which is not a total order with a NaN, and Rust's sort
+  may panic on that (a groove with a NaN BPM gives NaN adjusted scores). Now they sort with `analysis::desc` (total,
+  -0.0 equal to 0.0), and a score dict with a NaN runs Python's code, because CPython's order for NaN keys isn't
+  reproduced. Test: `tests/test_groove_rust.py::test_nan_score_does_not_panic`. Still with the same pattern, not
+  on this route: pipeline.rs (lines ~518, ~803, `unwrap_or(Equal)`), mixtools.rs (~894, 908, 1109, 1195),
+  mixes.rs (~367, 674) and tempo.rs (~51) with `unwrap()`/`expect` (a NaN panics there), tempo.rs ~269 and
+  py/rekordbox.rs ~95.
+- **A tempo-view folder whose name isn't a number crashed the tracklist check (fixed 2026-11, stage 12b-4; both
+  sides).** `tracklist._sound_references` matched `at-([\d.]+)` and called `float()` on it, so a folder such as
+  `at-1.2.3` (with a cache.db) raised ValueError. Now such a name is skipped (Python's regex wants one dot at most,
+  Rust's `mixes::views` likewise). Test: `tests/test_tracklist_check.py`; the `tracklist-check` gate step has one.
+- **A segment led by a play with no title and no path crashed `_rejudge_genres` (fixed 2026-11, stage 12b-4; both
+  sides).** `Path(p.get("path", "")).stem` got None for a history entry without a location. Now
+  `Path(p.get("path") or "")`, an empty name. Test: `tests/test_tracklist_check.py`.
+- **A rejudged mix with no BPM said "at None BPM" (fixed 2026-11, stage 12b-4; both sides).** When every sped-up
+  track's slot was too short at the fitted blend lag, `genre_basis.dj_genre` read "the mix as heard at None BPM".
+  Now the BPM part is left out. Test: `tests/test_tracklist_check.py`.
+- **`_in_view` left `analysis.STRETCH` as the view's and wrote the view's collection.db (fixed 2026-11, stage
+  12b-4; both sides).** It called `tempo.view_db`, which adds missing columns to (or creates) the view's
+  collection.db and fills STRETCH, and restored only the cache and DB paths. Now it reads the stretch ratios
+  read-only and restores STRETCH; Rust passes the view's cache.db and version in directly and changes no global.
+  Test: `tests/test_tracklist_check.py::test_in_view_restores_stretch_and_writes_nothing`.
+- **`clips` crashed with a traceback on odd input (fixed 2026-11, stage 12b-6; both sides).** An analysis that
+  wasn't a dict, had `highlights` that weren't a list of dicts, a video time not `start-end`, or bytes that weren't
+  UTF-8 raised AttributeError/ValueError; now a SystemExit naming the file ("can't read"). ffprobe's "nan"/"inf"
+  passed as a length (every clip then "fit"); now "no duration". ffmpeg output that isn't UTF-8 (`-encoders`,
+  ffprobe) raised UnicodeDecodeError; now decoded with errors="replace". A partial last raw frame made numpy's
+  reshape fail; only whole frames count now. A folder named like a preview (`clip-1.mp4`) made the cleanup fail;
+  it is kept. Tests: `tests/test_clips_main.py`.
+- **`clips describe` took a folder named like a video for a clip (fixed 2026-11, stage 12b-7; both sides).** In a
+  folder of clips, a subfolder such as `old.mov` passed the extension test and ffmpeg then failed on it ("can't
+  read the sound of old.mov"). Only files count now. Test: `tests/test_clipdesc_main.py::test_clip_files_order`.

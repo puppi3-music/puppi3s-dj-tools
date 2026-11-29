@@ -18,7 +18,7 @@ fn boxed(e: PyErr) -> BoxError {
     Box::new(e)
 }
 
-fn value_to_py<'py>(py: Python<'py>, v: &Value) -> PyResult<Bound<'py, PyAny>> {
+pub(crate) fn value_to_py<'py>(py: Python<'py>, v: &Value) -> PyResult<Bound<'py, PyAny>> {
     Ok(match v {
         Value::Null => py.None().into_bound(py),
         Value::Int(i) => i.into_pyobject(py)?.into_any(),
@@ -28,7 +28,7 @@ fn value_to_py<'py>(py: Python<'py>, v: &Value) -> PyResult<Bound<'py, PyAny>> {
     })
 }
 
-fn value_from_py(v: &Bound<'_, PyAny>) -> PyResult<Value> {
+pub(crate) fn value_from_py(v: &Bound<'_, PyAny>) -> PyResult<Value> {
     Ok(if v.is_none() {
         Value::Null
     } else if let Ok(b) = v.cast::<PyBytes>() {
@@ -169,7 +169,7 @@ pub fn cache_prune(con: &Bound<'_, PyAny>, version: &str, missing_for_good: &Bou
 
 // ---- Python's JSON ---------------------------------------------------------------------------------------------
 
-fn py_to_json(v: &Bound<'_, PyAny>) -> PyResult<Json> {
+pub(crate) fn py_to_json(v: &Bound<'_, PyAny>) -> PyResult<Json> {
     Ok(if v.is_none() {
         Json::Null
     } else if let Ok(b) = v.cast::<PyBool>() {
@@ -194,7 +194,7 @@ fn py_to_json(v: &Bound<'_, PyAny>) -> PyResult<Json> {
     })
 }
 
-fn json_to_py<'py>(py: Python<'py>, j: &Json) -> PyResult<Bound<'py, PyAny>> {
+pub(crate) fn json_to_py<'py>(py: Python<'py>, j: &Json) -> PyResult<Bound<'py, PyAny>> {
     Ok(match j {
         Json::Null => py.None().into_bound(py),
         Json::Bool(b) => PyBool::new(py, *b).to_owned().into_any(),
@@ -243,7 +243,7 @@ fn read_f64(obj: &Bound<'_, PyAny>) -> PyResult<Vec<f64>> {
     buf.to_vec(obj.py())
 }
 
-fn scores_from_dict(d: &Bound<'_, PyDict>) -> PyResult<Vec<(String, f64)>> {
+pub(crate) fn scores_from_dict(d: &Bound<'_, PyDict>) -> PyResult<Vec<(String, f64)>> {
     d.iter().map(|(k, v)| Ok((k.extract::<String>()?, v.extract::<f64>()?))).collect()
 }
 
@@ -349,7 +349,11 @@ pub fn label_scores<'py>(py: Python<'py>, effnet_classes: Vec<String>, effnet_me
 #[pyfunction]
 #[pyo3(signature = (scores, n=5, min_score=0.05))]
 pub fn top_styles<'py>(py: Python<'py>, scores: &Bound<'py, PyDict>, n: usize, min_score: f64) -> PyResult<Bound<'py, PyList>> {
-    let out = analysis::top_styles(&scores_from_dict(scores)?, n, min_score);
+    let sc = scores_from_dict(scores)?;
+    if analysis::has_nan(&sc) {
+        return Err(pyo3::exceptions::PyTypeError::new_err("a NaN score: Python's sort order"));
+    }
+    let out = analysis::top_styles(&sc, n, min_score);
     let items = out.into_iter().map(|(s, p, v)| {
         let d = PyDict::new(py);
         d.set_item("style", s)?;
@@ -391,7 +395,11 @@ impl GenreRules {
     /// dj_genre(scores, bpm, top) -> [{"genre", "score"[, "note"]}].
     #[pyo3(signature = (scores, bpm=None, top=3))]
     fn dj_genre<'py>(&self, py: Python<'py>, scores: &Bound<'py, PyDict>, bpm: Option<f64>, top: usize) -> PyResult<Bound<'py, PyList>> {
-        let out = analysis::dj_genre(&scores_from_dict(scores)?, bpm, &self.0, top);
+        let sc = scores_from_dict(scores)?;
+        if analysis::has_nan(&sc) {
+            return Err(pyo3::exceptions::PyTypeError::new_err("a NaN score: Python's sort order"));
+        }
+        let out = analysis::dj_genre(&sc, bpm, &self.0, top);
         let items = out.into_iter().map(|g| {
             let d = PyDict::new(py);
             d.set_item("genre", g.genre)?;

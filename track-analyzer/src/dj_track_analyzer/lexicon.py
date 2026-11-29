@@ -159,7 +159,7 @@ def backup(tag: str) -> str:
         raise SystemExit(f"Lexicon's library isn't at {LIBRARY}; not changing anything without a backup.")
     BACKUPS.mkdir(parents=True, exist_ok=True)
     dest = BACKUPS / f"main.db.{tag}-{time.strftime('%Y%m%d-%H%M%S')}"
-    src = sqlite3.connect(f"file:{LIBRARY}?mode=ro", uri=True)
+    src = sqlite3.connect(collection.ro_uri(LIBRARY), uri=True)
     try:
         with sqlite3.connect(dest) as out:
             src.backup(out)
@@ -341,7 +341,7 @@ def _restore(remembered: dict, now: list, python: bool = False) -> tuple[dict, i
 def known_paths(db: Path = LIBRARY) -> set[str]:
     """Every file Lexicon's library holds (archived too), as our databases write paths. Read-only: works
     without the Local API and while Lexicon runs."""
-    con = sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True)
+    con = sqlite3.connect(collection.ro_uri(db), uri=True)
     try:
         return {p for (loc,) in con.execute("SELECT location FROM Track") for p in _paths(loc)}
     finally:

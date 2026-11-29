@@ -1755,7 +1755,7 @@ def played_tracks(tracks: list[dict]) -> dict:
 
     if not collection.NATIVE_DB.exists():
         return {}
-    con = sqlite3.connect(f"file:{collection.NATIVE_DB}?mode=ro", uri=True)
+    con = sqlite3.connect(collection.ro_uri(collection.NATIVE_DB), uri=True)
     try:
         rows = con.execute("SELECT path, lower(coalesce(artist, '')), lower(coalesce(title, '')), hype, traktor_color, color FROM tracks").fetchall()
     finally:

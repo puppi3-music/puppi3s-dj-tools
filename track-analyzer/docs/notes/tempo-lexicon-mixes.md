@@ -35,6 +35,25 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
   first track's start (`anchor()`; `first_sound_seconds` without a tracklist) + offset, offset read off the
   finished video by the user (required for --chapters; never guessed from the audio); highlights from 1 s means
   of EBU short-term loudness, level + 0.5·rise (capped 8 LU), windows touching < −45 LUFS skipped. Missing data → SystemExit saying how to get it.
+  In Rust (crates/library `mixes.rs`, docs/RUST.md stage 12a): the key/placing parts and `_runs`, `parse_offset`,
+  `anchor`, `to_video`, `chapters`, `mood_energy`, `highlights`, `describe_highlights`, `tracks_heard`; each takes
+  `python=True` (the reference), and input Rust doesn't take runs in Python. `highlights` relies on numpy's
+  pairwise-sum `mean`: a numpy change there would show in the `tracklist` gate step.
+  The pure parts of mixreport.py, clips.py, clipdesc.py and standalone.py's helpers are in `mixtools.rs` (stage
+  12a-2a), the same way (`python=True`; gate step `mixtools`); `mixreport.summarise(mixes)` is `report` without
+  `load`. Their I/O (loading, the library reads, ffmpeg, Demucs) stays Python's. standalone's
+  `bands`, `_stretch`, `Mix` and `_nnls` (scipy's nnls) are in `standalone.rs` (stage 12a-2b-1; gate step
+  `standalone`, synthetic audio): values to float rounding, decisions equal. `find` itself (from the tracks on) is in `standalone_find.rs`
+  (stage 12a-2b-2): load/load_stems/split/grid/say hook back into Python; `find(python=True)` is the reference.
+  Stage 12b (12b-1 to 12b-7) moved the rest of the Mixes routes to Rust: tracklist's history reads and `check`
+  (the mix's measuring and groove windows on threads, `_mix_steps`), mixreport's `load`/`report`, clips (same ffmpeg
+  argv) and clipdesc (`decode`, `Recording.match` via realfft, `describe`, `save`). Each keeps `python=True` as the
+  reference. Python keeps argparse, `jobs.py`, `web.played_tracks`, `NoHistory` and the ffmpeg/ffprobe binaries.
+  Stage 12 closing run (2026-11-29): steps tracklist, tracklist-history, tracklist-check, mixtools, mixreport,
+  clips, groove, standalone and clipdesc all identical; `tracklist-real` 15 of 15 mixes identical; `standalone-real`
+  14 of 15, the one miss being the accepted near-silent bar at 2096.75 s of Recording_2026-11-23 (-37.4 vs -37.2 dB,
+  ill-conditioned NNLS, see docs/RUST.md); pytest 413 passed, 6 skipped. The real gates crash on a recording that
+  vanishes mid-run (an external drive dropping out), so keep the drive connected directly.
 - `standalone.py` (`result.standalone`, with a tracklist; off with `--no-standalone`): long blends that work as
   their own track. Each original is lined up with the mix (speed searched ±1.5% around played/own BPM, lineup
   points every 12 s, ≥60% agreeing to 1 s), then each bar of a change is unmixed by NNLS on a 96-band log

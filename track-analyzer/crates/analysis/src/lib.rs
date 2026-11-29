@@ -3,6 +3,7 @@
 //! small helpers (BPM folding and rounding, Camelot, times). Plain Rust; numpy's and Python's exact steps are in
 //! [`np`].
 
+pub mod groove;
 pub mod np;
 #[cfg(feature = "core")]
 pub mod pipeline;
@@ -205,7 +206,7 @@ pub fn split_style(label: &str) -> (&str, &str) {
 /// `min_score`: (style, parent genre, score to 3 places).
 pub fn top_styles(scores: &[(String, f64)], n: usize, min_score: f64) -> Vec<(String, String, f64)> {
     let mut sorted: Vec<&(String, f64)> = scores.iter().collect();
-    sorted.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    sorted.sort_by(|a, b| desc(a.1, b.1));
     let mut out = Vec::new();
     for (label, score) in sorted.into_iter().take(n) {
         if !out.is_empty() && *score < min_score {
@@ -215,6 +216,19 @@ pub fn top_styles(scores: &[(String, f64)], n: usize, min_score: f64) -> Vec<(St
         out.push((style.to_owned(), parent.to_owned(), py_round(*score, 3)));
     }
     out
+}
+
+/// A total order, high to low, with -0.0 equal to 0.0 (so ties keep their order as in Python). A NaN sorts first
+/// here, which is not where CPython's sort puts it: callers with NaN scores run Python's code (`has_nan`); this
+/// only keeps the sort from panicking (Rust's sort may panic on an order that isn't total, docs/notes/bugs.md).
+pub fn desc(a: f64, b: f64) -> std::cmp::Ordering {
+    let z = |v: f64| if v == 0.0 { 0.0 } else { v };
+    z(b).total_cmp(&z(a))
+}
+
+/// Whether a score is NaN (top_styles and dj_genre then run in Python).
+pub fn has_nan(scores: &[(String, f64)]) -> bool {
+    scores.iter().any(|s| s.1.is_nan())
 }
 
 /// One DJ genre rule of dj_genres.json: its groups of Discogs styles (one of each group is needed) and BPM range.
@@ -277,10 +291,7 @@ pub fn dj_genre(scores: &[(String, f64)], bpm: Option<f64>, rules: &[Rule], top:
     }
     // sort(reverse=True) of (score, name, fit) tuples
     out.sort_by(|a, b| {
-        b.0.partial_cmp(&a.0)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| b.1.cmp(a.1))
-            .then_with(|| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal))
+        desc(a.0, b.0).then_with(|| b.1.cmp(a.1)).then_with(|| desc(a.2, b.2))
     });
     let best = out.first().map_or(0.0, |o| o.0);
     out.iter()

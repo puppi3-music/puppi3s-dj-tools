@@ -59,14 +59,15 @@ import numpy as np
 # signals): the mels in float steps, EffNet's embeddings and the key's strength in absolute value.
 TOL = {"mel": 1, "effnet": 1e-5, "key": 1e-5}
 STEPS = ("loudness", "mono", "resample", "linear", "decode", "mel", "effnet", "nets", "key", "bpm", "keycnn", "groove",
-         "glue", "cache", "analyze", "tags", "ml", "train", "cv", "nml", "rb", "tempo")
+         "glue", "cache", "analyze", "tags", "ml", "train", "cv", "nml", "rb", "tempo", "tracklist", "tracklist-history", "tracklist-check", "tracklist-real", "mixtools", "mixreport", "clips", "clipdesc", "groove", "standalone", "standalone-real")
 # keycnn / groove (docs/RUST.md stage 3): the Rust spectrogram and every groove feature within FEAT_TOL of the reference
 # (relative above 1), the same KeyCNN key. FEATURE_STATS=<file> appends each file's largest differences as JSON lines.
 FEAT_TOL = 1e-5
 FEATURE_STEPS = {"keycnn", "groove", "glue"}
 # glue / cache (docs/RUST.md stage 4a): identical, no tolerance. cache needs no audio and runs once, in this process.
-STAGE4_STEPS = {"glue", "cache", "analyze", "tags", "ml", "train", "cv", "nml", "rb", "tempo"}  # no test signals here (tags makes its own files)
-SLOW_STEPS = {"analyze", "cv"}  # only when asked for: analyze runs the whole analysis three times per file; cv
+STAGE4_STEPS = {"glue", "cache", "analyze", "tags", "ml", "train", "cv", "nml", "rb", "tempo", "tracklist", "tracklist-history", "tracklist-check", "tracklist-real", "mixtools", "mixreport", "clips", "clipdesc", "groove", "standalone", "standalone-real"}  # no test signals here (tags makes its own files)
+SLOW_STEPS = {"analyze", "cv", "standalone-real", "tracklist-real"}  # only when asked for: analyze runs the whole analysis three times per file;
+# standalone-real standalone.find twice on every saved mix (minutes each); cv
 # (dsp/check_cv.py) the colour candidates and genre training on the real data, minutes
 # Test files for decoding: (name, ffmpeg output options, rate, channels). AAC, Vorbis and Opus come out of
 # current FFmpeg's rewritten decoders about 1 in 10 million different (stage 0): printed, not counted.
@@ -1124,7 +1125,7 @@ def files(paths: list[str], steps, workers: int, mix_workers: int) -> int:
 
 # ---- analyze (stage 4b) ----------------------------------------------------------------------------------------
 
-PLANTS = ("float", "order", "digit", "row", "tag-byte", "tag-read", "ml-value", "ml-bit", "train-bit", "train-index", "train-tol", "cv-worse", "nml-read", "nml-text", "nml-write", "nml-backup", "nml-hype", "nml-cues", "nml-tracks", "nml-offset", "rb-read", "rb-write", "rb-anlz", "rb-plan", "tempo-report", "lex-plan", "tempo-nml")
+PLANTS = ("float", "order", "digit", "row", "tag-byte", "tag-read", "ml-value", "ml-bit", "train-bit", "train-index", "train-tol", "cv-worse", "nml-read", "nml-text", "nml-write", "nml-backup", "nml-hype", "nml-cues", "nml-tracks", "nml-offset", "rb-read", "rb-write", "rb-anlz", "rb-plan", "tempo-report", "lex-plan", "tempo-nml", "tracklist-key", "highlight-rank", "tracklist-history", "tracklist-check", "tracklist-real", "mixtools-text", "mixreport", "groove", "standalone-math", "standalone-find", "clips", "clipdesc")
 TEMPO_VIEW_BPM = 145.0
 
 
@@ -1272,10 +1273,11 @@ def main() -> None:
                     help="only these steps (default: all but analyze)")
     ap.add_argument("--tempo-tracks", type=int, default=20, help="analyze: tracks also checked through a tempo view (default 20)")
     ap.add_argument("--plant", choices=PLANTS, help="analyze (float, order, digit, row), tags (tag-byte, tag-read) or ml "
-                    "(ml-value, ml-bit) or train (train-bit, train-index, train-tol) or cv (cv-worse) or nml (nml-read, nml-text, nml-write, nml-backup, nml-hype, nml-cues, nml-tracks, nml-offset) or rb (rb-read, rb-write, rb-anlz, rb-plan) or tempo (tempo-report, lex-plan, tempo-nml): plant this "
+                    "(ml-value, ml-bit) or train (train-bit, train-index, train-tol) or cv (cv-worse) or nml (nml-read, nml-text, nml-write, nml-backup, nml-hype, nml-cues, nml-tracks, nml-offset) or rb (rb-read, rb-write, rb-anlz, rb-plan) or tempo (tempo-report, lex-plan, tempo-nml) or tracklist (tracklist-key, highlight-rank) or tracklist-history (tracklist-history) or tracklist-real (tracklist-real) or mixtools (mixtools-text) or mixreport (mixreport) or groove (groove) or standalone (standalone-math, standalone-find) or clips (clips) or clipdesc (clipdesc) or standalone-real (standalone-find): plant this "
                     "difference in the Rust result (a check of the check)")
     ap.add_argument("--workers", type=int, help="processes for tracks (default 6; 2 with nets: ~5 GB each)")
     ap.add_argument("--stems", metavar="DIR", help="also every *.stem.mp4 under DIR: the Rust decoder against PyAV")
+    ap.add_argument("--mixes", type=int, help="standalone-real, tracklist-real: only the first N saved mixes (default all)")
     ap.add_argument("--mix-workers", type=int, help="processes for files over 12 minutes (default 2, ~1.3 GB each; 1 with nets)")
     args = ap.parse_args()
     nets = bool({"nets", "analyze"} & set(args.steps))  # every model (twice with nets: one copy per TensorFlow)
@@ -1326,6 +1328,50 @@ def main() -> None:
         import check_rekordbox
 
         bad += check_rekordbox.check(args.plant if args.plant in check_rekordbox.PLANTS else None)
+    if "tracklist" in args.steps:  # stage 12a-1a: tracklist.py's pure parts on inputs from the saved mixes
+        import check_tracklist
+
+        bad += check_tracklist.check(args.plant if args.plant in check_tracklist.PLANTS else None)
+    if "tracklist-history" in args.steps:  # stage 12b-1: tracklist.py's history reads, Rust vs python=True
+        import check_tracklist
+
+        bad += check_tracklist.check_history(args.plant if args.plant in check_tracklist.HISTORY_PLANTS else None)
+    if "tracklist-check" in args.steps:  # stage 12b-4: tracklist.check after place, and summary
+        import check_tracklist
+
+        bad += check_tracklist.check_check(args.plant if args.plant in check_tracklist.CHECK_PLANTS else None)
+    if "tracklist-real" in args.steps:  # stage 12b-5: a mix's steps (MixPool, groove, headline, check) on the real mixes
+        import check_tracklist
+
+        bad += check_tracklist.check_real(args.plant if args.plant in check_tracklist.REAL_PLANTS else None, args.mixes)
+    if "mixtools" in args.steps:  # stage 12a-2a: mixreport/clips/clipdesc/standalone's pure parts on the saved mixes
+        import check_mixtools
+
+        bad += check_mixtools.check(args.plant if args.plant in check_mixtools.PLANTS else None)
+    if "mixreport" in args.steps:  # stage 12b-2: mixreport's load, _library_keys and report end to end
+        import check_mixreport
+
+        bad += check_mixreport.check(args.plant if args.plant in check_mixreport.PLANTS else None)
+    if "clips" in args.steps:  # stage 12b-6: clips.main (stand-in ffmpeg, then the real one on a synthetic video)
+        import check_clips
+
+        bad += check_clips.check(args.plant if args.plant in check_clips.PLANTS else None)
+    if "clipdesc" in args.steps:  # stage 12b-7: clips describe (real recordings decoded, clips cut by ffmpeg)
+        import check_clipdesc
+
+        bad += check_clipdesc.check(args.plant if args.plant in check_clipdesc.PLANTS else None)
+    if "groove" in args.steps:  # stage 12b-3: groove_genre's mix side, groove_measure's driver and groove_headline
+        import check_groove
+
+        bad += check_groove.check(args.plant if args.plant in check_groove.PLANTS else None)
+    if "standalone" in args.steps:  # stage 12a-2b-1: standalone.py's bands, Mix and nnls on made-up audio
+        import check_standalone
+
+        bad += check_standalone.check(args.plant if args.plant in check_standalone.PLANTS else None)
+    if "standalone-real" in args.steps:  # stage 12a-2b-2: standalone.find on the real mixes, Rust vs python=True
+        import check_standalone
+
+        bad += check_standalone.check_real(args.plant if args.plant in check_standalone.PLANTS else None, args.mixes)
     if "tempo" in args.steps:  # stage 11a: tempo's reports and Lexicon's plans on a view made from the normal library
         import check_tempo
 

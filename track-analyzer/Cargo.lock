@@ -2159,6 +2159,8 @@ dependencies = [
  "ml",
  "nets",
  "pyo3",
+ "rayon",
+ "realfft",
  "store",
  "tags",
 ]

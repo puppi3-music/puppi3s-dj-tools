@@ -105,6 +105,18 @@ def _key_mode(chroma_mean):
 
 
 # --------------------------------------------------------------------------- per-window features
+def _rust_fn(name: str, python: bool = False):
+    """track_analyzer_dsp.<name> (crates/analysis groove.rs, docs/RUST.md stage 12b-3), or None with python=True or
+    without it."""
+    if python:
+        return None
+    try:
+        import track_analyzer_dsp
+    except ImportError:
+        return None
+    return getattr(track_analyzer_dsp, name, None)
+
+
 def _rust_window():
     """track_analyzer_dsp.groove_window (crates/features, docs/RUST.md stage 3), or None without it."""
     try:
@@ -173,8 +185,16 @@ def analyze_window(y: np.ndarray, bpm_hint: float | None = None, python: bool = 
 
 
 # --------------------------------------------------------------------------- breakdowns
-def find_breakdowns(y: np.ndarray, bpm: float, min_bars: int = 4, thresh: float = 0.3) -> dict:
-    """Stretches where kick-band energy drops below `thresh` x median, measured in bars."""
+def find_breakdowns(y: np.ndarray, bpm: float, min_bars: int = 4, thresh: float = 0.3, python: bool = False) -> dict:
+    """Stretches where kick-band energy drops below `thresh` x median, measured in bars. In Rust when the module has
+    it (scipy's filter as its coefficients, sosfilt step for step); python=True is scipy's."""
+    if (rust := _rust_fn("groove_find_breakdowns", python)) is not None:
+        try:
+            out = rust(np.ascontiguousarray(y, dtype=np.float32), float(bpm), int(min_bars), float(thresh))
+            out["runs"] = [tuple(r) for r in out["runs"]]
+            return out
+        except TypeError:
+            pass
     from scipy import signal
 
     sr = SR // 2
@@ -209,12 +229,16 @@ def window_starts(n_samples: int, window: float = 30.0, stride: int = 1) -> list
 
 
 def analyze(src, window: float = 30.0, stride: int = 1, bpm_hint: float | None = None, progress=None,
-            run=None) -> dict:
+            run=None, python: bool = False) -> dict:
     """Analyze a file path or mono float32 array at 22,050 Hz.
     stride=2 analyzes every 2nd window (about twice as fast, same conclusions on long mixes).
     run(starts, n) -> analyze_window results in the starts' order (windows y[s:s + n]), for running them
-    elsewhere (the analyzer's process pool); default: one after another here."""
+    elsewhere (the analyzer's process pool); default: in Rust on threads (progress after each batch) when the
+    module has it, else one after another here."""
     y = load_audio(src) if isinstance(src, str) else np.asarray(src, dtype=np.float32)
+    if run is None and (rust := _rust_fn("groove_analyze", python)) is not None:
+        return rust(np.ascontiguousarray(y, dtype=np.float32), float(window), int(stride),
+                    float(bpm_hint) if bpm_hint else None, progress)
     n = int(window * SR)
     starts = window_starts(len(y), window, stride)
     if run is not None:
@@ -227,10 +251,17 @@ def analyze(src, window: float = 30.0, stride: int = 1, bpm_hint: float | None =
                 progress(k + 1, len(starts))
     for f, w0 in zip(wins, starts):
         f["t"] = w0 / SR
-    return dict(windows=wins, summary=summarize(wins, y))
+    return dict(windows=wins, summary=summarize(wins, y, python=python))
 
 
-def summarize(wins: list, y: np.ndarray | None = None) -> dict:
+def summarize(wins: list, y: np.ndarray | None = None, python: bool = False) -> dict:
+    """The mix's summary from its windows (y: the audio, for the duration and breakdowns). In Rust when the module
+    has it (gallop_profile within 1e-12: its 48-point FFT isn't pocketfft's); python=True is numpy's."""
+    if (rust := _rust_fn("groove_summarize", python)) is not None:
+        try:
+            return rust(wins, None if y is None else np.ascontiguousarray(y, dtype=np.float32))
+        except TypeError:
+            pass
     kl = np.median([w["kick_level"] for w in wins])
     G = [w for w in wins if w["kick_level"] > 0.5 * kl and w["kick_contrast"] > 2.0] or wins
     med = lambda k, src=G: float(np.median([w[k] for w in src]))
@@ -249,7 +280,7 @@ def summarize(wins: list, y: np.ndarray | None = None) -> dict:
         minor_share=float(np.mean([w["minor"] for w in wins])), melodic_ratio=med("melodic_ratio", wins),
     )
     if y is not None:
-        br = find_breakdowns(y, bpm)
+        br = find_breakdowns(y, bpm, python=python)
         L = np.array([r[1] for r in br["runs"]]) if br["runs"] else np.array([], dtype=int)
         out.update(
             breakdowns=len(L), breakdown_median_bars=float(np.median(L)) if len(L) else 0.0,
@@ -346,13 +377,18 @@ ALIASES = {
 }
 
 
-def genre_evidence(f: dict, model_scores: dict | None = None, floor: float = 0.15) -> dict:
+def genre_evidence(f: dict, model_scores: dict | None = None, floor: float = 0.15, python: bool = False) -> dict:
     """Score each genre from measured structure, optionally re-weighting a model's scores.
 
     Returns {"fits": {genre: {fit, tempo_fit, reasons}}, "ranking": [...], "label": {...},
              "adjusted_model_scores": {...} (if model_scores given)}.
     A model score is multiplied by floor + (1 - floor) * fit, so a style the audio clearly
-    contradicts (no gallop -> psytrance) is pushed down but never deleted outright."""
+    contradicts (no gallop -> psytrance) is pushed down but never deleted outright. In Rust when the module has it."""
+    if (rust := _rust_fn("groove_evidence", python)) is not None:
+        try:
+            return rust(f, model_scores or None, float(floor))
+        except TypeError:
+            pass
     fits = {}
     for g, spec in GENRES.items():
         lo, hi = spec["bpm"]
@@ -391,9 +427,15 @@ WHY_DEMOTED = 0.5      # a model style counts as demoted when the evidence keeps
 WHY_MIN_SCORE = 0.1    # ... and the model gave it at least this much
 
 
-def why(ev: dict, model_scores: dict | None = None) -> list[str]:
+def why(ev: dict, model_scores: dict | None = None, python: bool = False) -> list[str]:
     """Short explanation: the label's strongest reasons, then each model style the evidence pushed down with the
-    checks that failed it most, e.g. "Psy-Trance demoted 0.56 -> 0.09: 16th-note bass gallop 0.24 (psy needs about 0.5+)"."""
+    checks that failed it most, e.g. "Psy-Trance demoted 0.56 -> 0.09: 16th-note bass gallop 0.24 (psy needs about 0.5+)".
+    In Rust when the module has it."""
+    if (rust := _rust_fn("groove_why", python)) is not None:
+        try:
+            return rust(ev, model_scores or None)
+        except TypeError:
+            pass
     from ..analysis import split_style
 
     top = ev["label"]["category"]
