@@ -59,6 +59,12 @@ def python_only():
     return python_only()
 
 
+def _settings() -> str:
+    from .traktor import _settings
+
+    return _settings()
+
+
 def _rs(name: str, python: bool, *args):
     """crates/library's version of a function here, or _NO with python=True, inside python_only(), on a module built
     before stage 10, or where Rust leaves it to pyrekordbox (NotImplementedError: any read it can't do the same)."""
@@ -78,6 +84,8 @@ def _rs(name: str, python: bool, *args):
 
 def default_dirs() -> list[Path]:
     """Rekordbox's own folder (holding master.db and share/) on this computer."""
+    if (rs := _rs("default_dirs", False)) is not _NO:
+        return [Path(d) for d in rs]
     if sys.platform == "win32":
         appdata = os.environ.get("APPDATA")
         return [Path(appdata) / "Pioneer" / "rekordbox"] if appdata else []
@@ -85,16 +93,22 @@ def default_dirs() -> list[Path]:
 
 
 def auto_database() -> Path | None:
+    if (rs := _rs("auto_database", False)) is not _NO:
+        return Path(rs) if rs else None
     return next((d / DB_NAME for d in default_dirs() if (d / DB_NAME).is_file()), None)
 
 
 def chosen_database() -> Path | None:
+    if (rs := _rs("chosen_database", False, _settings())) is not _NO:
+        return Path(rs) if rs else None
     p = app_setting(DB_SETTING)
-    return Path(p) if p else None
+    return Path(p) if isinstance(p, str) and p else None  # a number there crashed Path() before 13-1
 
 
 def check_database(path: str) -> Path:
     """A path typed, pasted or picked as Rekordbox's database: master.db (or the rekordbox folder holding it)."""
+    if isinstance(path, str) and (rs := _rs("check_database", False, path)) is not _NO:
+        return Path(rs)
     if not str(path or "").strip():
         raise ValueError("Give the path of Rekordbox's master.db.")
     p = Path(os.path.expanduser(path.strip().strip('"').strip("'").strip()))
@@ -110,12 +124,16 @@ def check_database(path: str) -> Path:
 
 def choose_database(path: str | None) -> Path | None:
     """Remember where Rekordbox's database is (None: find it automatically again). Returns what's used now."""
+    if (path is None or isinstance(path, str)) and (rs := _rs("choose_database", False, _settings(), path)) is not _NO:
+        return Path(rs) if rs else None
     save_app_setting(DB_SETTING, str(check_database(path)) if path else None)
     return chosen_database() or auto_database()
 
 
 def find_collection(db: str | None = None) -> Path:
     """--db if given, else the one chosen on the Setup tab, else Rekordbox's default folder."""
+    if (db is None or isinstance(db, str)) and (rs := _rs("find_collection", False, _settings(), db)) is not _NO:
+        return Path(rs)
     if db:
         p = Path(os.path.expanduser(db))
         if not p.exists():

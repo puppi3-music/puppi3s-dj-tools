@@ -10,6 +10,7 @@
 //! The cache file and version are the caller's: the Python app swaps `CACHE_DB` and `CACHE_VERSION` for a tempo view.
 
 pub mod pyjson;
+pub mod settings;
 
 use pyjson::Json;
 use std::collections::{HashMap, HashSet};

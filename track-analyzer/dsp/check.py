@@ -29,6 +29,15 @@ and Linux x86_64). Run after any change to dsp/, decode or the model graphs:
                                                # plus synthetic files of every format (docs/RUST.md stage 5)
     .venv/bin/python dsp/check.py --steps nml   # Traktor's NML (crates/library) against traktor.py: a copy of the
                                                 # real collection.nml and synthetic ones (docs/RUST.md stage 9)
+    .venv/bin/python dsp/check.py --steps find-library   # settings.json and finding the library (stage 13-1)
+    .venv/bin/python dsp/check.py --steps jobs           # jobs.py's options, command lines, Setup counts (stage 13-5)
+    .venv/bin/python dsp/check.py --steps edits          # names, keys, edit, mygenres' pure parts (stage 13-6)
+    .venv/bin/python dsp/check.py --steps smalls         # with_hype, model_files, _warnings (stage 13-7)
+    .venv/bin/python dsp/check.py --steps collection     # collection.py's scan side (stage 13-2)
+    .venv/bin/python dsp/check.py --steps fullscan       # stage 13's closing gate: a full rescan, 8 workers, on copies
+                                                         # (slow: ~40 min; --fullscan-root DIR for a smoke run)
+    .venv/bin/python dsp/check.py --steps rb   # Rekordbox (crates/library) against rekordbox.py on pyrekordbox:
+                                               # a copy of the real master.db and one with odd values (stage 10)
     .venv/bin/python dsp/check.py --steps ml   # the saved models (crates/ml) against sklearn: fixtures of
                                                # every estimator, the starters and yours (stage 6)
     .venv/bin/python dsp/check.py --collection --files-from mixes.txt --steps analyze
@@ -59,14 +68,14 @@ import numpy as np
 # signals): the mels in float steps, EffNet's embeddings and the key's strength in absolute value.
 TOL = {"mel": 1, "effnet": 1e-5, "key": 1e-5}
 STEPS = ("loudness", "mono", "resample", "linear", "decode", "mel", "effnet", "nets", "key", "bpm", "keycnn", "groove",
-         "glue", "cache", "analyze", "tags", "ml", "train", "cv", "nml", "rb", "tempo", "tracklist", "tracklist-history", "tracklist-check", "tracklist-real", "mixtools", "mixreport", "clips", "clipdesc", "groove", "standalone", "standalone-real")
+         "glue", "cache", "analyze", "tags", "ml", "train", "cv", "nml", "rb", "find-library", "collection", "colledit", "scanloop", "jobs", "edits", "smalls", "tempo", "tracklist", "tracklist-history", "tracklist-check", "tracklist-real", "mixtools", "mixreport", "clips", "clipdesc", "groove", "standalone", "standalone-real", "fullscan")
 # keycnn / groove (docs/RUST.md stage 3): the Rust spectrogram and every groove feature within FEAT_TOL of the reference
 # (relative above 1), the same KeyCNN key. FEATURE_STATS=<file> appends each file's largest differences as JSON lines.
 FEAT_TOL = 1e-5
 FEATURE_STEPS = {"keycnn", "groove", "glue"}
 # glue / cache (docs/RUST.md stage 4a): identical, no tolerance. cache needs no audio and runs once, in this process.
-STAGE4_STEPS = {"glue", "cache", "analyze", "tags", "ml", "train", "cv", "nml", "rb", "tempo", "tracklist", "tracklist-history", "tracklist-check", "tracklist-real", "mixtools", "mixreport", "clips", "clipdesc", "groove", "standalone", "standalone-real"}  # no test signals here (tags makes its own files)
-SLOW_STEPS = {"analyze", "cv", "standalone-real", "tracklist-real"}  # only when asked for: analyze runs the whole analysis three times per file;
+STAGE4_STEPS = {"glue", "cache", "analyze", "tags", "ml", "train", "cv", "nml", "rb", "find-library", "collection", "colledit", "scanloop", "jobs", "edits", "smalls", "tempo", "tracklist", "tracklist-history", "tracklist-check", "tracklist-real", "mixtools", "mixreport", "clips", "clipdesc", "groove", "standalone", "standalone-real", "fullscan"}  # no test signals here (tags makes its own files)
+SLOW_STEPS = {"analyze", "cv", "standalone-real", "tracklist-real", "fullscan"}  # only when asked for: analyze runs the whole analysis three times per file;
 # standalone-real standalone.find twice on every saved mix (minutes each); cv
 # (dsp/check_cv.py) the colour candidates and genre training on the real data, minutes
 # Test files for decoding: (name, ffmpeg output options, rate, channels). AAC, Vorbis and Opus come out of
@@ -1125,7 +1134,7 @@ def files(paths: list[str], steps, workers: int, mix_workers: int) -> int:
 
 # ---- analyze (stage 4b) ----------------------------------------------------------------------------------------
 
-PLANTS = ("float", "order", "digit", "row", "tag-byte", "tag-read", "ml-value", "ml-bit", "train-bit", "train-index", "train-tol", "cv-worse", "nml-read", "nml-text", "nml-write", "nml-backup", "nml-hype", "nml-cues", "nml-tracks", "nml-offset", "rb-read", "rb-write", "rb-anlz", "rb-plan", "tempo-report", "lex-plan", "tempo-nml", "tracklist-key", "highlight-rank", "tracklist-history", "tracklist-check", "tracklist-real", "mixtools-text", "mixreport", "groove", "standalone-math", "standalone-find", "clips", "clipdesc")
+PLANTS = ("float", "order", "digit", "row", "tag-byte", "tag-read", "ml-value", "ml-bit", "train-bit", "train-index", "train-tol", "cv-worse", "nml-read", "nml-text", "nml-write", "nml-backup", "nml-hype", "nml-cues", "nml-tracks", "nml-offset", "rb-read", "rb-write", "rb-anlz", "rb-plan", "tempo-report", "lex-plan", "tempo-nml", "tracklist-key", "highlight-rank", "tracklist-history", "tracklist-check", "tracklist-real", "mixtools-text", "mixreport", "groove", "standalone-math", "standalone-find", "clips", "clipdesc", "find", "collection", "colledit", "scanloop", "jobs", "edits", "smalls", "fullscan")
 TEMPO_VIEW_BPM = 145.0
 
 
@@ -1272,6 +1281,8 @@ def main() -> None:
     ap.add_argument("--steps", nargs="+", choices=STEPS, default=[s for s in STEPS if s not in SLOW_STEPS],
                     help="only these steps (default: all but analyze)")
     ap.add_argument("--tempo-tracks", type=int, default=20, help="analyze: tracks also checked through a tempo view (default 20)")
+    ap.add_argument("--fullscan-root", help="fullscan: the folder to scan (default the Traktor Tracks folder)")
+    ap.add_argument("--fullscan-workers", type=int, default=8, help="fullscan: scan workers (default 8)")
     ap.add_argument("--plant", choices=PLANTS, help="analyze (float, order, digit, row), tags (tag-byte, tag-read) or ml "
                     "(ml-value, ml-bit) or train (train-bit, train-index, train-tol) or cv (cv-worse) or nml (nml-read, nml-text, nml-write, nml-backup, nml-hype, nml-cues, nml-tracks, nml-offset) or rb (rb-read, rb-write, rb-anlz, rb-plan) or tempo (tempo-report, lex-plan, tempo-nml) or tracklist (tracklist-key, highlight-rank) or tracklist-history (tracklist-history) or tracklist-real (tracklist-real) or mixtools (mixtools-text) or mixreport (mixreport) or groove (groove) or standalone (standalone-math, standalone-find) or clips (clips) or clipdesc (clipdesc) or standalone-real (standalone-find): plant this "
                     "difference in the Rust result (a check of the check)")
@@ -1328,6 +1339,39 @@ def main() -> None:
         import check_rekordbox
 
         bad += check_rekordbox.check(args.plant if args.plant in check_rekordbox.PLANTS else None)
+    if "find-library" in args.steps:  # stage 13-1: settings.json and finding the library, Rust vs python_only()
+        import check_find
+
+        bad += check_find.check(args.plant if args.plant in check_find.PLANTS else None)
+    if "collection" in args.steps:  # stage 13-2: collection.py's scan side, Rust vs python_only()
+        import check_collection
+
+        bad += check_collection.check(args.plant if args.plant in check_collection.PLANTS else None)
+    if "colledit" in args.steps:  # stage 13-3: the rest of collection.py, Rust vs python_only()
+        import check_colledit
+
+        bad += check_colledit.check(args.plant if args.plant in check_colledit.PLANTS else None)
+    if "jobs" in args.steps:  # stage 13-5: jobs.py's pure parts, Rust vs python_only()
+        import check_jobs
+
+        bad += check_jobs.check(args.plant if args.plant in check_jobs.PLANTS else None)
+    if "edits" in args.steps:  # stage 13-6: names/keys/edit/mygenres' pure parts, Rust vs python_only()
+        import check_edits
+
+        bad += check_edits.check(args.plant if args.plant in check_edits.PLANTS else None)
+    if "smalls" in args.steps:  # stage 13-7: with_hype, model_files, _warnings, Rust vs python_only()
+        import check_smalls
+
+        bad += check_smalls.check(args.plant if args.plant in check_smalls.PLANTS else None)
+    if "fullscan" in args.steps:  # stage 13's closing gate: a full scan, workers > 1, Rust vs python_only()
+        import check_fullscan
+
+        bad += check_fullscan.check(args.plant if args.plant in check_fullscan.PLANTS else None, args.fullscan_root,
+                                    args.fullscan_workers)
+    if "scanloop" in args.steps:  # stage 13-4: collection.py's scan loop, Rust vs python_only()
+        import check_scanloop
+
+        bad += check_scanloop.check(args.plant if args.plant in check_scanloop.PLANTS else None)
     if "tracklist" in args.steps:  # stage 12a-1a: tracklist.py's pure parts on inputs from the saved mixes
         import check_tracklist
 

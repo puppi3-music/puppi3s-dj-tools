@@ -16,23 +16,44 @@ from . import analysis, collection, traktor
 FIELDS = ("colour", "key", "genre", "hype", "bpm")
 CLEARABLE = ("colour", "genre", "hype", "bpm")  # colour: off the keep-always list; the others: back to the analysis
 
+def _rs(name: str, *args):
+    """crates/library's version (docs/RUST.md stage 13-6), or traktor._NO inside traktor.python_only(), on an older
+    module, or where Rust leaves it to Python."""
+    import sys
+
+    from .analysis import _rust
+    from .traktor import _NO, _python_only
+
+    f = _rust("edit_" + name, _python_only.get())
+    if f is None or sys.platform == "win32":  # Windows: Python's (its path rules)
+        return _NO
+    try:
+        return f(*args)
+    except (NotImplementedError, UnicodeEncodeError):  # a lone surrogate can't cross into Rust: Python's code
+        return _NO
+
+
 
 def parse(field: str, value) -> str | int | float:
     """A value as typed (colour name or 1-7, Camelot or a key like 'F#m', ...) in the form it's stored in."""
+    from .traktor import _NO
+
+    if (rs := _rs("parse", field, str(value))) is not _NO:
+        return rs
     s = str(value).strip()
     if field == "colour":
         names = {n.lower(): n for n in analysis.COLOR_NAMES}
-        if s.isdigit() and 1 <= int(s) <= 7:
+        if s.isdecimal() and 1 <= int(s) <= 7:  # isdigit let "²" through to int()
             return analysis.COLOR_NAMES[int(s) - 1]
         if s.lower() in names:
             return names[s.lower()]
         raise ValueError(f"colour is one of {', '.join(analysis.COLOR_NAMES)} (or 1-7), not {s!r}")
     if field == "key":
         u = s.upper().replace(" ", "")
-        if u[:-1].isdigit() and 1 <= int(u[:-1]) <= 12 and u[-1:] in ("A", "B"):
+        if u[:-1].isdecimal() and 1 <= int(u[:-1]) <= 12 and u[-1:] in ("A", "B"):
             return f"{int(u[:-1])}{u[-1]}"
         minor = s.endswith("m") or s.lower().endswith("minor")
-        root = s.removesuffix("minor").removesuffix("major").strip().removesuffix("m").strip()
+        root = _cut(_cut(s, "minor"), "major").strip().removesuffix("m").strip()  # "A Minor" was refused
         cam = analysis.camelot(root[:1].upper() + root[1:], "minor" if minor else "major") if root else None
         if cam:
             return cam
@@ -42,7 +63,7 @@ def parse(field: str, value) -> str | int | float:
             raise ValueError("genre can't be empty (clear it instead)")
         return s
     if field == "hype":
-        if not s.isdigit() or not 1 <= int(s) <= 10:
+        if not s.isdecimal() or not 1 <= int(s) <= 10:
             raise ValueError(f"hype is a whole number 1-10, not {s!r}")
         return int(s)
     if field == "bpm":
@@ -56,9 +77,18 @@ def parse(field: str, value) -> str | int | float:
     raise ValueError(f"field is one of {', '.join(FIELDS)}, not {field!r}")
 
 
+def _cut(s: str, suffix: str) -> str:
+    """s.removesuffix(suffix), the (ASCII) suffix in any case."""
+    return s[:-len(suffix)] if len(s) >= len(suffix) and s[-len(suffix):].lower() == suffix else s
+
+
 def find_track(text: str) -> str:
     """A scanned track by its path, or the one whose path contains text."""
+    from .traktor import _NO
+
     with sqlite3.connect(collection.NATIVE_DB) as con:
+        if (rs := _rs("find_track", con, text)) is not _NO:
+            return rs
         paths = [r[0] for r in con.execute("SELECT path FROM tracks")]
     if text in paths:
         return text
@@ -85,6 +115,44 @@ def current(path: str) -> dict:
             "held": sorted(k for k in collection.HOLDS if path in collection.held(k))}
 
 
+
+def _plan(path: str, changes: dict | None, clear: list[str]) -> tuple[dict, list[str], dict]:
+    """edit's first part: the parsed changes, the fields to clear and `undo` (built in FIELDS order: it was a set's
+    order, which changed with PYTHONHASHSEED). Reads `current(path)` only once the input is valid."""
+    from .traktor import _NO
+
+    def now():
+        n = current(path)
+        return n["colour"], n["key"], n["by_hand"], n["held"]
+
+    if (changes is None or isinstance(changes, dict)) and (rs := _rs("plan", changes, list(clear), now)) is not _NO:
+        return rs
+    changes = {f: parse(f, v) for f, v in (changes or {}).items() if v is not None and v != ""}
+    clear = [f for f in clear if f not in changes or f == "colour"]  # colour: set, and off the keep-always list
+    for f in clear:
+        if f not in CLEARABLE:
+            raise ValueError(f"{f} can't be cleared, only set (clearable: {', '.join(CLEARABLE)})")
+    if not changes and not clear:
+        raise ValueError("nothing to change")
+    colour, key, by_hand, held = now()
+    now = {"colour": colour, "key": key}
+    undo: dict = {"changes": {}, "clear": []}
+    for f in [f for f in FIELDS if f in changes or f in clear]:
+        if f == "colour":
+            if now["colour"] and now["colour"] != changes.get("colour"):
+                undo["changes"]["colour"] = now["colour"]
+            if "colour" not in held:
+                undo["clear"].append("colour")
+        elif f == "key":
+            if now["key"] and now["key"] != changes["key"]:
+                undo["changes"]["key"] = now["key"]
+        elif f in by_hand:
+            undo["changes"][f] = by_hand[f]
+        else:
+            undo["clear"].append(f)
+    return changes, clear, undo
+
+
 def _traktor_file() -> bool:
     try:
         traktor.find_collection()
@@ -98,31 +166,11 @@ def edit(path: str, changes: dict | None = None, clear: list[str] | tuple = (), 
     """Set (changes {field: value}) or clear fields of one scanned track. Returns what changed and `undo`:
     the changes + clear (+ traktor_genre: Traktor's genre before) that put it back (the page's Undo sends them).
     traktor_genre: what Traktor gets for a cleared genre (default: the file's genre tag, as `traktor` writes)."""
-    changes = {f: parse(f, v) for f, v in (changes or {}).items() if v is not None and v != ""}
-    clear = [f for f in clear if f not in changes or f == "colour"]  # colour: set, and off the keep-always list
-    for f in clear:
-        if f not in CLEARABLE:
-            raise ValueError(f"{f} can't be cleared, only set (clearable: {', '.join(CLEARABLE)})")
-    if not changes and not clear:
-        raise ValueError("nothing to change")
+    changes, clear, undo = _plan(path, changes, list(clear))
     now = current(path)
-    by_hand, held = now["by_hand"], now["held"]
-
-    undo: dict = {"changes": {}, "clear": []}
-    for f in changes.keys() | set(clear):
-        if f == "colour":
-            if now["colour"] and now["colour"] != changes.get("colour"):
-                undo["changes"]["colour"] = now["colour"]
-            if "colour" not in held:
-                undo["clear"].append("colour")
-        elif f == "key":
-            if now["key"] and now["key"] != changes["key"]:
-                undo["changes"]["key"] = now["key"]
-        elif f in by_hand:
-            undo["changes"][f] = by_hand[f]
-        else:
-            undo["clear"].append(f)
+    by_hand = now["by_hand"]
     from . import library
+
 
     rb = library.app() == "rekordbox"  # the edit goes to the chosen DJ app (the "traktor" keys below name either)
     if "genre" in changes and "genre" not in by_hand and to_traktor and not rb and _traktor_file():

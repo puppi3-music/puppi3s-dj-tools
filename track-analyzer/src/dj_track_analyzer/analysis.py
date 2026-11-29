@@ -45,15 +45,37 @@ GENRE_MODEL = HOME / "my_genres.json"  # ml.saved: or my_genres.joblib, trained 
 SETTINGS = HOME / "settings.json"  # choices made on the page (e.g. where Traktor's collection is), read by the CLI too
 
 
-def app_setting(key: str, default=None):
+def _py_only() -> bool:
+    """Inside traktor.python_only() (dsp/check.py's reference side): Python's own code."""
+    try:
+        from .traktor import _python_only
+    except ImportError:
+        return False
+    return _python_only.get()
+
+
+def app_setting(key: str, default=None, python: bool = False):
+    """One setting from settings.json, or `default` (crates/store settings.rs; docs/RUST.md stage 13-1)."""
+    f = _rust("settings_get", python or _py_only())
+    if f is not None:
+        try:
+            return f(str(SETTINGS), key, default)
+        except NotImplementedError:  # what Rust's JSON can't hold (an int past i64): Python's
+            pass
     try:
         return json.loads(SETTINGS.read_text(encoding="utf-8")).get(key, default)
     except (OSError, ValueError, AttributeError):
         return default
 
 
-def save_app_setting(key: str, value) -> None:
+def save_app_setting(key: str, value, python: bool = False) -> None:
     """Set (None: remove) one setting; written to a temporary file first, so a crash never leaves half a file."""
+    f = _rust("settings_save", python or _py_only())
+    if f is not None:
+        try:
+            return f(str(SETTINGS), key, value)
+        except (NotImplementedError, TypeError, UnicodeEncodeError):
+            pass
     try:
         s = json.loads(SETTINGS.read_text(encoding="utf-8"))
         s = s if isinstance(s, dict) else {}
@@ -1008,7 +1030,7 @@ def camelot(key: str, scale: str) -> str | None:
 
 
 def fold_bpm(bpm: float) -> float:
-    if bpm <= 0:
+    if bpm <= 0 or not math.isfinite(bpm):  # infinity looped forever
         return bpm
     while bpm < BPM_MIN:
         bpm *= 2

@@ -290,3 +290,14 @@ def make_master_db(folder: Path, files: list[Path], colours: dict[int, int] | No
         s.commit()
     engine.dispose()
     return path
+
+
+@pytest.fixture
+def python_ref():
+    """traktor.py's own code (traktor.python_only()): for tests that monkeypatch its Python helpers (sys.platform,
+    documents_dirs, auto_collection), which the Rust side of stage 13-1 doesn't call. tests/test_find_library.py
+    and dsp/check_find.py compare the two sides."""
+    from dj_track_analyzer import traktor
+
+    with traktor.python_only():
+        yield

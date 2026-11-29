@@ -12,13 +12,17 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
 - `collection.py`: `scan` (resumable, parallel spawn workers, SQLite `collection.db`), CSV export,
   `tag`/`untag` (crates/tags, mutagen's bytes; mutagen with python=True; originals backed up in `original_tags` table), search, mix suggestions, `regenre`
   (genres again from cached scores + current dj_genres.json; reproduces scan exactly).
+  Its scan side (schema, find_audio, to_row, save_row, Traktor's BPM/key on rows, the CSV) runs in Rust
+  (crates/library collection.rs, docs/RUST.md stage 13-2); holds, hand values, feedback, colour guesses, tag/untag,
+  summary, search and mix suggestions too (colledit.rs, stage 13-3); the scan loop too (scanloop.rs, stage 13-4: the
+  worker pool, `analyze_file`, hype and the genre models are hooks back into Python until the Rust shell).
 - `traktor.py`: `traktor` command. `find_collection()`: `--nml`, else the Setup tab's choice (`data/settings.json` via
   `analysis.app_setting`; POST /api/traktor/collection: `web.pick_file` = the system's file dialog run by the server,
   osascript / PowerShell / zenity, or a pasted path, `check_collection`), else the newest in `documents_dirs()` (on
   Windows also the real Documents folder via SHGetKnownFolderPath and OneDrive's); `newer_collection()` offers a newer
   Traktor version's. `TESTED_TRAKTOR` / `TESTED_FORMATS` (NML VERSION): above them Setup says "not verified yet"
   (`collection_version`) and `_save` logs `untested_note` on every write and preview; raise them after checking a new
-  Traktor version for real. A "Traktor 4.5.0 copy" folder loses to "Traktor 4.5.0" (`_version_key`). Surgical text edits of collection.nml (never a full XML rewrite),
+  Traktor version for real. A "Traktor 4.5.0 copy" folder loses to "Traktor 4.5.0" (`_version_key`). The NML text helpers, reads and the writers sync, write_hype, set_track, set_colors and set_genres run in Rust (crates/library, docs/RUST.md stage 9; `python=True` / `python_only()` is the Python reference). Surgical text edits of collection.nml (never a full XML rewrite),
   timestamped backups + `--undo` (refuses if the NML changed since our write, via a `.written-sha1` file next to
   the backup; `--force` overrides), refuses while Traktor runs (`check_closed(dry_run)`, used by every NML writer;
   `running_state()`: pgrep, `tasklist` on Windows, None when it can't tell. Never assumed closed: in a container

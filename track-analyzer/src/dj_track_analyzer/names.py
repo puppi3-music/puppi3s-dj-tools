@@ -27,6 +27,23 @@ FIELDS = ("artist", "title")
 EXAMPLES = 15
 
 
+def _rs(name: str, *args):
+    """crates/library's version (docs/RUST.md stage 13-6), or traktor._NO inside traktor.python_only(), on an older
+    module, or where Rust leaves it to Python."""
+    import sys
+
+    from .analysis import _rust
+    from .traktor import _NO, _python_only
+
+    f = _rust("names_" + name, _python_only.get())
+    if f is None or sys.platform == "win32":  # Windows: Python's (its path rules)
+        return _NO
+    try:
+        return f(*args)
+    except (NotImplementedError, UnicodeEncodeError):  # a lone surrogate can't cross into Rust: Python's code
+        return _NO
+
+
 def _record() -> dict[str, dict]:
     """{path: {"artist": …, "title": …, "at": …}} of what this command wrote and hasn't undone."""
     try:
@@ -48,6 +65,10 @@ def usable(path: str, dj: dict) -> dict[str, str]:
     """The DJ app's artist/title worth showing or writing for a file. Traktor fills an untagged file's names by
     splitting its file name at " - ", so leave out a title that's only the file name, and a name the file name
     holds only cut short mid-word ("Ay" for "Ayū - …": that split drops letters outside ASCII)."""
+    from .traktor import _NO
+
+    if isinstance(dj, dict) and (rs := _rs("usable", path, dj)) is not _NO:
+        return dict(rs)
     stem = unicodedata.normalize("NFC", Path(path).stem)
     out = {}
     for k in FIELDS:
@@ -63,8 +84,12 @@ def usable(path: str, dj: dict) -> dict[str, str]:
 def plan(meta: dict[str, dict] | None = None) -> dict[str, dict]:
     """{path: {field: the DJ app's value}} for scanned files whose own artist or title tag is empty and whose DJ
     app has a usable one (`usable`)."""
+    from .traktor import _NO
+
     meta = library.track_meta() if meta is None else meta
     con = collection.db()
+    if isinstance(meta, dict) and (rs := _rs("plan", con, meta)) is not _NO:
+        return {p: dict(w) for p, w in rs}
     rows = con.execute("SELECT path FROM tracks WHERE COALESCE(artist, '') = '' OR COALESCE(title, '') = ''").fetchall()
     out = {}
     for (path,) in rows:
@@ -111,10 +136,13 @@ def _before_writing(dry_run: bool) -> Path | None:
     return nml
 
 
-def _stamp(nml: Path, paths: set[str], stats: dict) -> dict:
-    """Mark Traktor up to date with the files just changed (see the module doc), backing the collection up."""
-    text = nml.read_text(encoding="utf-8")
-    stats.update(stamped_in_traktor=0, not_stamped=0)
+def _stamp_text(text: str, paths: set[str], nml: Path) -> tuple[str, int, int]:
+    """_stamp's edit of the collection's text: (new text, stamped, not stamped because other tags changed)."""
+    from .traktor import _NO
+
+    if (rs := _rs("stamp_text", text, sorted(paths), str(nml))) is not _NO:
+        return rs
+    n = {"stamped": 0, "tags_changed": 0}
 
     def fix(m: re.Match) -> str:
         entry = m.group(0)
@@ -123,18 +151,25 @@ def _stamp(nml: Path, paths: set[str], stats: dict) -> dict:
         if not paths.intersection(found):
             return entry
         entry, how = traktor.stamp_if_unchanged(entry, found)
-        stats["stamped_in_traktor"] += how == "stamped"
-        stats["not_stamped"] += how == "tags_changed"
+        if how in n:
+            n[how] += 1
         return entry
 
     c0, c1 = text.find("<COLLECTION"), text.find("</COLLECTION>")
     if c0 == -1 or c1 == -1:
         raise SystemExit(f"{nml} doesn't look like a Traktor collection (no COLLECTION section).")
     body = re.sub(r"<ENTRY\b.*?</ENTRY>", fix, text[c0:c1], flags=re.S)
+    return text[:c0] + body + text[c1:], n["stamped"], n["tags_changed"]
+
+
+def _stamp(nml: Path, paths: set[str], stats: dict) -> dict:
+    """Mark Traktor up to date with the files just changed (see the module doc), backing the collection up."""
+    text = nml.read_text(encoding="utf-8")
+    new, stats["stamped_in_traktor"], stats["not_stamped"] = _stamp_text(text, paths, nml)
     if stats["not_stamped"]:
         stats["warning"] = (f"{stats['not_stamped']} of these files had other tags (album or comment) changed since "
                             "Traktor last read them, so Traktor will read their tags again when you load them.")
-    out = traktor._save(nml, text, text[:c0] + body + text[c1:], {}, False)
+    out = traktor._save(nml, text, new, {}, False)
     if out.get("backup"):
         stats["backup"] = out["backup"]
     return stats

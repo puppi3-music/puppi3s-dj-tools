@@ -23,6 +23,9 @@ the CLI commands and options, and the MCP tools stay the same, and results are a
   a flag only if it measures better. It is not expected to be faster than the DSP BPM.
 - **Training bar: as good or better.** Rust training must match or beat the measured cross-validated scores
   (colour average error and within-one, cue hit rate, genre accuracy). Individual picks may change.
+- **Docker: test machine only** (user, 2026-11-29). The user image (README "Docker (Linux)", `docker compose up`,
+  `data-docker/`, the update card's Docker case) is dropped in stage 14: Linux users get the native binary. The
+  test container (real Essentia models, real data read-only, `docker compose run --rm test`) stays.
 
 ## Layout
 A Cargo workspace at `track-analyzer/Cargo.toml`. `dsp/` stays where it is, so its docs, tools and `check.py`
@@ -71,8 +74,8 @@ Read `docs/notes/bugs.md` and the module's notes first.
 | 11 | Tempo and Lexicon | identical reports; Lexicon dry-run diff |
 | 12 | Mixes (clips, mix report, tracklist, clip descriptions, standalone) | identical tracklists, clips and picks on recorded mixes |
 | 13 | Scan, jobs and the small modules | a full scan gives the same `collection.db` and CSV |
-| 14 | The Rust shell: CLI, web, MCP, update, launchers, Docker, CI, tests ported | `doc_drift.py` finds no lost option; every route's JSON matches the Python server on the same data; same MCP tools |
-| 15 | Remove Python (`src/`, `pyproject.toml`, `uv.lock`, `crates/py`) and update the docs | fresh install on macOS arm64, Linux (Docker) and Windows (CI); an existing data folder opens with no rescan |
+| 14 | The Rust shell: CLI, web, MCP, update, launchers, CI, tests ported; the user Docker image dropped | `doc_drift.py` finds no lost option; every route's JSON matches the Python server on the same data; same MCP tools |
+| 15 | Remove Python (`src/`, `pyproject.toml`, `uv.lock`, `crates/py`) and update the docs | fresh install on macOS arm64, Linux x86_64 (native binary; CI ubuntu and the test container) and Windows (CI); an existing data folder opens with no rescan |
 | 16 | **2.0.0**: usability and visual pass (list below), then the version bump PR (docs/RELEASING.md) | each change shown as screenshots (light, dark, phone width) before it counts as done |
 
 ### 2.0.0: easier to use
@@ -185,6 +188,22 @@ audio. Parts 5 and 7 decode recordings, so ask before running them.
 Stage 12 is done after one closing run: every 12a and 12b step, both real gates (`standalone-real`,
 `tracklist-real`) and pytest, then docs/notes/tempo-lexicon-mixes.md updated. That run is stage 12's gate:
 identical tracklists, clips and picks on the recorded mixes.
+
+### Stage 13: plan (November 2026, written after 13-4)
+Parts 13-1 to 13-4 are in the log. The rest, agreed 2026-11-29:
+
+| Part | What moves to Rust | Stays Python |
+|---|---|---|
+| 13-5 (done) | `jobs.py`'s pure parts: every action's argument builder, `command_line`, and `setup_status`'s leaf reads (collection.db's counts with `_changed`, the coloured count, tempo views, newest backup, `_sync_undoable`) | the subprocesses, signals and reader threads, the job table and `state`, `app_label` (it reads tempo.loaded and sync.other_name) and the orchestration of `setup_status`/`dj_app_status`/`_new_labels` (it calls modules already in Rust) until stage 14 |
+| 13-6 (done) | `names.py`, `keys.py`, `edit.py`, `mygenres.py` | hooks for anything their callers keep in Python |
+| 13-7 (done) | `model_files.py`, `comments.py`, `_warnings.py` | the download itself (curl subprocesses, urllib), the warning's text and time stamp |
+
+`update.py` moves with the shell in stage 14. Each part gets its own gate step, a plant, a spy, pytest and
+bugs.md notes. Stage 13 closes with the full-scan gate (done 2026-11-29, `--steps fullscan`, dsp/check_fullscan.py): a full
+rescan with 8 workers, each side in its own process on a copy of data/ (empty cache.db, no tag writes), the
+Python side's workers inside `python_only()` too; the answer, the log lines, collection.db and the CSV identical
+on 492 tracks (~30 min per side; clock values masked, progress lines compared as a set since workers finish in
+any order). Plant `fullscan` caught.
 
 ## Risks
 - The Apple Silicon build of libtensorflow. Probe B showed that the `tensorflow-macos` 2.15.0 wheel's own
@@ -1299,3 +1318,132 @@ identical tracklists, clips and picks on the recorded mixes.
   with the offset and --at with none: text, stderr, report and saved JSON identical; each clip analysed once on a
   temp cache.db. Plant `clipdesc` (one line's spacing); a spy fails a run Rust didn't answer. pytest:
   tests/test_clipdesc_main.py (`clipdesc_match` against numpy on synthetic sound: at, score and next identical).
+- **Stage 13-1: settings.json and finding the library (November 2026).** (The stage 13 plan was proposed in a
+  session but never written here; 13-1 follows the task as given.) `crates/store` settings.rs: `app_setting` and
+  `save_app_setting` (json.loads; a missing, unreadable, non-UTF-8, BOM-led or non-object file is the default;
+  json.dumps(indent=2, ensure_ascii=False), "\r\n" on Windows as text mode writes, `.part` then rename; an int past
+  i64 or a lone surrogate: Python's). `crates/library` pathpy.rs: Python 3.11's `str(Path)`, `.parent`, `.name`,
+  `expanduser` ("~user" and no HOME: Python's), posix/nt `normpath`, `normcase`, `os.path.join`,
+  `posixpath.realpath` (lstat per name, the case as typed; Windows: canonicalize without `\\?\`), and pathlib's
+  `exists`/`is_file`/`is_dir` raising what 3.11 raises (EACCES) and answering no to the rest. find.rs:
+  `library.app`/`choose_app` (repr of a non-ASCII name: Python's), traktor.py's `documents_dirs` (the Known Folder
+  through shell32 on Windows), `traktor_glob` (glob's rules for the three patterns used: hidden names left out,
+  "Traktor*" only folders, a literal last name by lexists, case as normcase; an escaped Windows folder with glob
+  characters: Python's), `_folder_version`/`_version_key` (re's Unicode `\d`/`\D`/`\s`, int() of any length,
+  st_mtime's float), `auto_`/`chosen_`/`check_`/`choose_`/`find_`/`newer_collection`, `mac_path`,
+  `recording_dirs` (the Settings.tsi regex with `[^>]*`'s backtracking: the last `\sValue="…"` in the tag);
+  rekordbox.py's `default_dirs`, `auto_`/`chosen_`/`check_`/`choose_database`, `find_collection`. Bindings in
+  crates/py find.rs; the Python side passes analysis.SETTINGS each call (tests swap it). Two fixes on both sides
+  (docs/notes/bugs.md). Gate step `find-library` (`dsp/check_find.py`, seconds): this computer read only, then a
+  made-up home with odd Traktor folders, .tsi files, settings files, typed paths, mac_path values and the choose_*
+  writes byte for byte; 364 of 364 identical. Plant `find` (drops a Recordings folder); a spy fails it if Rust
+  answered nothing. pytest: `tests/test_find_library.py`.
+- **Stage 13-2: collection.py's scan side (November 2026).** crates/library collection.rs, bindings crates/py
+  collection.rs, wired in collection.py through `_rs` (traktor.python_only() and a mocked `collection.os`, the
+  tests' Windows rules, run Python's code). In Rust: db()'s `tracks` table, ALTERs and indexes (the genre-switch
+  migration of an old file stays Python's, called when Rust says the file needs it), `nfc` (the library's
+  unicodedata-14 NFC), `sync_conflict`, `under`, `_missing_for_good` (pathlib's parts, `posixpath.ismount`),
+  `find_audio` (os.walk's rules: links to folders listed but not entered, hidden folders and files and "._" left
+  out, splitext's extension lower-cased; sorted as 3.11 sorts Paths, by parts, lower-cased on Windows; a non-UTF-8
+  name: Python's), `to_row` (read_tags through crates/tags, st_mtime's float truncated, local strftime; Windows:
+  Python's; any input where Python raises: Python's, which also gives the error), `save_row`, `store_traktor_info`
+  (apply_manual stays Python's), `_drop_decomposed_duplicates`, and export_csv's text (csv.writer's QUOTE_MINIMAL,
+  "\r\n", repr of floats, whole BPMs, multi_genre). The scan loop, its workers, write_tags, holds, manual edits and
+  search stay Python's (13-3). No bugs found on either side. Gate step `collection` (`dsp/check_collection.py`,
+  ~6 s, read only): find_audio over the real folders and a made-up tree, the path helpers on every path in
+  collection.db plus odd ones, to_row on every real track (a result rebuilt from its row, each genre mode) and odd
+  results, and on per-side copies of collection.db (real, old schema, new) db(), save_row, the decomposed-duplicate
+  cleanup, store_traktor_info (the real DJ app's values and made-up ones) and export_csv byte for byte; 5437 of 5437
+  identical, every real row through Rust (216 odd results Python's, all ones where Python raises). Plant
+  `collection`; the step fails if any of the twelve Rust functions never answered. pytest:
+  `tests/test_collection_rust.py` (a whole scan of the test library on both sides: same collection.db and CSV).
+  Not run yet: stage 13's gate proper, a full real scan on both sides (long; asked first).
+- **Stage 13-3: the rest of collection.py (November 2026).** crates/library colledit.rs, bindings crates/py
+  colledit.rs, wired through `_rs` as 13-2 (each Python function keeps its own `sqlite3.connect`/`with` and hands the
+  connection over; Rust answers NotImplementedError only before it writes anything). In Rust: holds (`_hold_db`'s
+  tables, `held`, `set_hold` with `total_changes()`, `holds_list`, `hold_matching`'s values, its SystemExit messages
+  and answer), hand values (`manual`, `apply_manual` with `_is_native` by `Path.resolve`, `set_manual`; int()/float()
+  of the text: Python's ValueError), the feedback log (`_feedback_table` made from the old hold/cue/grid tables,
+  `log_feedback` with json.dumps(ensure_ascii=False): numpy data Python's, `feedback_counts`), colour guesses, and
+  the tags: `camelot_to_key`, `camelot_neighbors`, `_wanted`, `write_tags` (cache key from crates/store, crates/tags'
+  file, the error text as the tags binding's exception gives it, the re-key through `collection._rekey_rows`),
+  `tag_from_db` and `untag` (the roots resolved as Path.resolve; log lines through `log`), plus `summary`, `search`
+  and `mix_suggestions` (find_one inside; `:g` of the tolerance). store's pyjson got `dumps_utf8`. Four fixes on both
+  sides and one speed fix (docs/notes/bugs.md). Gate step `colledit` (`dsp/check_colledit.py`, ~2 s, read only):
+  Camelot codes, `_wanted` on every real row × 7 field sets, then per side on a copy of collection.db and 24 real
+  files plus a real clip as FLAC/WAV/AIFF/M4A/Ogg/Opus: summary, 17 searches, 76 mix suggestions, holds, hand values,
+  feedback, guesses, 8 tag_from_db runs, write_tags, untag; answers, log lines, re-keys, the dumps (times masked) and
+  the files byte for byte: 3617 of 3617 identical (32 files written and restored). Plant `colledit`; a spy fails the
+  step if any of 25 Rust functions never answered. pytest: `tests/test_colledit_rust.py`. Left Python's: the scan
+  loop and its workers, `regenre`/`refresh_my_genres`/`my_genres_preview`, `load_traktor_info`, `_score_hype`,
+  `main_scan`, `_migrate_genre_switch` (13-4). Still not run: stage 13's full-scan gate (long; asked first).
+- **Stage 13-4: collection.py's scan loop (November 2026).** crates/library scanloop.rs, bindings crates/py
+  scanloop.rs, wired through `_rs`. In Rust: `scan` after its model check and db() (find_audio first, as it writes
+  nothing, then the decomposed-duplicate cleanup, the DJ app's tracks merged and sorted as Paths, conflict copies,
+  excluded and recording folders, todo by size/mtime, gone files, Traktor's values stored, the loop: Traktor's
+  BPM/key on each result, `write_tags`, the stat, `save_row`, the error count and the progress line with Python's
+  padding, `:.2f`, repr of floats, `fmt_time` and `multi_genre`; the stop message, `this_run`), `load_traktor_info`'s
+  values after `library.track_info`, `regenre` (Counter.most_common's order), `refresh_my_genres`' writes,
+  `my_genres_preview` (a negative limit as Python's slice), `_migrate_genre_switch`'s SQL, main_scan's `--write-tags`
+  check. Hooks back into Python (`collection._ScanHooks`, `_GenreHooks`): the worker pool and `analyze_file` (process
+  spawning needs the interpreter until stage 14), `library.all_collection_tracks`, `traktor.recording_dirs`,
+  `prune_cache`, `hype.compute`, `log`, the CSV file, the cached genres and own-genre predictions. A hook's exception
+  passes through with its own type (new `Error::Raised`, also used now for every SQLite error of collection.rs and
+  colledit.rs); a KeyboardInterrupt stops the loop as Python's `except` does (terminate; anything else: close, join,
+  re-raise). A result that can't cross (a bool, a numpy float32, a non-str key) runs Python's loop body
+  (`_scan_step`, which Python's own loop uses too); a Unsupported write_tags, multi_genre, apply_manual or summary
+  mid-scan calls the Python one. A DJ-app path Rust can't take (a lone surrogate) sends the scan to Python after the
+  duplicate cleanup (idempotent). Windows: Python's. Four fixes (docs/notes/bugs.md). Gate step `scanloop`
+  (`dsp/check_scanloop.py`, ~10 s, read only): per side copies of collection.db, cache.db and 16 real files, a
+  stand-in analysis; 6 scans (tags + the real DJ app + an excluded folder, a folder not found, odd results, Ctrl-C
+  at the 4th result, an exception at the 3rd, nothing to do), regenre, refresh (3 modes, predicting or not), 4
+  previews, load_traktor_info with a hand BPM, the migration on an old file, 8 --write-tags texts: answers, log
+  lines, dumps, CSV, files byte for byte, re-keys: 29 of 29 identical. Plant `scanloop`; a spy fails the step if any
+  of 7 Rust functions never answered. pytest: `tests/test_scanloop_rust.py`. Not covered by the gate: the spawn pool
+  itself (workers > 1; the stand-in can't cross into spawned processes), only by the full-scan gate. Still not run:
+  stage 13's full-scan gate (long; asked first).
+- **Stage 13-5: jobs.py's pure parts (November 2026).** crates/library jobs.rs, bindings crates/py jobs.rs, wired
+  through `jobs._rs` (traktor._NO and python_only() as before). The stage 13 plan is written down now (section
+  above). In Rust: `jobs.build(action, options)` for all 33 actions (the page's JSON with Python's truth values,
+  `str()`, iteration of a str or dict, `float()`, `:g`, `Path(...).expanduser()`, `is_absolute`, `exists`/`is_file`/
+  `is_dir` with 3.11's errors, `resolve`, `suffix`/`stem`/`name`, the start-time and M:SS regexes with Unicode `\d`,
+  `re.split(r"[\r\n]+")`, `repr` of ASCII, `isdigit`/`int`; a float, list or dict where Python would print it:
+  Python's), `command_line` (shlex.quote), `_scan_counts` (new helper: PRAGMA, the stat per row as `os.stat` and
+  `int(st_mtime)`, Python's int/float equality, the COUNTs, on Python's connection), `_coloured` (new helper: the
+  regex's greedy `[^>]*` backtracking), `_tempo_views`, `_latest_backup` (new helper: pathlib glob order) and
+  `_sync_undoable`. `start` calls the new `build`. Stays Python: see the plan's row. Windows: Python's. Four fixes
+  (docs/notes/bugs.md). Gate step `jobs` (`dsp/check_jobs.py`, seconds, read only): 459 option sets in a made-up
+  folder with "~" there, 6 command lines, counts on a copy of the real collection.db and 3 made-up ones, the real
+  collection.nml and 12 made-up texts, real and made-up tempo views, backups and sync records: 597 of 597 identical
+  (Rust answered 434 of the 459 builds itself). Plant `jobs`; a spy fails the step if any of the 7 Rust functions
+  never answered. pytest: `tests/test_jobs_rust.py`, 458 passed. Still not run: stage 13's full-scan gate.
+- **Stage 13-6: names.py, keys.py, edit.py and mygenres.py's pure parts (November 2026).** crates/library names.rs,
+  keys.rs, edit.rs, mygenres.rs, bindings crates/py edits.rs, wired through each module's `_rs` (traktor._NO and
+  python_only() as before; Windows: Python's). In Rust: names' `usable` (NFC, Python's strip, `\w` boundaries at
+  every start), `plan` (its SQL on Python's connection, the DJ app's names through a lookup into Python's dict,
+  `isfile`, the file's tags) and `_stamp_text` (new: `_stamp`'s rewrite of the NML text, the ENTRY and LOCATION
+  regexes; `traktor._save` stays Python); keys' `index_of`, `relation`, `compare` (Counter order in the weighted
+  sum, Python's round), `report` and `report_text` (Python's format widths by code point); edit's `parse`,
+  `find_track` and `_plan` (new: the parsed changes, the fields to clear and `undo`; Rust calls `current` back once
+  the input is valid, as Python does); mygenres' playlist and genre sets and `_tempo_view_loaded`. Stays Python: the
+  CNN backfill's worker pool, writing the tags and the record, what goes to Traktor/Rekordbox and the database
+  writes, training and the refresh (they call code already in Rust). Five fixes (docs/notes/bugs.md). Gate step
+  `edits` (`dsp/check_edits.py`, seconds, read only): odd names, a copy of the real collection.db with the real
+  Traktor names and a made-up one, the real collection.nml and 7 made-up texts, all 576 key pairs, 80 parse inputs,
+  64 plans, the real playlists and Genre field and made-up ones, 14 state files: 847 of 847 identical. Plant
+  `edits`; a spy fails the step if any of the 14 Rust functions never answered. pytest: `tests/test_edits_rust.py`, 497
+  passed (7 skipped).
+- **Stage 13-7: comments.py, model_files.py and _warnings.py (November 2026).** crates/library model_files.rs and
+  warnlog.rs, `with_hype` from text.rs (already there for the NML writers), bindings crates/py smalls.rs. Each module
+  has its own small `_rs` that imports nothing from the package (model_files runs alone in the Docker image,
+  _warnings loads before everything): it reads `traktor.python_only()` from sys.modules when traktor is loaded, and
+  falls back to Python without the Rust module, on Windows, or on a lone surrogate. In Rust: `with_hype` (str
+  comments, int/bool hypes; anything else is Python's), the five model tables, `download`'s plan (per file in its
+  order: ok, get or optional, from the folder's files as `exists() and st_size > 0` sees them), `_fetch`'s curl
+  commands, `route_warnings`' decision and the log append (mkdir -p, append, every I/O error swallowed). Stays
+  Python: the curl subprocesses and urllib, `formatwarning` and the local time stamp. Two fixes (docs/notes/bugs.md).
+  Gate step `smalls` (`dsp/check_smalls.py`, seconds, read only): 27 comments x 14 hypes, the tables, plans on 6
+  made-up model folders (empty files, directories, dangling links), 9 faked downloads, 8 route settings, 20 appends
+  (new, existing, directory, under a file, read-only folder; the file bytes after): 429 of 429 identical. Plant
+  `smalls`; a spy fails the step if any of the 6 Rust functions never answered. pytest: `tests/test_smalls_rust.py`.
+  Still not run: stage 13's full-scan gate.

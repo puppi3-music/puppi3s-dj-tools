@@ -11,6 +11,29 @@ import time
 import urllib.request
 from pathlib import Path
 
+_NO = object()
+
+
+def _rs(name: str, *args):
+    """crates/library's version (docs/RUST.md stage 13-7), or _NO inside traktor.python_only(), on Windows, without
+    the Rust module or one built before 13-7, or where Rust leaves it to Python. No package imports here: this
+    module is loaded before (or without) the rest of the package."""
+    tk = sys.modules.get("dj_track_analyzer.traktor")
+    if sys.platform == "win32" or (tk is not None and tk._python_only.get()):
+        return _NO
+    try:
+        import track_analyzer_dsp
+    except ImportError:
+        return _NO
+    f = getattr(track_analyzer_dsp, name, None)
+    if f is None:
+        return _NO
+    try:
+        return f(*args)
+    except (NotImplementedError, UnicodeEncodeError):  # a lone surrogate can't cross into Rust: Python's code
+        return _NO
+
+
 MODEL_BASE = "https://essentia.upf.edu/models"
 MODEL_FILES = {
     "discogs-effnet-bs64-1.pb": f"{MODEL_BASE}/feature-extractors/discogs-effnet/discogs-effnet-bs64-1.pb",
@@ -66,7 +89,9 @@ def _fetch(url: str, dest: Path) -> bool:
     tmp = dest.with_suffix(dest.suffix + ".part")
     curl = shutil.which("curl")
     attempts = []
-    if curl:
+    if curl and (rs := _rs("model_files_curl_attempts", curl, str(tmp), url)) is not _NO:
+        attempts = rs
+    elif curl:
         base = [curl, "-fL", "--retry", "3", "--retry-delay", "3", "--connect-timeout", "20",
                 "-C", "-", "-o", str(tmp), url]
         attempts += [base, base[:1] + ["-4"] + base[1:]]
@@ -79,8 +104,12 @@ def _fetch(url: str, dest: Path) -> bool:
     for i in range(3):
         try:
             with urllib.request.urlopen(url, timeout=60) as r, open(tmp, "wb") as f:
+                want = r.headers.get("Content-Length")
                 while chunk := r.read(1 << 16):
                     f.write(chunk)
+            got = tmp.stat().st_size
+            if (want and want.isdigit() and got != int(want)) or got == 0:  # cut short: never keep it as the model
+                raise OSError(f"got {got} of {want or '?'} bytes")
             tmp.rename(dest)
             return True
         except Exception as err:
@@ -92,26 +121,42 @@ def _fetch(url: str, dest: Path) -> bool:
 def download(folder: Path, maest: bool = True) -> list[tuple[str, str]]:
     """Fetch every model missing from folder; returns the required ones that couldn't be fetched (name, url)."""
     folder.mkdir(parents=True, exist_ok=True)
-    missing = []
-    files = dict(MODEL_FILES)
     if maest:
         log("(includes the larger MAEST genre model, a few hundred MB; skip it with --no-maest)")
-        files.update(MAEST_FILES)
-    for name, url in files.items():
-        dest = folder / name
-        if dest.exists() and dest.stat().st_size > 0:
+    steps = _rs("model_files_plan", folder, maest)
+    if steps is _NO:
+        steps = _plan(folder, maest)
+    missing = []
+    for what, name, url in steps:
+        if what == "ok":
             log(f"  ok        {name}")
             continue
         log(f"  download  {name}")
-        if not _fetch(url, dest):
+        if _fetch(url, folder / name):
+            continue
+        if what == "get":
             missing.append((name, url))
-    for name, url in {**MOOD_FILES, **INSTRUMENT_FILES, **EXTRA_HEAD_FILES}.items():  # small and optional: a missing one is just skipped
-        dest = folder / name
-        if not (dest.exists() and dest.stat().st_size > 0):
-            log(f"  download  {name}")
-            if not _fetch(url, dest):
-                log(f"    (optional model {name} unavailable; it will be skipped)")
+        else:  # small and optional: a missing one is just skipped
+            log(f"    (optional model {name} unavailable; it will be skipped)")
     return missing
+
+
+def _plan(folder: Path, maest: bool) -> list[tuple[str, str, str]]:
+    """Python's side of model_files_plan: ("ok" | "get" | "opt", name, url) per file in download's order."""
+    def have(name):
+        dest = folder / name
+        return dest.exists() and dest.stat().st_size > 0
+
+    steps = []
+    files = dict(MODEL_FILES)
+    if maest:
+        files.update(MAEST_FILES)
+    for name, url in files.items():
+        steps.append(("ok" if have(name) else "get", name, url))
+    for name, url in {**MOOD_FILES, **INSTRUMENT_FILES, **EXTRA_HEAD_FILES}.items():
+        if not have(name):
+            steps.append(("opt", name, url))
+    return steps
 
 
 if __name__ == "__main__":  # the Docker test image: python model_files.py /data/models

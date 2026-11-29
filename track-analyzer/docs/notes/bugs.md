@@ -170,3 +170,74 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
 - **`clips describe` took a folder named like a video for a clip (fixed 2026-11, stage 12b-7; both sides).** In a
   folder of clips, a subfolder such as `old.mov` passed the extension test and ffmpeg then failed on it ("can't
   read the sound of old.mov"). Only files count now. Test: `tests/test_clipdesc_main.py::test_clip_files_order`.
+- **A wrong type in settings.json crashed the app choice and the chosen paths (fixed 2026-11, stage 13-1; both
+  sides).** `{"dj_app": ["x"]}` raised TypeError in `library.app()` (`[] in APPS`), and a number as
+  `traktor_collection` or `rekordbox_database` raised TypeError in `Path()`. Only a non-empty string counts now;
+  anything else is "not chosen". Test: `tests/test_find_library.py::test_wrong_types_in_settings_count_as_not_chosen`.
+- **`auto_collection` took a folder or a broken link named collection.nml (fixed 2026-11, stage 13-1; both
+  sides).** In a newer `Traktor x` folder a folder of that name was returned as the collection, and a broken link
+  crashed getmtime. Only files count now. Test: `tests/test_find_library.py::test_auto_collection_takes_only_files`.
+- **`camelot_to_key` read any letter but A as major (fixed 2026-11, stage 13-3; both sides).** "8C" became a C
+  major key tag. Only A and B count now (any case); anything else is no key. Test:
+  `tests/test_colledit_rust.py::test_fixed_bugs`.
+- **A key without its scale crashed tag writing (fixed 2026-11, stage 13-3; both sides).** `_wanted` split
+  `cnn_key`/`key` on a space and raised ValueError on "A", stopping `tag` half way. Such a key gives no key tag now.
+  Test: `tests/test_colledit_rust.py::test_fixed_bugs`.
+- **A hand value for a track not scanned raised TypeError (fixed 2026-11, stage 13-3; both sides).** `set_manual`
+  did `list(None)`; it now raises ValueError "… is not in the collection; scan it first" and writes nothing.
+  Test: `tests/test_colledit_rust.py::test_fixed_bugs`.
+- **Mix suggestions showed the seed's Essentia key, the results the CNN's (fixed 2026-11, stage 13-3; both
+  sides).** The seed now shows our key (`cnn_key`, else `key`) as search does. Checked by dsp/check_colledit.py.
+- **Tag writing opened the hold table once per file (fixed 2026-11, stage 13-3; both sides; speed only).** `_wanted`
+  called `held("genre")` for every row in `tag` and `scan --write-tags`; the set is read once now and passed in.
+- **An infinite BPM hung `fold_bpm` (fixed 2026-11, stage 13-4; both sides).** It doubled/halved infinity forever
+  (a DJ app's BPM read as "inf" froze a scan in `load_traktor_info`); a BPM that isn't finite is left as it is now,
+  and `load_traktor_info` gives no BPM for one (NaN raised ValueError there). Tests:
+  `tests/test_scanloop_rust.py::test_fold_bpm_infinity_returns`, `::test_traktor_info_not_finite_is_none`.
+- **`scan --write-tags` listed the wrong fields in a set's order (fixed 2026-11, stage 13-4; Python).** The
+  message changed order from run to run (string hashing); it lists them in the order typed, once each, now. Test:
+  `tests/test_scanloop_rust.py::test_write_tags_check_in_order_typed`.
+- **Rust turned SQLite errors into ValueError (fixed 2026-11, stage 13-4; Rust side of 13-2/13-3).** collection.rs
+  and colledit.rs raised `ValueError("sqlite3.Error: …")` for an error on Python's connection, so web.py's
+  `except sqlite3.Error` missed it and a Ctrl-C during a query came out as ValueError; the exception passes through
+  with its own type now (`Error::Raised`). Test: `tests/test_scanloop_rust.py::test_sqlite_errors_keep_their_type`.
+- **`save_row` raised TypeError on a value Rust can't take (fixed 2026-11, stage 13-4; Rust side of 13-2).** The
+  binding didn't answer NotImplementedError for e.g. a numpy float32, so Python's save_row never ran and the scan
+  stopped; it does now. Checked by dsp/check_scanloop.py ("rescan odd").
+- **A tempo-view folder named like "at-1.2.3" broke the Setup tab (fixed 2026-11, stage 13-5; both sides).** An
+  `at-…` folder of digits and dots with a collection.db whose name `float()` can't read raised ValueError out of
+  `setup_status`; such a folder is left out now. Test: `tests/test_jobs_rust.py::test_tempo_view_name_float_cant_read`.
+- **`setup_status` raised AttributeError on a sync record that isn't a JSON object (fixed 2026-11, stage 13-5; both
+  sides).** `_sync_undoable` called `.get` on whatever sync-last.json / copy-last.json held (`[]`, `null`); that's
+  "nothing to undo" now. Test: `tests/test_jobs_rust.py::test_sync_record_not_an_object`.
+- **Rekordbox's Setup counts were read again on every poll (fixed 2026-11, stage 13-5; Python).** `_rekordbox_files`
+  and `dj_app_status` shared one `_rb_cache` dict with keys of different shapes, so each one's key wiped the other's
+  and master.db was read twice per Setup poll; they have a cache each now. Test:
+  `tests/test_jobs_rust.py::test_rekordbox_caches_apart`.
+- **`app_label` had dead code (tidied 2026-11, stage 13-5; Python).** An unreachable `return` and a copy branch
+  that could never run; the labels are unchanged. Test: `tests/test_jobs_rust.py::test_app_label`.
+- **The keys report raised on an odd Camelot code (fixed 2026-11, stage 13-6; both sides).** `keys.index_of` ran
+  `int()` on whatever came before the A/B ("xA" raised ValueError) and took "13A" or "0A" as other keys (13A came
+  out as 1B); anything but 1-12 with A or B is no key now, and an odd CNN key no longer reaches `compare` (it raised
+  TypeError on None). Tests: `tests/test_edits_rust.py::test_odd_camelot_is_no_key`, `::test_report_skips_odd_cnn_key`.
+- **`edit` let "²" through to int() (fixed 2026-11, stage 13-6; both sides).** Colour, hype and Camelot numbers were
+  checked with `isdigit`, which "²" passes, and `int("²")` then raised its own ValueError instead of the field's
+  message; `isdecimal` now. Test: `tests/test_edits_rust.py::test_superscript_digit_is_our_error`.
+- **`edit` refused "A Minor" and "Eb Major" (fixed 2026-11, stage 13-6; both sides).** `removesuffix("minor")` is
+  case-sensitive, so a capital Minor/Major stayed in the root; the suffix is taken off in any case now ("m" stays
+  lower case only: "AM" isn't A minor). Test: `tests/test_edits_rust.py::test_key_suffix_any_case`.
+- **`edit`'s undo came in a random order (fixed 2026-11, stage 13-6; both sides).** It walked
+  `changes.keys() | set(clear)`, a set whose order changed with PYTHONHASHSEED; it goes in FIELDS order now. Test:
+  `tests/test_edits_rust.py::test_undo_in_field_order`.
+- **A tempo state file that isn't a JSON object broke "Learn your genres" (fixed 2026-11, stage 13-6; both sides).**
+  `mygenres._tempo_view_loaded` called `.get` on whatever tempo-loaded.json held (`[]`, `null`); that's "not
+  loaded" now. Test: `tests/test_edits_rust.py::test_tempo_state_not_an_object`.
+- **A warning with a lone surrogate in its text broke the run (fixed 2026-11, stage 13-7; both sides).**
+  `_warnings`' log writer opened warnings.log with `encoding="utf-8"` and caught only OSError, so a warning naming
+  a file from `os.listdir` (undecodable bytes become lone surrogates) raised UnicodeEncodeError out of
+  `warnings.warn`. Python escapes them now (`errors="backslashreplace"`); such a text never crosses into Rust, which
+  hands it back to Python. Test: `tests/test_smalls_rust.py::test_warning_with_lone_surrogate_is_logged`.
+- **A model download cut short was kept as the model (fixed 2026-11, stage 13-7; Python only: the download stays
+  Python).** `model_files._fetch`'s urllib fallback renamed whatever arrived to the model's name, and every later
+  run took the truncated file as there ("ok"). Its size must now match Content-Length (and not be 0). Test:
+  `tests/test_smalls_rust.py::test_cut_short_download_is_not_kept`.

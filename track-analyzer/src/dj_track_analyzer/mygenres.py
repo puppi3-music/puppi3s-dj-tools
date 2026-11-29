@@ -13,6 +13,24 @@ from pathlib import Path
 from .analysis import log
 
 
+def _rs(name: str, *args):
+    """crates/library's version (docs/RUST.md stage 13-6), or traktor._NO inside traktor.python_only(), on an older
+    module, or where Rust leaves it to Python."""
+    import sys
+
+    from .analysis import _rust
+    from .traktor import _NO, _python_only
+
+    f = _rust("mygenres_" + name, _python_only.get())
+    if f is None or sys.platform == "win32":  # Windows: Python's (its path rules)
+        return _NO
+    try:
+        return f(*args)
+    except (NotImplementedError, UnicodeEncodeError):  # a lone surrogate can't cross into Rust: Python's code
+        return _NO
+
+
+
 def _refresh_views(predict: bool, progress=log) -> list[str]:
     """refresh_my_genres in every tempo view (their trained genre from the stretched sound). The normal cache
     and database are restored afterwards."""
@@ -57,8 +75,12 @@ def _tempo_view_loaded() -> bool:
     from . import library, traktor
 
     state = analysis.HOME / traktor.TEMPO_STATE
+    if (rs := _rs("tempo_view_loaded", str(state), library.app())) is not traktor._NO:
+        return rs
     try:
         st = json.loads(state.read_text(encoding="utf-8")) if state.exists() else {}
+        if not isinstance(st, dict):  # "[]" raised AttributeError
+            return False
         return bool(st.get("collection")) and st.get("app", "traktor") == library.app()
     except (OSError, ValueError):
         return False
@@ -85,8 +107,14 @@ def traktor_sets(playlists: list[str] | None = None, genres: list[str] | None = 
     `genres`. Also the source, to learn again from it later. A track in two different genres is left out."""
     from . import library
 
+    from .traktor import _NO
+
     if playlists:
-        have = {p["path"]: p for p in library.playlists(nml)}
+        listed = library.playlists(nml)
+        if (rs := _rs("playlist_sets", [(p["path"], p["name"], p["files"]) for p in listed], list(playlists),
+                      library.app_name())) is not _NO:
+            return dict(rs), {"kind": "traktor_playlists", "playlists": list(playlists)}
+        have = {p["path"]: p for p in listed}
         missing = [p for p in playlists if p not in have]
         if missing:
             raise SystemExit(f"{library.app_name()} has no playlist {', '.join(missing)} (with tracks) any more.")
@@ -105,6 +133,8 @@ def traktor_sets(playlists: list[str] | None = None, genres: list[str] | None = 
             raise SystemExit(f"A tempo view is loaded in {library.app_name()}, so its Genre field holds the view's "
                              f"genres. Switch {library.app_name()} back to normal on the Tempo view tab first.")
         field = library.genre_field(nml)["genres"]
+        if (rs := _rs("genre_sets", list(field.items()), list(genres), library.app_name())) is not _NO:
+            return dict(rs), {"kind": "traktor_genres", "genres": list(genres)}
         missing = [g for g in genres if g not in field]
         if missing:
             raise SystemExit(f"No tracks with the genre {', '.join(missing)} in {library.app_name()}'s collection.")

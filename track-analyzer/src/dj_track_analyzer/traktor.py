@@ -305,6 +305,8 @@ def _windows_documents() -> str | None:
 def documents_dirs() -> list[Path]:
     """Folders that may hold Native Instruments/Traktor x: ~/Documents, and on Windows the real Documents folder and
     OneDrive's."""
+    if (rs := _rs("documents_dirs", False)) is not _NO:
+        return [Path(d) for d in rs]
     dirs = [Path(os.path.expanduser("~/Documents"))]
     if sys.platform == "win32":
         dirs.append(_windows_documents())
@@ -320,13 +322,18 @@ def documents_dirs() -> list[Path]:
 
 def traktor_glob(rest: str) -> list[str]:
     """Matches of Native Instruments/Traktor*/<rest> in every Documents folder."""
+    if (rs := _rs("traktor_glob", False, rest)) is not _NO:
+        return rs
     return [f for d in documents_dirs()
             for f in glob.glob(os.path.join(glob.escape(str(d)), "Native Instruments", "Traktor*", rest))]
 
 
 def auto_collection() -> Path | None:
-    """The newest Traktor version's collection.nml in any Documents folder, or None."""
-    candidates = traktor_glob("collection.nml")
+    """The newest Traktor version's collection.nml in any Documents folder, or None. Only files: a folder or a
+    broken link named collection.nml was taken, or crashed getmtime, before 13-1 (docs/notes/bugs.md)."""
+    if (rs := _rs("auto_collection", False)) is not _NO:
+        return Path(rs) if rs else None
+    candidates = [c for c in traktor_glob("collection.nml") if os.path.isfile(c)]
     return Path(max(candidates, key=_version_key)) if candidates else None
 
 
@@ -334,13 +341,17 @@ COLLECTION_SETTING = "traktor_collection"  # in data/settings.json: chosen on th
 
 
 def chosen_collection() -> Path | None:
+    if (rs := _rs("chosen_collection", False, _settings())) is not _NO:
+        return Path(rs) if rs else None
     p = app_setting(COLLECTION_SETTING)
-    return Path(p) if p else None
+    return Path(p) if isinstance(p, str) and p else None  # a number there crashed Path() before 13-1
 
 
 def check_collection(path: str) -> Path:
     """A path typed, pasted or picked as Traktor's collection: a collection.nml (or the Traktor folder holding one)
     that Traktor wrote. Explorer's Copy as path adds quotes; they're dropped."""
+    if isinstance(path, str) and (rs := _rs("check_collection", False, path)) is not _NO:
+        return Path(rs)
     p = Path(os.path.expanduser(path.strip().strip('"').strip("'").strip()))
     if not str(path).strip():
         raise ValueError("Give the path of Traktor's collection.nml.")
@@ -359,12 +370,16 @@ def check_collection(path: str) -> Path:
 
 def choose_collection(path: str | None) -> Path | None:
     """Remember where Traktor's collection is (None: find it automatically again). Returns what's used now."""
+    if (path is None or isinstance(path, str)) and (rs := _rs("choose_collection", False, _settings(), path)) is not _NO:
+        return Path(rs) if rs else None
     save_app_setting(COLLECTION_SETTING, str(check_collection(path)) if path else None)
     return chosen_collection() or auto_collection()
 
 
 def find_collection(nml: str | None = None) -> Path:
     """--nml if given, else the one chosen on the Setup tab, else the newest Traktor version's."""
+    if (nml is None or isinstance(nml, str)) and (rs := _rs("find_collection", False, _settings(), nml)) is not _NO:
+        return Path(rs)
     if nml:
         p = Path(os.path.expanduser(nml))
         if not p.exists():
@@ -390,6 +405,8 @@ def find_collection(nml: str | None = None) -> Path:
 def newer_collection() -> Path | None:
     """A newer Traktor version's collection than the chosen one (Traktor makes a new folder when it updates, and
     the chosen one would stay on the old version), or None."""
+    if (rs := _rs("newer_collection", False, _settings())) is not _NO:
+        return Path(rs) if rs else None
     chosen, found = chosen_collection(), auto_collection()
     if not chosen or not found or not chosen.exists():
         return None
@@ -740,6 +757,8 @@ def mac_path(value: str) -> str | None:
     """Convert Traktor's settings-file paths ("Macintosh HD:Users:me:Music:Recordings:") to
     normal ones ("/Users/me/Music/Recordings"). Plain "/..." paths are returned as they are, and so are
     Windows Traktor's ("C:\\Users\\me\\Music\\Traktor\\Samples\\", without the last "\\")."""
+    if (value is None or isinstance(value, str)) and (rs := _rs("mac_path", False, value or "")) is not _NO:
+        return rs
     v = html.unescape(value or "").strip()
     if not v:
         return None
@@ -769,6 +788,9 @@ def recording_dirs(nml: str | None = None, settings: tuple[str, ...] = SKIP_SETT
     """Folders to leave out of scans: Traktor's mix recordings (its default Recordings folder and
     the one set in Preferences, Browser.Dir.Recordings in Traktor Settings.tsi) and its sample/loop
     folder (Browser.Dir.Loops). `settings=("Browser.Dir.Recordings",)`: the recordings only."""
+    if (nml is None or isinstance(nml, str)) and (rs := _rs("recording_dirs", False, _settings(), nml,
+                                                             list(settings))) is not _NO:
+        return rs
     dirs = set(traktor_glob("Recordings"))
     tsis = set(traktor_glob("*.tsi"))
     for c in (Path(os.path.expanduser(nml)) if nml else None, chosen_collection()):

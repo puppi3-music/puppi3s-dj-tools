@@ -70,7 +70,7 @@ def test_chosen_collection_gone_says_so(tmp_path, chosen_cleared):
     assert traktor.find_collection(str(tmp_path / "Native Instruments")).exists()  # --nml still wins
 
 
-def test_newer_traktor_version_is_offered(tmp_path, monkeypatch, chosen_cleared):
+def test_newer_traktor_version_is_offered(tmp_path, monkeypatch, chosen_cleared, python_ref):
     old, new = traktor_folder(tmp_path, "4.5.0"), traktor_folder(tmp_path, "4.10.0")
     traktor.choose_collection(str(old))
     monkeypatch.setattr(traktor, "auto_collection", lambda: new / "collection.nml")
@@ -112,7 +112,7 @@ def test_untested_traktor_versions_are_flagged(tmp_path):
     assert "NML version 99" in stats["untested"]
 
 
-def test_traktor_folder_beats_its_copy(tmp_path, monkeypatch):
+def test_traktor_folder_beats_its_copy(tmp_path, monkeypatch, python_ref):
     real = traktor_folder(tmp_path / "Documents", "4.5.0") / "collection.nml"
     copy = tmp_path / "Documents" / "Native Instruments" / "Traktor 4.5.0 copy"
     copy.mkdir()

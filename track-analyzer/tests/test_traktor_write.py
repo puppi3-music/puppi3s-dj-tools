@@ -123,7 +123,7 @@ def test_genres_only_in_traktor(library, fake_analysis):
     assert nml.read_bytes() == before
 
 
-def test_collection_found_in_moved_documents(tmp_path, monkeypatch):
+def test_collection_found_in_moved_documents(tmp_path, monkeypatch, python_ref):
     """Windows' Documents moved (OneDrive backup, another drive): Traktor's folder is there, not in ~/Documents."""
     moved = tmp_path / "OneDrive" / "Documents"
     for v in ("4.1.0", "4.10.2"):

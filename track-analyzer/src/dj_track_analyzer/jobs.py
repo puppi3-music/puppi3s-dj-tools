@@ -31,6 +31,31 @@ STEPS = {"analyze_mix": ("decoding", "measuring loudness", "running the style mo
 KEEP_LINES = 3000
 
 
+def _rs(name: str, *args):
+    """crates/library jobs.rs's version (docs/RUST.md stage 13-5), or traktor._NO inside traktor.python_only(), on
+    an older module, or where Rust leaves it to Python."""
+    from .analysis import _rust
+    from .traktor import _NO, _python_only
+
+    f = _rust("jobs_" + name, _python_only.get())
+    if f is None:
+        return _NO
+    try:
+        return f(*args)
+    except (NotImplementedError, UnicodeEncodeError):  # a lone surrogate can't cross into Rust: Python's code
+        return _NO
+
+
+def build(action: str, options: dict) -> list[str]:
+    """ACTIONS[action]'s CLI arguments for the page's options (a ValueError says what's wrong)."""
+    from .traktor import _NO
+
+    if (rs := _rs("build", action, options, library.app_name(), BREW, sorted(analysis.AUDIO_EXTS), str(MIX_DIR),
+                  [(t, analysis.install_hint(t)) for t in ("ffmpeg", "rubberband")] if not BREW else [])) is not _NO:
+        return rs
+    return ACTIONS[action][1](options)
+
+
 def _tool(name: str) -> str | None:
     return analysis.find_tool(name)
 
@@ -223,6 +248,10 @@ def command_line(args: list[str]) -> str:
     """The same command as you'd type it in Terminal (shown on the page, so it's no mystery what runs)."""
     import shlex
 
+    from .traktor import _NO
+
+    if (rs := _rs("command_line", list(args), BREW, WINGET)) is not _NO:
+        return rs
     if args and args[0] in (BREW, WINGET):
         return " ".join(["brew" if args[0] == BREW else "winget", *args[1:]])
     return "uv run dj-track-analyzer " + " ".join(shlex.quote(a) for a in args)
@@ -243,12 +272,8 @@ def app_label(action: str, label: str) -> str:
         from .sync import other_name
 
         return label.replace("into Traktor", "into " + library.app_name()).replace("the other DJ app", other_name())
-    if action in EITHER_APP and library.app() != "traktor":
-        return label.replace("Traktor", library.app_name()).replace("Smartlists", "smart playlists")
-    return label.replace("into Traktor", "into " + library.app_name()).replace("to Traktor", "to " + library.app_name()) \
-            .replace("Traktor", library.app_name()).replace("Smartlists", "smart playlists") if action not in ("copy", "copy_undo") \
-            else label.replace("into Traktor", "into " + library.app_name())
-    return label
+    # (an unreachable copy branch and `return` were here before 13-5; every other action reads the same either way)
+    return label.replace("Traktor", library.app_name()).replace("Smartlists", "smart playlists")
 
 
 def start(action: str, options: dict | None = None, dry_run: bool = False) -> dict:
@@ -256,13 +281,13 @@ def start(action: str, options: dict | None = None, dry_run: bool = False) -> di
     a mix asked for while another is analysed waits its turn too."""
     if action not in ACTIONS:
         raise ValueError(f"unknown action {action!r}")
-    label, build, writes = ACTIONS[action]
+    label, _build, writes = ACTIONS[action]
     if library.app() != "traktor" and action in TOUCHES_TRAKTOR and action not in EITHER_APP:
         raise ValueError(f"{label} works on Traktor only: choose Traktor as your DJ app on the Setup tab.")
     label = app_label(action, label)
     options = options or {}
     many = action == "analyze_mix" and isinstance(options.get("files"), list)
-    runs = [build({**options, "file": f}) for f in options["files"]] if many else [build(options)]
+    runs = [build(action, {**options, "file": f}) for f in options["files"]] if many else [build(action, options)]
     if not runs:
         raise ValueError("Pick a recording")
     if action == "analyze_mix":
@@ -495,7 +520,7 @@ def state(since: int = 0) -> dict:
 _tk_cache: dict = {"key": None, "data": None}
 
 
-_rb_cache: dict = {"key": None, "files": set()}
+_rb_files_cache: dict = {"key": None, "files": set()}  # its own: it shared _rb_cache with dj_app_status before 13-5
 
 
 def _rekordbox_files(db: Path) -> set[str]:
@@ -503,10 +528,19 @@ def _rekordbox_files(db: Path) -> set[str]:
     from . import rekordbox
 
     key = (str(db), db.stat().st_mtime)
-    if _rb_cache["key"] != key:
+    if _rb_files_cache["key"] != key:
         _, files, _ = rekordbox.collection_tracks(str(db))
-        _rb_cache.update(key=key, files={str(f) for f in files if not collection.sync_conflict(f)})
-    return _rb_cache["files"]
+        _rb_files_cache.update(key=key, files={str(f) for f in files if not collection.sync_conflict(f)})
+    return _rb_files_cache["files"]
+
+
+def _coloured(nml: Path) -> int:
+    """Traktor's tracks with a colour (an INFO tag with COLOR 1-7)."""
+    from .traktor import _NO
+
+    if (rs := _rs("coloured", str(nml))) is not _NO:
+        return rs
+    return len(re.findall(r'<INFO\b[^>]*\sCOLOR="[1-7]"', nml.read_text(encoding="utf-8")))
 
 
 def _traktor_side(nml: Path) -> dict:
@@ -520,8 +554,7 @@ def _traktor_side(nml: Path) -> dict:
     skip = traktor.recording_dirs(str(nml))
     files = [str(f) for f in files if not collection.sync_conflict(f)
              and not any(collection.under(str(f), d) for d in skip)]
-    text = nml.read_text(encoding="utf-8")
-    coloured = len(re.findall(r'<INFO\b[^>]*\sCOLOR="[1-7]"', text))
+    coloured = _coloured(nml)
     g = cues.grids(str(nml))
     each = cues._one_path_each(g)
     cued = sum(sum(c["type"] == "cue" for c in d["cues"]) >= cues.MIN_CUES for _p, d in each)
@@ -629,11 +662,66 @@ def dj_app_status() -> dict:
 def _sync_undoable(copy: bool = False) -> bool:
     """A sync (or copy) of the chosen DJ app's library is there to undo (sync.py's record of its backups)."""
     from . import sync
+    from .traktor import _NO
 
+    file = HOME / (sync.COPY_LAST if copy else sync.LAST)
+    if (rs := _rs("sync_undoable", str(file), library.app())) is not _NO:
+        return rs
     try:
-        return json.loads((HOME / (sync.COPY_LAST if copy else sync.LAST)).read_text()).get("app") == library.app()
+        rec = json.loads(file.read_text())
     except (OSError, ValueError):
         return False
+    return isinstance(rec, dict) and rec.get("app") == library.app()  # a list there raised AttributeError before 13-5
+
+
+def _latest_backup(folder: Path) -> str | None:
+    """The newest Traktor backup's name next to collection.nml."""
+    from .traktor import _NO
+
+    skip = (".restored", traktor.WRITTEN_SUFFIX)
+    if (rs := _rs("latest_backup", str(folder), traktor.BACKUP_PREFIX, list(skip))) is not _NO:
+        return rs
+    backups = [b for b in sorted(folder.glob(traktor.BACKUP_PREFIX + "*")) if not b.name.endswith(skip)]
+    return backups[-1].name if backups else None
+
+
+def _float(s: str) -> float | None:
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def _tempo_views() -> list[float]:
+    """The tempo views' BPMs: each at-<BPM> folder with a collection.db. A name float() can't read ("at-1.2.3")
+    is left out: it raised ValueError and broke the Setup tab before 13-5."""
+    from .traktor import _NO
+
+    if (rs := _rs("tempo_views", str(HOME))) is not _NO:
+        return rs
+    return [x for d in sorted(HOME.glob("at-*")) if (d / "collection.db").exists()
+            and re.fullmatch(r"at-[\d.]+", d.name) and (x := _float(d.name[3:])) is not None]
+
+
+def _scan_counts(con) -> tuple:
+    """collection.db's (scanned paths, changed since their scan, with hype, with an error that isn't a tag error,
+    with a colour, files with original tags)."""
+    from .traktor import _NO
+
+    if (rs := _rs("scan_counts", con)) is not _NO:
+        return (set(rs[0]), *rs[1:])
+    scanned, hyped, errors, tagged, predicted, changed = set(), 0, 0, 0, 0, 0
+    have = {r[1] for r in con.execute("PRAGMA table_info(tracks)")}
+    if "path" in have:
+        rows = con.execute("SELECT path, size, mtime FROM tracks").fetchall()
+        scanned = {r[0] for r in rows}
+        changed = sum(_changed(*r) for r in rows)
+        hyped = con.execute("SELECT COUNT(*) FROM tracks WHERE hype IS NOT NULL").fetchone()[0]
+        errors = con.execute("SELECT COUNT(*) FROM tracks WHERE error IS NOT NULL AND error NOT LIKE 'tags:%'").fetchone()[0]
+        predicted = con.execute("SELECT COUNT(*) FROM tracks WHERE color IS NOT NULL").fetchone()[0]
+    if con.execute("SELECT 1 FROM sqlite_master WHERE name='original_tags'").fetchone():
+        tagged = con.execute("SELECT COUNT(*) FROM original_tags").fetchone()[0]
+    return scanned, changed, hyped, errors, predicted, tagged
 
 
 def setup_status(say=lambda part: None) -> dict:
@@ -684,16 +772,7 @@ def setup_status(say=lambda part: None) -> dict:
     if collection.NATIVE_DB.exists():
         say("checking which tracks changed since their scan")
         with sqlite3.connect(collection.NATIVE_DB) as con:
-            have = {r[1] for r in con.execute("PRAGMA table_info(tracks)")}
-            if "path" in have:
-                rows = con.execute("SELECT path, size, mtime FROM tracks").fetchall()
-                scanned = {r[0] for r in rows}
-                changed = sum(_changed(*r) for r in rows)
-                hyped = con.execute("SELECT COUNT(*) FROM tracks WHERE hype IS NOT NULL").fetchone()[0]
-                errors = con.execute("SELECT COUNT(*) FROM tracks WHERE error IS NOT NULL AND error NOT LIKE 'tags:%'").fetchone()[0]
-                predicted = con.execute("SELECT COUNT(*) FROM tracks WHERE color IS NOT NULL").fetchone()[0]
-            if con.execute("SELECT 1 FROM sqlite_master WHERE name='original_tags'").fetchone():
-                tagged = con.execute("SELECT COUNT(*) FROM original_tags").fetchone()[0]
+            scanned, changed, hyped, errors, predicted, tagged = _scan_counts(con)
     app_files = tk_files
     rb_db = st["dj_app"].get("rekordbox", {}).get("database") if library.app() == "rekordbox" else None
     if rb_db:
@@ -746,13 +825,11 @@ def setup_status(say=lambda part: None) -> dict:
 
         st["traktor_backup"] = rekordbox.latest_backup()
     elif st["traktor"].get("collection"):
-        backups = sorted(Path(st["traktor"]["collection"]).parent.glob(traktor.BACKUP_PREFIX + "*"))
-        backups = [b for b in backups if not b.name.endswith((".restored", traktor.WRITTEN_SUFFIX))]
+        backups = [_latest_backup(Path(st["traktor"]["collection"]).parent)]
     if library.app() != "rekordbox":
-        st["traktor_backup"] = backups[-1].name if backups else None
+        st["traktor_backup"] = backups[-1] if backups else None
     loaded = tempo.loaded()
-    st["tempo"] = {"views": [float(d.name[3:]) for d in sorted(HOME.glob("at-*")) if (d / "collection.db").exists()
-                             and re.fullmatch(r"at-[\d.]+", d.name)],
+    st["tempo"] = {"views": _tempo_views(),
                    "loaded": loaded["bpm"] if loaded else None,
                    "loaded_app": library.APPS.get(loaded.get("app", "traktor"), "Traktor") if loaded else None}
     from . import lexicon

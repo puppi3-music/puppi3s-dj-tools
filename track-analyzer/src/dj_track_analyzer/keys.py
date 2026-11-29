@@ -16,6 +16,23 @@ from .analysis import log
 # MIREX key score weights (www.music-ir.org/mirex/wiki/2025:Audio_Key_Detection)
 WEIGHTS = {"same": 1.0, "fifth": 0.5, "relative": 0.3, "parallel": 0.2, "other": 0.0}
 
+def _rs(name: str, *args):
+    """crates/library's version (docs/RUST.md stage 13-6), or traktor._NO inside traktor.python_only(), on an older
+    module, or where Rust leaves it to Python."""
+    import sys
+
+    from .analysis import _rust
+    from .traktor import _NO, _python_only
+
+    f = _rust("keys_" + name, _python_only.get())
+    if f is None or sys.platform == "win32":  # Windows: Python's (its path rules)
+        return _NO
+    try:
+        return f(*args)
+    except (NotImplementedError, UnicodeEncodeError):  # a lone surrogate can't cross into Rust: Python's code
+        return _NO
+
+
 
 def _one(path: str) -> dict:
     """Runs in a worker process."""
@@ -75,10 +92,17 @@ def backfill(con, rescan: bool = False, workers: int | None = None) -> dict:
 
 
 def index_of(camelot: str | None) -> int | None:
-    """Key index of a Camelot code (0-11 = 1A-12A, 12-23 = 1B-12B, as the CNN's classes)."""
+    """Key index of a Camelot code (0-11 = 1A-12A, 12-23 = 1B-12B, as the CNN's classes); None for anything else."""
+    from .traktor import _NO
+
+    if (camelot is None or isinstance(camelot, str)) and (rs := _rs("index_of", camelot)) is not _NO:
+        return rs
     if not camelot or camelot[-1] not in "AB":
         return None
-    return int(camelot[:-1]) - 1 + (0 if camelot[-1] == "A" else 12)
+    num = camelot[:-1]
+    if not num.isdecimal() or not 1 <= int(num) <= 12:  # "xA" raised ValueError, "13A" came out as 1B
+        return None
+    return int(num) - 1 + (0 if camelot[-1] == "A" else 12)
 
 
 def _tonic(index: int) -> tuple[int, bool]:
@@ -89,6 +113,10 @@ def _tonic(index: int) -> tuple[int, bool]:
 
 def relation(est: int, ref: int) -> str:
     """MIREX category of an estimated key against a reference key."""
+    from .traktor import _NO
+
+    if (rs := _rs("relation", est, ref)) is not _NO:
+        return rs
     if est == ref:
         return "same"
     if (est < 12) == (ref < 12) and (est - ref) % 12 in (1, 11):
@@ -102,6 +130,10 @@ def relation(est: int, ref: int) -> str:
 
 def compare(pairs: list[tuple[int, int]]) -> dict:
     """{"tracks", "same" %, "weighted" MIREX %, and each category's %} for (estimate, reference) pairs."""
+    from .traktor import _NO
+
+    if (rs := _rs("compare", pairs)) is not _NO:
+        return rs
     n = len(pairs)
     if not n:
         return {"tracks": 0}
@@ -112,6 +144,10 @@ def compare(pairs: list[tuple[int, int]]) -> dict:
 
 
 def report(con, show: int = 20) -> dict:
+    from .traktor import _NO
+
+    if (rs := _rs("report", con, show)) is not _NO:
+        return rs
     rows = [dict(r) for r in con.execute(
         "SELECT path, camelot, traktor_camelot, cnn_camelot, cnn_confidence FROM tracks "
         "WHERE cnn_camelot IS NOT NULL ORDER BY path")]
@@ -121,10 +157,11 @@ def report(con, show: int = 20) -> dict:
         "tracks_with_cnn_key": len(rows),
         "against_traktor": {
             "essentia": compare([(idx(r["camelot"]), idx(r["traktor_camelot"])) for r in tk if idx(r["camelot"]) is not None]),
-            "cnn": compare([(idx(r["cnn_camelot"]), idx(r["traktor_camelot"])) for r in tk]),
+            "cnn": compare([(idx(r["cnn_camelot"]), idx(r["traktor_camelot"])) for r in tk
+                            if idx(r["cnn_camelot"]) is not None]),  # an odd CNN key raised TypeError
         },
         "cnn_against_essentia": compare([(idx(r["cnn_camelot"]), idx(r["camelot"])) for r in rows
-                                         if idx(r["camelot"]) is not None]),
+                                         if idx(r["camelot"]) is not None and idx(r["cnn_camelot"]) is not None]),
     }
     least = sorted(rows, key=lambda r: (r["cnn_confidence"], r["path"]))
     out["least_confident"] = [{"track": Path(r["path"]).name, "cnn": r["cnn_camelot"],
@@ -140,6 +177,11 @@ def run(rescan: bool = False, workers: int | None = None, show: int = 20) -> dic
 
 
 def report_text(out: dict) -> str:
+    from .traktor import _NO
+
+    if (rs := _rs("report_text", out)) is not _NO:
+        return rs
+
     def line(name: str, c: dict) -> str:
         if not c.get("tracks"):
             return f"  {name:24s} -"

@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 import os
+import os as _real_os
 import signal
 import sqlite3
 import sys
@@ -25,6 +27,29 @@ from . import analysis
 from .analysis import AUDIO_EXTS, HOME, log
 
 DB = HOME / "collection.db"
+
+
+def _rs(name: str, *args):
+    """crates/library collection.rs's version of a function here (docs/RUST.md stage 13-2), or traktor._NO inside
+    traktor.python_only() (the reference, for dsp/check_collection.py and the tests), on a module built before 13-2,
+    or where Rust leaves it to Python."""
+    from .traktor import _NO, _python_only
+
+    if os is not _real_os:  # tests simulating Windows' os.path: the Python code under those rules
+        return _NO
+    f = analysis._rust("collection_" + name, _python_only.get())
+    if f is None:
+        return _NO
+    try:
+        return f(*args)
+    except (NotImplementedError, UnicodeEncodeError):  # a lone surrogate can't cross into Rust: Python's code
+        return _NO
+
+
+def _no(x) -> bool:
+    from .traktor import _NO
+
+    return x is _NO
 DEFAULT_CSV = HOME / "collection.csv"
 
 COLUMNS = [
@@ -86,8 +111,9 @@ HOLDS = {"genre": ("genre_keep", "genre"), "colour": ("color_keep", "colour")}  
 
 def _hold_db() -> sqlite3.Connection:
     con = sqlite3.connect(NATIVE_DB)
-    for table, col in HOLDS.values():
-        con.execute(f"CREATE TABLE IF NOT EXISTS {table} (path TEXT PRIMARY KEY, {col} TEXT, at TEXT)")
+    if _no(_rs("hold_tables", con)):
+        for table, col in HOLDS.values():
+            con.execute(f"CREATE TABLE IF NOT EXISTS {table} (path TEXT PRIMARY KEY, {col} TEXT, at TEXT)")
     return con
 
 
@@ -96,6 +122,8 @@ def held(kind: str) -> set[str]:
     if not NATIVE_DB.exists():
         return set()
     with _hold_db() as con:
+        if not _no(rs := _rs("held", con, kind)):
+            return set(rs)
         return {r[0] for r in con.execute(f"SELECT path FROM {HOLDS[kind][0]}")}
 
 
@@ -103,12 +131,15 @@ def set_hold(kind: str, values: dict[str, str | None], on: bool = True) -> int:
     """Hold (on) or release the genre/colour of these tracks. values: {path: the value held, for display}."""
     table, _col = HOLDS[kind]
     with _hold_db() as con:
-        if on:
+        if not _no(n := _rs("set_hold", con, kind, values, on)):
+            pass
+        elif on:
             now = time.strftime("%Y-%m-%d %H:%M")
             con.executemany(f"INSERT OR IGNORE INTO {table} VALUES (?, ?, ?)", [(p, v, now) for p, v in values.items()])
         else:
             con.executemany(f"DELETE FROM {table} WHERE path=?", [(p,) for p in values])
-        n = con.total_changes
+        if _no(n):
+            n = con.total_changes
     log_feedback("hold", [(p, {"what": kind, "on": on, "value": v}) for p, v in values.items()])
     return n
 
@@ -120,6 +151,8 @@ MANUAL = {"genre": ("genre", "my_genre"), "hype": ("hype",), "bpm": ("traktor_bp
 
 
 def _manual_table(con) -> None:
+    if not _no(_rs("manual_table", con)):
+        return
     con.execute("CREATE TABLE IF NOT EXISTS manual (path TEXT, field TEXT, value TEXT, was TEXT, at TEXT, "
                 "PRIMARY KEY (path, field))")
 
@@ -136,6 +169,8 @@ def manual() -> dict[str, dict[str, str]]:
         return {}
     out: dict[str, dict[str, str]] = {}
     with sqlite3.connect(NATIVE_DB) as con:
+        if not _no(rs := _rs("manual", con)):
+            return rs
         _manual_table(con)
         for p, f, v in con.execute("SELECT path, field, value FROM manual"):
             out.setdefault(p, {})[f] = v
@@ -149,6 +184,8 @@ def _is_native(con) -> bool:
 
 def apply_manual(con) -> int:
     """Put the hand-set values back over what the analysis just wrote (normal library only). Returns how many."""
+    if not _no(rs := _rs("apply_manual", con, str(NATIVE_DB))):
+        return rs
     if not _is_native(con):
         return 0
     _manual_table(con)
@@ -172,6 +209,11 @@ def set_manual(path: str, field: str, value: str | None) -> None:
     """Set a field by hand, or (None) clear it: the columns get back what the hand value replaced."""
     cols = MANUAL[field]
     with sqlite3.connect(NATIVE_DB) as con:
+        done = not _no(_rs("set_manual", con, path, field, None if value is None else str(value)))
+    if done:
+        log_feedback("manual", [(path, {"field": field, "value": value})])
+        return
+    with sqlite3.connect(NATIVE_DB) as con:
         _manual_table(con)
         had = con.execute("SELECT was FROM manual WHERE path=? AND field=?", (path, field)).fetchone()
         if value is None:
@@ -182,6 +224,8 @@ def set_manual(path: str, field: str, value: str | None) -> None:
         else:
             if not had:
                 cur = con.execute(f"SELECT {', '.join(cols)} FROM tracks WHERE path=?", (path,)).fetchone()
+                if cur is None:  # was a TypeError (docs/notes/bugs.md)
+                    raise ValueError(f"{path} is not in the collection; scan it first")
                 con.execute("INSERT INTO manual VALUES (?, ?, ?, ?, ?)",
                             (path, field, None, json.dumps(list(cur)), time.strftime("%Y-%m-%d %H:%M")))
             con.execute("UPDATE manual SET value=?, at=? WHERE path=? AND field=?",
@@ -193,6 +237,8 @@ def set_manual(path: str, field: str, value: str | None) -> None:
 
 def holds_list() -> dict:
     with _hold_db() as con:
+        if not _no(rs := _rs("holds_list", con)):
+            return rs
         return {kind: [{"file": Path(r[0]).name, kind: r[1], "since": r[2], "path": r[0]}
                        for r in con.execute(f"SELECT path, {col}, at FROM {table} ORDER BY at, path")]
                 for kind, (table, col) in HOLDS.items()}
@@ -202,6 +248,15 @@ def hold_matching(kind: str, text: str, on: bool = True) -> dict:
     """Hold (or release) the scanned tracks whose path contains text. At most 10, so a typo can't hold half
     the collection."""
     t = text.lower()
+    rs = None
+    if on or NATIVE_DB.exists():  # nothing held without the database: Python's message below
+        with (sqlite3.connect(NATIVE_DB) if on else _hold_db()) as con:
+            rs = _rs("hold_matching", con, kind, text, on)
+    if rs is not None and not _no(rs):
+        set_hold(kind, rs, on)
+        if not _no(out := _rs("hold_matching_result", kind, rs, on)):
+            return out
+        return {"held" if on else "released": sorted(Path(p).name for p in rs), "kind": kind}
     if on:
         with sqlite3.connect(NATIVE_DB) as con:
             rows = [r for r in con.execute("SELECT path, tag_genre, traktor_color FROM tracks") if t in r[0].lower()]
@@ -229,6 +284,8 @@ def _plain(o):  # numpy numbers and arrays in a reading
 def _feedback_table(con) -> None:
     """Make the log; the first time, with the answers given before it existed (holds, ignored corrections and
     grids, at the time you gave them), so they count too."""
+    if not _no(_rs("feedback_table", con)):
+        return
     if con.execute("SELECT 1 FROM sqlite_master WHERE name='feedback'").fetchone():
         return
     con.execute("CREATE TABLE feedback (at TEXT, kind TEXT, path TEXT, data TEXT)")
@@ -250,8 +307,10 @@ def _feedback_table(con) -> None:
 def log_feedback(kind: str, items: list[tuple[str, dict]]) -> None:
     if not items:
         return
-    now = time.strftime("%Y-%m-%d %H:%M:%S")
     with sqlite3.connect(NATIVE_DB) as con:
+        if not _no(_rs("log_feedback", con, kind, items)):
+            return
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
         _feedback_table(con)
         con.executemany("INSERT INTO feedback VALUES (?, ?, ?, ?)",
                         [(now, kind, p, json.dumps(d, ensure_ascii=False, default=_plain)) for p, d in items])
@@ -262,6 +321,8 @@ def feedback_counts() -> dict[str, int]:
     if not NATIVE_DB.exists():
         return {}
     with sqlite3.connect(NATIVE_DB) as con:
+        if not _no(rs := _rs("feedback_counts", con)):
+            return rs
         _feedback_table(con)
         return dict(con.execute("SELECT kind, COUNT(DISTINCT path) FROM feedback GROUP BY kind").fetchall())
 
@@ -272,7 +333,8 @@ def feedback_counts() -> dict[str, int]:
 # are never guesses. In the normal library's database, as the holds.
 def _guess_db() -> sqlite3.Connection:
     con = sqlite3.connect(NATIVE_DB)
-    con.execute("CREATE TABLE IF NOT EXISTS color_guess (path TEXT PRIMARY KEY, color INTEGER, at TEXT)")
+    if _no(_rs("guess_table", con)):
+        con.execute("CREATE TABLE IF NOT EXISTS color_guess (path TEXT PRIMARY KEY, color INTEGER, at TEXT)")
     return con
 
 
@@ -280,8 +342,10 @@ def add_guesses(guesses: dict[str, int]) -> None:
     """Remember colours just written into Traktor without anyone checking them: {path: COLOR 1-7}."""
     if not guesses:
         return
-    now = time.strftime("%Y-%m-%d %H:%M")
     with _guess_db() as con:
+        if not _no(_rs("add_guesses", con, guesses)):
+            return
+        now = time.strftime("%Y-%m-%d %H:%M")
         con.executemany("INSERT OR REPLACE INTO color_guess VALUES (?, ?, ?)", [(p, c, now) for p, c in guesses.items()])
 
 
@@ -290,6 +354,8 @@ def unchecked_guesses(traktor_colors: dict[str, int]) -> dict[str, int]:
     if not NATIVE_DB.exists():
         return {}
     with _guess_db() as con:
+        if not _no(rs := _rs("unchecked_guesses", con, traktor_colors)):
+            return rs
         return {p: c for p, c in con.execute("SELECT path, color FROM color_guess") if traktor_colors.get(p) == c}
 
 
@@ -299,6 +365,8 @@ def accept_guesses(paths) -> int:
     if not paths or not NATIVE_DB.exists():
         return 0
     with _guess_db() as con:
+        if not _no(rs := _rs("accept_guesses", con, paths)):
+            return rs
         con.executemany("DELETE FROM color_guess WHERE path=?", [(p,) for p in paths])
         return con.total_changes
 
@@ -307,24 +375,36 @@ def db() -> sqlite3.Connection:
     HOME.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(DB)
     con.row_factory = sqlite3.Row
+    if not _no(old := _rs("ensure_tracks", con)):
+        if old:
+            _migrate_genre_switch(con)
+        _rs("tracks_indexes", con)
+        return con
     con.execute(f"CREATE TABLE IF NOT EXISTS tracks ({', '.join(f'{c} {t}' for c, t in COLUMNS)})")
     have = {r[1] for r in con.execute("PRAGMA table_info(tracks)")}
     for c, t in COLUMNS:  # databases from older versions get new columns added
         if c not in have:
             con.execute(f"ALTER TABLE tracks ADD COLUMN {c} {t}")
     if have and "trained_genre" not in have:
-        # Before the genre switch, a trained genre (in my_genre) was used everywhere at once. It's kept as the
-        # trained genre, and used again only when switched on (hand-set genres stay where they were).
-        _manual_table(con)
-        hand = "path NOT IN (SELECT path FROM manual WHERE field='genre')"  # a hand genre was never a trained one
-        con.execute(f"UPDATE tracks SET trained_genre=my_genre, trained_genre_confidence=my_genre_confidence, "
-                    f"nearest_genre=my_genre, nearest_genre_confidence=my_genre_confidence WHERE {hand}")
-        con.execute("UPDATE tracks SET my_genre=NULL, my_genre_confidence=NULL")
-        con.commit()
-        apply_manual(con)
+        _migrate_genre_switch(con)
     for idx in ("genre", "bpm", "camelot"):
         con.execute(f"CREATE INDEX IF NOT EXISTS ix_{idx} ON tracks({idx})")
     return con
+
+
+def _migrate_genre_switch(con: sqlite3.Connection) -> None:
+    # Before the genre switch, a trained genre (in my_genre) was used everywhere at once. It's kept as the
+    # trained genre, and used again only when switched on (hand-set genres stay where they were).
+    if not _no(_rs("migrate_genre_switch", con)):
+        apply_manual(con)
+        return
+    _manual_table(con)
+    hand = "path NOT IN (SELECT path FROM manual WHERE field='genre')"  # a hand genre was never a trained one
+    con.execute(f"UPDATE tracks SET trained_genre=my_genre, trained_genre_confidence=my_genre_confidence, "
+                f"nearest_genre=my_genre, nearest_genre_confidence=my_genre_confidence WHERE {hand}")
+    con.execute("UPDATE tracks SET my_genre=NULL, my_genre_confidence=NULL")
+    con.commit()
+    apply_manual(con)
 
 
 # ----------------------------------------------------------------------------
@@ -376,22 +456,32 @@ PITCH_NAMES = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
 
 
 def camelot_to_key(code: str) -> str | None:
-    """'8A' -> 'Am', '8B' -> 'C' (standard key tag spelling)."""
+    """'8A' -> 'Am', '8B' -> 'C' (standard key tag spelling); None for anything else."""
+    if isinstance(code, str) and not _no(rs := _rs("camelot_to_key", code)):
+        return rs
     try:
         num, letter = int(code[:-1]), code[-1].upper()
     except (ValueError, IndexError):
+        return None
+    if letter not in ("A", "B"):  # "8C" was C major (docs/notes/bugs.md)
         return None
     table = analysis.CAMELOT_MINOR if letter == "A" else analysis.CAMELOT_MAJOR
     pc = next((pc for pc, n in table.items() if n == num), None)
     return None if pc is None else PITCH_NAMES[pc] + ("m" if letter == "A" else "")
 
 
-def _wanted(row: dict, fields: list[str]) -> dict:
+def _wanted(row: dict, fields: list[str], genre_held: set[str] | None = None) -> dict:
+    """The tags to write. genre_held: held("genre"), read here when not given."""
+    if "genre" in fields and row.get("genre") and genre_held is None:
+        genre_held = held("genre")
+    gh = bool(genre_held) and row.get("path") in genre_held
+    if not _no(rs := _rs("wanted", row, fields, gh)):
+        return rs
     wanted = {}
     our = row.get("cnn_key") or row.get("key")
     bpm = row.get("traktor_bpm") or row.get("bpm")
     cam = row.get("traktor_camelot") or row.get("cnn_camelot") or row.get("camelot")
-    if "genre" in fields and row.get("genre") and row.get("path") not in held("genre"):
+    if "genre" in fields and row.get("genre") and not gh:
         wanted["genre"] = row["genre"]
     if "bpm" in fields and bpm:
         wanted["bpm"] = str(analysis.round_bpm(bpm))
@@ -400,7 +490,7 @@ def _wanted(row: dict, fields: list[str]) -> dict:
             k = camelot_to_key(row["traktor_camelot"])
             if k:
                 wanted["initialkey"] = k
-        elif our:
+        elif our and " " in our:  # a key without its scale: no key tag (was a ValueError, docs/notes/bugs.md)
             k, scale = our.split(" ", 1)
             wanted["initialkey"] = k + STD_KEY.get(scale, "")
     if "camelot" in fields and cam:
@@ -488,22 +578,36 @@ def _rekey_cache(old_key: str, p: Path) -> None:
     try:
         new_key = analysis._cache_key(p)
         if new_key != old_key:
-            with analysis._db() as c:
-                c.execute("UPDATE OR REPLACE emb SET k=? WHERE k=?", (new_key, old_key))
-                c.execute("UPDATE OR REPLACE deep SET k=? WHERE k=?", (new_key, old_key))
+            _rekey_rows(old_key, new_key)
     except Exception:
         pass
 
 
-def write_tags(p: Path, row: dict, fields: list[str], con: sqlite3.Connection | None = None) -> str | None:
+def _rekey_rows(old_key: str, new_key: str) -> None:
+    """The cache rows under old_key move to new_key (errors ignored: the analysis runs again then)."""
+    try:
+        with analysis._db() as c:
+            c.execute("UPDATE OR REPLACE emb SET k=? WHERE k=?", (new_key, old_key))
+            c.execute("UPDATE OR REPLACE deep SET k=? WHERE k=?", (new_key, old_key))
+    except Exception:
+        pass
+
+
+def write_tags(p: Path, row: dict, fields: list[str], con: sqlite3.Connection | None = None,
+               genre_held: set[str] | None = None) -> str | None:
     """Write chosen results into the file's own tags (backing up the originals first).
     Returns an error string or None."""
+    if genre_held is None and "genre" in fields and row.get("genre"):
+        genre_held = held("genre")
+    gh = bool(genre_held) and row.get("path") in genre_held
+    if not _no(rs := _rs("write_tags", con or db(), str(p), row, fields, gh, analysis.CACHE_VERSION, log, _rekey_rows)):
+        return rs
     try:
         old_key = analysis._cache_key(p)
         f, mode = _open_tags(p)
         _backup_originals(con or db(), p, f, mode)
         skipped = []
-        for k, v in _wanted(row, fields).items():
+        for k, v in _wanted(row, fields, genre_held or set()).items():
             try:
                 _set_tag(f, mode, k, v)
             except (KeyError, ValueError):
@@ -517,6 +621,8 @@ def write_tags(p: Path, row: dict, fields: list[str], con: sqlite3.Connection | 
 
 def under(path: str, folder: str) -> bool:
     """path is the folder or inside it. On Windows "\\" or "/" and any case, as Windows treats them."""
+    if isinstance(path, str) and isinstance(folder, str) and not _no(rs := _rs("under", path, folder)):
+        return rs
     p, d = os.path.normcase(path), os.path.normcase(folder)
     return p == d or p.startswith(d.rstrip("/" + os.sep) + os.sep)
 
@@ -561,6 +667,11 @@ def tag_from_db(roots: list[str] | None, fields: list[str], min_score: float = 0
                 multi: bool = False, multi_ratio: float = 0.7, max_genres: int = 3) -> dict:
     """Write already-scanned results into the files. No re-analysis."""
     con = db()
+    if not _no(rs := _rs("tag_from_db", con, list(roots) if roots else None, list(fields), float(min_score),
+                         bool(use_my_genre), bool(dry_run), bool(multi), float(multi_ratio), int(max_genres),
+                         held("genre") if "genre" in fields else set(), analysis.use_my_genres(),
+                         analysis.CACHE_VERSION, log, _rekey_rows)):
+        return rs
     roots_abs = [str(Path(os.path.expanduser(r)).resolve()) for r in roots] if roots else None
     rows = [dict(r) for r in con.execute("SELECT * FROM tracks WHERE error IS NULL OR error LIKE 'tags:%' ORDER BY path")]
     rows = [r for r in rows if _under(r["path"], roots_abs)]
@@ -592,7 +703,7 @@ def tag_from_db(roots: list[str] | None, fields: list[str], min_score: float = 0
             r["genre"] = multi_genre(r, multi_ratio, max_genres)
             if r["genre"] and GENRE_SEP in r["genre"]:
                 stats["multi_genre_tracks"] = stats.get("multi_genre_tracks", 0) + 1
-        wanted = _wanted(r, fields)
+        wanted = _wanted(r, fields, genre_held)
         if not wanted:
             stats["unchanged"] += 1
             continue
@@ -609,7 +720,7 @@ def tag_from_db(roots: list[str] | None, fields: list[str], min_score: float = 0
         if dry_run:
             stats["written"] += 1
             continue
-        err = write_tags(p, r, fields, con)
+        err = write_tags(p, r, fields, con, genre_held)
         if err and not err.startswith("no "):
             stats["errors"] += 1
             log(f"  {p.name}: {err}")
@@ -627,6 +738,9 @@ def tag_from_db(roots: list[str] | None, fields: list[str], min_score: float = 0
 def untag(roots: list[str] | None, dry_run: bool = False) -> dict:
     """Put back the genre/BPM/key tags files had before this tool first changed them."""
     con = db()
+    if not _no(rs := _rs("untag", con, list(roots) if roots else None, bool(dry_run), analysis.CACHE_VERSION, log,
+                         _rekey_rows)):
+        return rs
     con.execute("CREATE TABLE IF NOT EXISTS original_tags (path TEXT PRIMARY KEY, genre TEXT, bpm TEXT, "
                 "initialkey TEXT, saved_at TEXT)")
     roots_abs = [str(Path(os.path.expanduser(r)).resolve()) for r in roots] if roots else None
@@ -680,12 +794,18 @@ def nfc(path: str | Path) -> Path:
     composed. Use the composed form everywhere so both refer to the same track (the Mac's file
     system opens either spelling). Linux file systems don't: there the composed form is used only
     when a file has that name."""
+    if not _no(rs := _rs("nfc", str(path))):
+        return Path(rs)
     composed = unicodedata.normalize("NFC", str(path))
     return Path(composed if sys.platform == "darwin" or os.path.exists(composed) else path)
 
 
 def _drop_decomposed_duplicates(con: sqlite3.Connection) -> None:
     """Rows saved under the decomposed spelling of a path that also exists composed (older scans)."""
+    if not _no(n := _rs("drop_decomposed_duplicates", con)):
+        if n:
+            log(f"Removed {n} duplicate entries (same file, accented name spelled differently)")
+        return
     paths = {r[0] for r in con.execute("SELECT path FROM tracks")}
     dupes = [p for p in paths if unicodedata.normalize("NFC", p) != p and unicodedata.normalize("NFC", p) in paths]
     if dupes:
@@ -696,11 +816,15 @@ def _drop_decomposed_duplicates(con: sqlite3.Connection) -> None:
 
 def sync_conflict(path: str | Path) -> bool:
     """Syncthing's '<name>.sync-conflict-<date>-<time>-<device>.mp3' copies: the same track twice."""
+    if not _no(rs := _rs("sync_conflict", str(path))):
+        return rs
     return ".sync-conflict-" in Path(path).name
 
 
 def _missing_for_good(path: str) -> bool:
     """The file is gone, and not just on a drive that isn't plugged in right now."""
+    if not _no(rs := _rs("missing_for_good", str(path), sys.platform)):
+        return rs
     if os.path.exists(path):
         return False
     if sys.platform == "win32":  # a drive letter (or network share) that isn't there now: unplugged
@@ -717,6 +841,10 @@ def _missing_for_good(path: str) -> bool:
 
 
 def find_audio(roots: list[str]) -> list[Path]:
+    if not _no(rs := _rs("find_audio", [str(r) for r in roots], sorted(AUDIO_EXTS))):
+        for root in rs[1]:
+            log(f"Skipping {root}: not found")
+        return [Path(p) for p in rs[0]]
     files = []
     for r in roots:
         root = Path(os.path.expanduser(r)).resolve()
@@ -746,6 +874,9 @@ def instruments_text(scores: dict | None) -> str | None:
 
 
 def to_row(p: Path, r: dict | None, err: str | None) -> dict:
+    if not _no(rs := _rs("to_row", str(p), r, err, analysis.my_genres_mode() if r else "starter", list(analysis.MOODS),
+                         list(analysis.VOICE_FEATURES))):
+        return rs
     st = p.stat()
     row = {c: None for c in NAMES}
     row.update(path=str(p), folder=str(p.parent), filename=p.name, size=st.st_size,
@@ -814,6 +945,8 @@ KEEP_ON_RESCAN = ("traktor_color", "traktor_bpm", "traktor_camelot", "hype")
 
 
 def save_row(con: sqlite3.Connection, row: dict) -> None:
+    if not _no(_rs("save_row", con, row)):
+        return
     old = con.execute(f"SELECT {', '.join(KEEP_ON_RESCAN)} FROM tracks WHERE path=?", (row.get("path"),)).fetchone()
     if old:
         for c in KEEP_ON_RESCAN:
@@ -842,8 +975,14 @@ def load_traktor_info(nml: str | None = None) -> dict[str, tuple[float | None, s
     except (SystemExit, OSError) as err:
         log(f"({library.app_name()}'s BPM/key not used: {err})")
         return {}
-    out = {str(nfc(p)): (analysis.round_bpm(analysis.fold_bpm(b)) if b else None, c) for p, (b, c) in info.items()}
-    for p, f in manual().items():  # a BPM set by hand wins over Traktor's (whose grid is never written)
+    hand = manual()
+    if not _no(rs := _rs("traktor_info", {str(p): v for p, v in info.items()},
+                         [(p, f["bpm"]) for p, f in hand.items() if "bpm" in f], analysis.BPM_MIN, analysis.BPM_MAX)):
+        return rs
+    # a BPM that isn't finite is no BPM (round_bpm raised on one, fold_bpm looped forever on infinity)
+    out = {str(nfc(p)): (analysis.round_bpm(analysis.fold_bpm(b)) if b and math.isfinite(b) else None, c)
+           for p, (b, c) in info.items()}
+    for p, f in hand.items():  # a BPM set by hand wins over Traktor's (whose grid is never written)
         if "bpm" in f:
             out[p] = (float(f["bpm"]), (out.get(p) or (None, None))[1])
     return out
@@ -855,6 +994,9 @@ def store_traktor_info(con: sqlite3.Connection, info: dict) -> None:
     nothing changes."""
     if not info:
         return
+    if not _no(_rs("store_traktor_info", con, info)):
+        apply_manual(con)
+        return
     con.executemany("UPDATE tracks SET traktor_bpm=?, traktor_camelot=? WHERE path=?",
                     [(b, c, p) for p, (b, c) in info.items()])
     stale = [p for (p,) in con.execute("SELECT path FROM tracks WHERE traktor_bpm IS NOT NULL "
@@ -862,6 +1004,126 @@ def store_traktor_info(con: sqlite3.Connection, info: dict) -> None:
     con.executemany("UPDATE tracks SET traktor_bpm=NULL, traktor_camelot=NULL WHERE path=?", [(p,) for p in stale])
     con.commit()
     apply_manual(con)
+
+
+def _scan_step(con, row: dict, tk_info: dict, tag_fields, genre_held: list, done: int, total: int, t0: float) -> bool:
+    """One result of the scan: Traktor's BPM/key on it, its tags written (tag_fields), saved, its progress line.
+    genre_held: [the held genres] once read (once per scan, not per file). Returns whether it counts as an error."""
+    if row.get("path") in tk_info:  # before write_tags: BPM/key tags use Traktor's values
+        row["traktor_bpm"], row["traktor_camelot"] = tk_info[row["path"]]
+    if tag_fields and not row.get("error") and row.get("genre"):
+        if not genre_held:
+            genre_held.append(held("genre") if "genre" in tag_fields else set())
+        terr = write_tags(Path(row["path"]), row, tag_fields, con, genre_held[0])
+        if terr:
+            row["error"] = f"tags: {terr}"
+        st = Path(row["path"]).stat()  # tag writes change size/mtime; record the new ones
+        row["size"], row["mtime"] = st.st_size, int(st.st_mtime)
+    save_row(con, row)
+    rate = done / max(time.time() - t0, 1e-6)
+    eta = (total - done) / rate if rate else 0
+    name = Path(row["path"]).name
+    genres = multi_genre(row) if row.get("genre") else None  # what `tag --multi` would write
+    colour = row.get("color") or "-"
+    if row.get("color_confidence") is not None:
+        colour += f' ({row["color_confidence"]:.2f})'
+    info = (f'{row.get("bpm") or "-":>6} {row.get("cnn_camelot") or row.get("camelot") or "-":>3}  {colour:14s} '
+            f'{genres or row.get("error") or ""}')
+    log(f"[{done}/{total}  ~{analysis.fmt_time(eta)} left] {name[:44]:44s} {info[:80]}")
+    return bool(row.get("error") and not str(row["error"]).startswith("tags:"))
+
+
+class _ScanHooks:
+    """What Rust's scan (docs/RUST.md stage 13-4) asks Python for: the worker pool, the DJ app's tracks, the cache
+    pruning, hype, the CSV, and a result that can't cross into Rust (its loop body here: _scan_step)."""
+
+    def __init__(self, con, nml, tag_fields, csv_out):
+        self.con, self.nml, self.tag_fields, self.csv_out = con, nml, tag_fields, csv_out
+        self.tk_info, self.genre_held, self.pool = {}, [], None
+        self.log = log
+
+    def dj_tracks(self):
+        from . import library
+
+        apps, files, missing = library.all_collection_tracks(self.nml)
+        return list(apps), [str(f) for f in files], missing
+
+    def recording_dirs(self):
+        from . import traktor
+
+        return [str(d) for d in traktor.recording_dirs(self.nml)]
+
+    def traktor_info(self):
+        self.tk_info = load_traktor_info(self.nml)
+        return self.tk_info
+
+    def store_py(self):
+        store_traktor_info(self.con, self.tk_info)
+
+    def prune(self):
+        return analysis.prune_cache(_missing_for_good, sync_conflict)  # before the workers start writing to the cache
+
+    def start(self, jobs, workers):
+        jobs = [tuple(j) for j in jobs]
+        if workers == 1:
+            return map(_scan_one, jobs)
+        import multiprocessing as mp
+
+        self.pool = mp.get_context("spawn").Pool(workers, initializer=_worker_init)
+        return self.pool.imap_unordered(_scan_one, jobs, chunksize=1)
+
+    def step(self, row, done, total, t0):
+        return _scan_step(self.con, row, self.tk_info, self.tag_fields, self.genre_held, done, total, t0)
+
+    def stop(self):
+        if self.pool:
+            self.pool.terminate()
+            self.pool = None
+
+    def close(self):
+        if self.pool:
+            self.pool.close()
+            self.pool.join()
+            self.pool = None
+
+    def held_genre(self):
+        if not self.genre_held:
+            self.genre_held.append(held("genre"))
+        return self.genre_held[0]
+
+    def write_tags_py(self, row, fields):
+        return write_tags(Path(row["path"]), row, fields, self.con, self.held_genre() if "genre" in fields else set())
+
+    def stat_py(self, path):
+        st = Path(path).stat()
+        return st.st_size, int(st.st_mtime)
+
+    def multi_genre_py(self, row):
+        return multi_genre(row)
+
+    def hype(self):
+        from . import hype
+
+        try:
+            hype.compute(self.con)
+        except SystemExit as err:
+            log(f"(hype not scored: {err})")
+
+    def export_csv(self):
+        if self.csv_out:
+            export_csv(self.csv_out)
+
+    def summary_py(self):
+        from .traktor import python_only
+
+        with python_only():
+            return summary(self.con)
+
+    def apply_manual_py(self):
+        from .traktor import python_only
+
+        with python_only():
+            apply_manual(self.con)
 
 
 def _score_hype(con, analysed: bool) -> None:
@@ -886,6 +1148,12 @@ def scan(roots: list[str], workers: int | None = None, rescan: bool = False,
         raise SystemExit("Style models missing. Run `uv run dj-track-analyzer setup` first.")
     analysis.warn_if_maest_missing()
     con = db()
+    hooks = _ScanHooks(con, traktor_nml, tag_fields, csv_out)
+    if not _no(rs := _rs("scan", con, hooks, [str(r) for r in roots], workers, rescan, list(tag_fields or []), use_traktor,
+                         list(exclude or []), include_recordings, sorted(AUDIO_EXTS), str(NATIVE_DB),
+                         list(analysis.COLOR_NAMES), sys.platform, os.cpu_count(), analysis.CACHE_VERSION, log,
+                         _rekey_rows)):
+        return rs
     _drop_decomposed_duplicates(con)
     files = find_audio(roots) if roots else []
     if use_traktor:
@@ -962,6 +1230,7 @@ def scan(roots: list[str], workers: int | None = None, rescan: bool = False,
 
     jobs = [(p, (tk_info.get(p) or (None, None))[0]) for p in todo]  # genres judged by Traktor's BPM if it has one
     t0, done, errors = time.time(), 0, 0
+    hooks.tk_info = tk_info
     pool = None
     try:
         if workers == 1:
@@ -973,27 +1242,7 @@ def scan(roots: list[str], workers: int | None = None, rescan: bool = False,
             results = pool.imap_unordered(_scan_one, jobs, chunksize=1)
         for row in results:
             done += 1
-            if row.get("path") in tk_info:  # before write_tags: BPM/key tags use Traktor's values
-                row["traktor_bpm"], row["traktor_camelot"] = tk_info[row["path"]]
-            if tag_fields and not row.get("error") and row.get("genre"):
-                terr = write_tags(Path(row["path"]), row, tag_fields, con)
-                if terr:
-                    row["error"] = f"tags: {terr}"
-                st = Path(row["path"]).stat()  # tag writes change size/mtime; record the new ones
-                row["size"], row["mtime"] = st.st_size, int(st.st_mtime)
-            save_row(con, row)
-            if row.get("error") and not str(row["error"]).startswith("tags:"):
-                errors += 1
-            rate = done / max(time.time() - t0, 1e-6)
-            eta = (len(todo) - done) / rate if rate else 0
-            name = Path(row["path"]).name
-            genres = multi_genre(row) if row.get("genre") else None  # what `tag --multi` would write
-            colour = row.get("color") or "-"
-            if row.get("color_confidence") is not None:
-                colour += f' ({row["color_confidence"]:.2f})'
-            info = (f'{row.get("bpm") or "-":>6} {row.get("cnn_camelot") or row.get("camelot") or "-":>3}  {colour:14s} '
-                    f'{genres or row.get("error") or ""}')
-            log(f"[{done}/{len(todo)}  ~{analysis.fmt_time(eta)} left] {name[:44]:44s} {info[:80]}")
+            errors += hooks.step(row, done, len(todo), t0)
     except KeyboardInterrupt:
         log(f"\nStopped. {done} tracks saved; run the same command to continue.")
         if pool:
@@ -1025,6 +1274,8 @@ def regenre(csv_out: Path | None = DEFAULT_CSV) -> dict:
     from collections import Counter
 
     con = db()
+    if not _no(rs := _rs("regenre", con, _GenreHooks(con, csv_out), BPM_SQL)):
+        return rs
     rows = con.execute(f"SELECT path, genre, {BPM_SQL} AS b FROM tracks WHERE type='track' "
                        "AND (error IS NULL OR error LIKE 'tags:%')").fetchall()
     changed, missing = Counter(), 0
@@ -1051,6 +1302,28 @@ def regenre(csv_out: Path | None = DEFAULT_CSV) -> dict:
             "changes": dict(changed.most_common())}
 
 
+class _GenreHooks:
+    """regenre's Python parts for Rust (docs/RUST.md stage 13-4): a track's genres from its cache, the own genres."""
+
+    def __init__(self, con, csv_out):
+        self.con, self.csv_out = con, csv_out
+
+    def genres(self, path, bpm):
+        p = Path(path)
+        hit = analysis.cache_get(p) if p.exists() else None
+        if not hit:
+            return None
+        m = analysis.maest_cached(p)
+        return [(g["genre"], g["score"]) for g in analysis.dj_genre(analysis.label_scores(hit[2], m[0] if m else None), bpm)]
+
+    def refresh(self):
+        refresh_my_genres(self.con)  # also puts hand-set genres back
+
+    def export_csv(self):
+        if self.csv_out:
+            export_csv(self.csv_out)
+
+
 def refresh_my_genres(con, predict: bool = True) -> dict:
     """Your trained and nearest genre for every scanned track again from its cached sound (`predict`: after
     training; False: only the switch changed), then my_genre per the switch (starter: nothing; both: the trained
@@ -1058,32 +1331,35 @@ def refresh_my_genres(con, predict: bool = True) -> dict:
     Works on the database `con` (a tempo view's too, with that view's cache active)."""
     import numpy as np
 
+    rows = None  # the predictions: (trained, confidence, nearest, confidence, path); None without a model or cache
     if predict:
-        rows = con.execute("SELECT path FROM tracks WHERE type='track' AND (error IS NULL OR error LIKE 'tags:%')").fetchall()
         paths, X = [], []
-        for (p,) in rows:
+        for (p,) in con.execute("SELECT path FROM tracks WHERE type='track' AND (error IS NULL OR error LIKE 'tags:%')").fetchall():
             hit = analysis.cache_get(Path(p)) if Path(p).exists() else None
             if hit is not None:
                 paths.append(p)
                 X.append(hit[1])
-        con.execute("UPDATE tracks SET trained_genre=NULL, trained_genre_confidence=NULL, "
-                    "nearest_genre=NULL, nearest_genre_confidence=NULL")
         if analysis.my_genre_model() is not None and X:
             X = np.vstack(X)
             fits = analysis.predict_my_genres(X, top=1)
             near = analysis.predict_my_genres(X, top=1, nearest=True)
             first = lambda m, k: m[0][k] if m else None
-            con.executemany("UPDATE tracks SET trained_genre=?, trained_genre_confidence=?, nearest_genre=?, "
-                            "nearest_genre_confidence=? WHERE path=?",
-                            [(first(f, "genre"), first(f, "confidence"), first(n, "genre"), first(n, "confidence"), p)
-                             for p, f, n in zip(paths, fits, near)])
+            rows = [(first(f, "genre"), first(f, "confidence"), first(n, "genre"), first(n, "confidence"), p)
+                    for p, f, n in zip(paths, fits, near)]
     mode = analysis.my_genres_mode()
-    if mode == "starter":
-        con.execute("UPDATE tracks SET my_genre=NULL, my_genre_confidence=NULL")
-    else:
-        col = "trained_genre" if mode == "both" else "nearest_genre"
-        con.execute(f"UPDATE tracks SET my_genre={col}, my_genre_confidence={col}_confidence")
-    con.commit()
+    if _no(_rs("refresh_my_genres", con, predict, rows, mode)):
+        if predict:
+            con.execute("UPDATE tracks SET trained_genre=NULL, trained_genre_confidence=NULL, "
+                        "nearest_genre=NULL, nearest_genre_confidence=NULL")
+            if rows:
+                con.executemany("UPDATE tracks SET trained_genre=?, trained_genre_confidence=?, nearest_genre=?, "
+                                "nearest_genre_confidence=? WHERE path=?", rows)
+        if mode == "starter":
+            con.execute("UPDATE tracks SET my_genre=NULL, my_genre_confidence=NULL")
+        else:
+            col = "trained_genre" if mode == "both" else "nearest_genre"
+            con.execute(f"UPDATE tracks SET my_genre={col}, my_genre_confidence={col}_confidence")
+        con.commit()
     apply_manual(con)
     n = con.execute("SELECT COUNT(*) FROM tracks WHERE trained_genre IS NOT NULL").fetchone()[0]
     return {"tracks_with_your_genre": n, "mode": mode, "in_use": mode != "starter"}
@@ -1094,6 +1370,8 @@ def my_genres_preview(con, mode: str = "both", limit: int = 500) -> dict:
     built-in one (hand-set genres stay as they are, so they're left out). Rows carry `would_be` + `confidence`."""
     col = "trained_genre" if mode == "both" else "nearest_genre"
     hand = {p for p, f in manual().items() if "genre" in f} if _is_native(con) else set()
+    if not _no(rs := _rs("my_genres_preview", con, mode, limit, hand)):
+        return rs
     rows = [dict(r) for r in con.execute(
         f"SELECT path, artist, title, filename, genre, {col} AS would_be, {col}_confidence AS confidence "
         f"FROM tracks WHERE {col} IS NOT NULL ORDER BY {col}, {col}_confidence DESC")]
@@ -1116,6 +1394,12 @@ def csv_value(col: str, v):
 def export_csv(path: Path) -> Path:
     path = Path(os.path.expanduser(str(path)))
     con = db()
+    if not _no(text := _rs("export_csv_text", con)):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", newline="", encoding="utf-8") as f:
+            f.write(text)
+        log(f"Spreadsheet: {path}")
+        return path
     rows = con.execute("SELECT * FROM tracks ORDER BY folder, filename").fetchall()
     cols = [c for c in NAMES if c not in ("size", "mtime")]
     gi = cols.index("genre")
@@ -1138,6 +1422,8 @@ def _bpm_bins(rows) -> dict:
 
 def summary(con: sqlite3.Connection | None = None) -> dict:
     con = con or db()
+    if not _no(rs := _rs("summary", con, list(analysis.COLOR_NAMES))):
+        return rs
     total = con.execute("SELECT COUNT(*) FROM tracks").fetchone()[0]
     errors = con.execute("SELECT COUNT(*) FROM tracks WHERE error IS NOT NULL AND error NOT LIKE 'tags:%'").fetchone()[0]
     genres = con.execute(
@@ -1165,6 +1451,8 @@ def summary(con: sqlite3.Connection | None = None) -> dict:
 
 def camelot_neighbors(code: str) -> list[str]:
     """Harmonic mixing matches: same key, ±1 on the wheel, relative major/minor."""
+    if isinstance(code, str) and not _no(rs := _rs("camelot_neighbors", code)):
+        return rs
     code = code.strip().upper()
     num, letter = int(code[:-1]), code[-1]
     other = "B" if letter == "A" else "A"
@@ -1189,6 +1477,9 @@ def search(genre: str | None = None, bpm_min: float | None = None, bpm_max: floa
     """genre: text anywhere in the genres, styles or genre tag ("trance" finds Hard Trance too).
     exact_genre: one of the track's genres is exactly this (as the genre Smartlists match)."""
     con = db()
+    if not _no(rs := _rs("search", con, list(analysis.COLOR_NAMES), genre, bpm_min, bpm_max, camelot, harmonic, text,
+                         track_type, limit, order, color, exact_genre)):
+        return rs
     where, args = ["error IS NULL OR error LIKE 'tags:%'"], []
     if exact_genre:
         where.append("LOWER(?) IN (LOWER(genre), LOWER(genre_2), LOWER(my_genre))")
@@ -1232,6 +1523,9 @@ def find_one(query: str):
 
 
 def mix_suggestions(query: str, bpm_tolerance_pct: float = 4.0, same_genre: bool = True, limit: int = 20) -> dict:
+    if isinstance(query, str) and isinstance(limit, int) and not _no(
+            rs := _rs("mix_suggestions", db(), query, bpm_tolerance_pct, bool(same_genre), limit, list(analysis.COLOR_NAMES))):
+        return rs
     seed = find_one(query)
     if not seed:
         raise ValueError(f"No scanned track matches '{query}'. Use search_collection to find it first.")
@@ -1249,7 +1543,8 @@ def mix_suggestions(query: str, bpm_tolerance_pct: float = 4.0, same_genre: bool
     if len(res["tracks"]) < before:
         res["matches"] -= 1
     res["showing"] = len(res["tracks"])
-    res["seed"] = {k: seed[k] for k in SHOW if seed[k] is not None}
+    # our key as search shows it (was Essentia's, docs/notes/bugs.md)
+    res["seed"] = {k: v for k in SHOW if (v := our_key(seed) if k == "key" else seed[k]) is not None}
     res["seed"].update(bpm=analysis.round_bpm(seed_bpm), camelot=seed_cam)
     res["rule"] = (f"BPM within ±{bpm_tolerance_pct:g}%, Camelot {', '.join(camelot_neighbors(seed_cam))}"
                    + (f", genre {seed['my_genre'] or seed['genre']}" if same_genre else ""))
@@ -1258,8 +1553,11 @@ def mix_suggestions(query: str, bpm_tolerance_pct: float = 4.0, same_genre: bool
 
 def main_scan(args) -> None:
     fields = [f.strip().lower() for f in args.write_tags.split(",")] if args.write_tags else None
-    if fields:
-        bad = set(fields) - {"genre", "bpm", "key", "camelot"}
+    if fields and not _no(rs := _rs("scan_fields", args.write_tags)):
+        fields = rs
+    elif fields:
+        # in the order typed (a set's order changed from run to run)
+        bad = [f for f in dict.fromkeys(fields) if f not in {"genre", "bpm", "key", "camelot"}]
         if bad:
             raise SystemExit(f"--write-tags accepts genre,bpm,key,camelot (got {', '.join(bad)})")
         if "key" in fields and "camelot" in fields:

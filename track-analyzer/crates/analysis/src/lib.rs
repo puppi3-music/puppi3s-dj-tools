@@ -301,9 +301,9 @@ pub fn dj_genre(scores: &[(String, f64)], bpm: Option<f64>, rules: &[Rule], top:
         .collect()
 }
 
-/// `fold_bpm`: doubled or halved into [lo, hi).
+/// `fold_bpm`: doubled or halved into [lo, hi); a BPM that isn't finite left as it is (infinity looped forever).
 pub fn fold_bpm(mut bpm: f64, lo: f64, hi: f64) -> f64 {
-    if bpm <= 0.0 {
+    if bpm <= 0.0 || !bpm.is_finite() {
         return bpm;
     }
     while bpm < lo {

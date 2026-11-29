@@ -1,0 +1,636 @@
+//! Finding the DJ app's library (docs/RUST.md stage 13-1): library.py's app choice, traktor.py's search of the
+//! Documents folders for Native Instruments/Traktor*/collection.nml and its Recordings and settings folders,
+//! rekordbox.py's master.db, and the choices remembered in data/settings.json, with Python 3.11's pathlib, glob and
+//! re rules (crate::pathpy, crate::py).
+
+use crate::pathpy::{self as pp, expanduser, path_str};
+use crate::py;
+use crate::traktor::{Error, Result};
+use std::cmp::Ordering;
+use std::path::Path;
+use store::pyjson::Json;
+use store::settings;
+
+const WIN: bool = cfg!(windows);
+
+fn py_err(kind: &str, m: impl std::fmt::Display) -> Error {
+    Error::Py(format!("{kind}: {m}"))
+}
+
+fn setting_str(file: &Path, key: &str) -> Result<Option<String>> {
+    settings::get_str(file, key).map_err(set_err)
+}
+
+fn set_err(e: settings::Error) -> Error {
+    match e {
+        settings::Error::Unrepresentable => Error::Unsupported("settings.json holds what Json can't".into()),
+        settings::Error::Io(e) => Error::Io(e),
+    }
+}
+
+fn save(file: &Path, key: &str, v: Option<String>) -> Result<()> {
+    settings::save(file, key, v.map(Json::Str)).map_err(set_err)
+}
+
+// ---- the DJ app ------------------------------------------------------------------------------------------------
+
+pub const APP_SETTING: &str = "dj_app";
+const APPS: [(&str, &str); 2] = [("traktor", "Traktor"), ("rekordbox", "Rekordbox")];
+
+/// `library.app()`.
+pub fn app(file: &Path) -> Result<String> {
+    Ok(match setting_str(file, APP_SETTING)? {
+        Some(a) if APPS.iter().any(|x| x.0 == a) => a,
+        _ => "traktor".into(),
+    })
+}
+
+/// `repr(s)` of a str with only ASCII in it (others: Python's).
+pub(crate) fn repr(s: &str) -> Result<String> {
+    if !s.is_ascii() {
+        return Err(Error::Unsupported("repr of non-ASCII".into()));
+    }
+    let q = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
+    let mut out = String::from(q);
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c == q => {
+                out.push('\\');
+                out.push(c);
+            }
+            c if (' '..='~').contains(&c) => out.push(c),
+            c => out.push_str(&format!("\\x{:02x}", c as u32)),
+        }
+    }
+    out.push(q);
+    Ok(out)
+}
+
+/// `library.choose_app(name)`.
+pub fn choose_app(file: &Path, name: &str) -> Result<String> {
+    if !APPS.iter().any(|x| x.0 == name) {
+        return Err(py_err("ValueError", format!("Unknown DJ app {}: choose one of Traktor, Rekordbox.", repr(name)?)));
+    }
+    save(file, APP_SETTING, (name != "traktor").then(|| name.to_owned()))?;
+    app(file)
+}
+
+// ---- Traktor ---------------------------------------------------------------------------------------------------
+
+pub const COLLECTION_SETTING: &str = "traktor_collection";
+
+/// Windows' Documents folder (FOLDERID_Documents, KF_FLAG_DONT_VERIFY), or None if Windows can't say.
+#[cfg(windows)]
+fn known_documents() -> Result<Option<String>> {
+    use std::ffi::c_void;
+    #[repr(C)]
+    struct Guid(u32, u16, u16, [u8; 8]);
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn SHGetKnownFolderPath(id: *const Guid, flags: u32, token: *mut c_void, out: *mut *mut u16) -> i32;
+    }
+    #[link(name = "ole32")]
+    unsafe extern "system" {
+        fn CoTaskMemFree(p: *mut c_void);
+    }
+    let id = Guid(0xFDD39AD0, 0x238F, 0x46AF, [0xAD, 0xB4, 0x6C, 0x85, 0x48, 0x03, 0x69, 0xC7]);
+    let mut out: *mut u16 = std::ptr::null_mut();
+    // SAFETY: the documented call; `out` is freed with CoTaskMemFree on every path (NULL is fine)
+    unsafe {
+        let hr = SHGetKnownFolderPath(&id, 0x4000, std::ptr::null_mut(), &mut out);
+        let r = if hr != 0 || out.is_null() {
+            Ok(None)
+        } else {
+            let mut n = 0;
+            while *out.add(n) != 0 {
+                n += 1;
+            }
+            String::from_utf16(std::slice::from_raw_parts(out, n))
+                .map(Some)
+                .map_err(|_| Error::Unsupported("a Documents path with a lone surrogate".into()))
+        };
+        CoTaskMemFree(out as *mut c_void);
+        r
+    }
+}
+
+#[cfg(not(windows))]
+fn known_documents() -> Result<Option<String>> {
+    Ok(None)
+}
+
+/// `traktor.documents_dirs()` as str(Path): ~/Documents, and on Windows the real Documents folder and OneDrive's.
+pub fn documents_dirs() -> Result<Vec<String>> {
+    // (the str normcase sees, the Path kept): _windows_documents' str goes in as it came
+    let mut dirs: Vec<(String, String)> = Vec::new();
+    let home_docs = path_str(&expanduser("~/Documents", WIN)?, WIN)?;
+    dirs.push((home_docs.clone(), home_docs));
+    if WIN {
+        if let Some(k) = known_documents()? {
+            if !k.is_empty() {
+                dirs.push((k.clone(), path_str(&k, WIN)?));
+            }
+        }
+        for k in ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"] {
+            if let Some(v) = std::env::var_os(k).filter(|v| !v.is_empty()) {
+                let v = v.into_string().map_err(|_| Error::Unsupported("an environment value that isn't UTF-8".into()))?;
+                let p = pp::path_join(&v, "Documents", WIN)?;
+                dirs.push((p.clone(), p));
+            }
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    Ok(dirs.into_iter().filter(|(k, _)| seen.insert(pp::normcase(k, WIN))).map(|(_, p)| p).collect())
+}
+
+/// glob's `_iterdir`: the names in `dir` (only folders with `dironly`), none on an error.
+fn list_dir(dir: &str, dironly: bool) -> Result<Vec<String>> {
+    let Ok(rd) = std::fs::read_dir(if dir.is_empty() { "." } else { dir }) else { return Ok(vec![]) };
+    let mut out = Vec::new();
+    for e in rd {
+        let Ok(e) = e else { break };
+        let name = e.file_name().into_string().map_err(|_| Error::Unsupported("a file name that isn't UTF-8".into()))?;
+        if !dironly || std::fs::metadata(e.path()).map(|m| m.is_dir()).unwrap_or(false) {
+            out.push(name);
+        }
+    }
+    Ok(out)
+}
+
+/// fnmatch of the two patterns used here: "Traktor*" and "*.tsi" (case as `os.path.normcase` makes it).
+fn fnmatch(name: &str, pattern: &str) -> bool {
+    let (n, p) = (pp::normcase(name, WIN), pp::normcase(pattern, WIN));
+    if let Some(pre) = p.strip_suffix('*') { n.starts_with(pre) } else if let Some(suf) = p.strip_prefix('*') { n.ends_with(suf) } else { n == p }
+}
+
+/// `glob.glob(os.path.join(glob.escape(dir), pattern))` for one level: a name ("Recordings") or "*.tsi".
+fn glob_one(dir: &str, pattern: &str, dironly: bool) -> Result<Vec<String>> {
+    if !pattern.contains('*') {
+        let p = pp::os_join(dir, &[pattern], WIN);
+        return Ok(if pp::lexists(&p) { vec![p] } else { vec![] });
+    }
+    Ok(list_dir(dir, dironly)?
+        .into_iter()
+        .filter(|n| !n.starts_with('.') && fnmatch(n, pattern))
+        .map(|n| pp::os_join(dir, &[&n], WIN))
+        .collect())
+}
+
+/// The escaped folder only matches itself on this OS (on Windows glob would match its names without case).
+fn literal_dir(d: &str) -> Result<()> {
+    if WIN && d.contains(['*', '?', '[']) {
+        return Err(Error::Unsupported("glob's case rules on an escaped Windows folder".into()));
+    }
+    Ok(())
+}
+
+/// `traktor.traktor_glob(rest)`: Native Instruments/Traktor*/<rest> in every Documents folder.
+pub fn traktor_glob(rest: &str) -> Result<Vec<String>> {
+    let mut out = Vec::new();
+    for d in documents_dirs()? {
+        literal_dir(&d)?;
+        let ni = pp::os_join(&d, &["Native Instruments"], WIN);
+        for t in glob_one(&ni, "Traktor*", true)? {
+            out.extend(glob_one(&t, rest, false)?);
+        }
+    }
+    Ok(out)
+}
+
+/// A version as int() reads each number: digits without leading zeros, compared by length then digit.
+type Version = Vec<String>;
+
+fn cmp_version(a: &Version, b: &Version) -> Ordering {
+    for (x, y) in a.iter().zip(b) {
+        let o = x.len().cmp(&y.len()).then_with(|| x.cmp(y));
+        if o != Ordering::Equal {
+            return o;
+        }
+    }
+    a.len().cmp(&b.len())
+}
+
+fn number(chars: &[char]) -> String {
+    let s: String = chars.iter().map(|&c| char::from_digit(py::decimal(c).unwrap_or(0), 10).unwrap_or('0')).collect();
+    let t = s.trim_start_matches('0');
+    if t.is_empty() { "0".into() } else { t.into() }
+}
+
+/// (the numbers, where the version ends) at `chars[i..]`: `\d+(?:\.\d+)*`.
+fn version_at(c: &[char], mut i: usize) -> Option<(Version, usize)> {
+    let digits = |i: usize| c[i..].iter().take_while(|&&x| py::decimal(x).is_some()).count();
+    let n = digits(i);
+    if n == 0 {
+        return None;
+    }
+    let mut v = vec![number(&c[i..i + n])];
+    i += n;
+    while i < c.len() && c[i] == '.' {
+        let n = digits(i + 1);
+        if n == 0 {
+            break;
+        }
+        v.push(number(&c[i + 1..i + 1 + n]));
+        i += 1 + n;
+    }
+    Some((v, i))
+}
+
+/// `traktor._folder_version(folder)`: `re.search(r"Traktor\D*(\d+(?:\.\d+)*)")`.
+pub fn folder_version(folder: &str) -> Option<Version> {
+    let c: Vec<char> = folder.chars().collect();
+    let t: Vec<char> = "Traktor".chars().collect();
+    let start = (0..c.len()).find(|&i| c[i..].starts_with(&t))? + t.len();
+    let i = start + c[start..].iter().take_while(|&&x| py::decimal(x).is_none()).count();
+    version_at(&c, i).map(|x| x.0)
+}
+
+/// `re.fullmatch(r"Traktor\s*\d+(?:\.\d+)*", name)`.
+fn plain_name(name: &str) -> bool {
+    let c: Vec<char> = name.chars().collect();
+    let t: Vec<char> = "Traktor".chars().collect();
+    if !c.starts_with(&t) {
+        return false;
+    }
+    let i = t.len() + c[t.len()..].iter().take_while(|&&x| py::is_space(x)).count();
+    matches!(version_at(&c, i), Some((_, e)) if e == c.len())
+}
+
+/// `os.path.getmtime(p)`: st_mtime as Python makes the float.
+fn mtime(p: &str) -> Result<f64> {
+    let m = std::fs::metadata(p).map_err(Error::Io)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok(m.mtime() as f64 + m.mtime_nsec() as f64 * 1e-9)
+    }
+    #[cfg(not(unix))]
+    {
+        let d = m.modified().map_err(Error::Io)?.duration_since(std::time::UNIX_EPOCH).map_err(|e| Error::Unsupported(e.to_string()))?;
+        Ok(d.as_secs() as f64 + d.subsec_nanos() as f64 * 1e-9)
+    }
+}
+
+/// `traktor._version_key(p)`.
+fn version_key(p: &str) -> Result<(Version, bool, f64)> {
+    let name = pp::name(&pp::parent(p, WIN)?, WIN)?;
+    Ok((folder_version(&name).unwrap_or_else(|| vec!["0".into()]), plain_name(&name), mtime(p)?))
+}
+
+fn cmp_key(a: &(Version, bool, f64), b: &(Version, bool, f64)) -> Ordering {
+    cmp_version(&a.0, &b.0).then(a.1.cmp(&b.1)).then(a.2.partial_cmp(&b.2).unwrap_or(Ordering::Equal))
+}
+
+/// `traktor.auto_collection()`: the newest Traktor version's collection.nml, as str(Path). Only files count: a
+/// folder or a broken link named collection.nml was taken (or crashed getmtime) before 13-1 (docs/notes/bugs.md).
+pub fn auto_collection() -> Result<Option<String>> {
+    let mut best: Option<(String, (Version, bool, f64))> = None;
+    for c in traktor_glob("collection.nml")? {
+        if !pp::os_exists(&c) || !std::fs::metadata(&c).map(|m| m.is_file()).unwrap_or(false) {
+            continue;
+        }
+        let k = version_key(&c)?;
+        if best.as_ref().is_none_or(|(_, b)| cmp_key(&k, b) == Ordering::Greater) {
+            best = Some((c, k));
+        }
+    }
+    best.map(|(c, _)| path_str(&c, WIN)).transpose()
+}
+
+/// `traktor.chosen_collection()`.
+pub fn chosen_collection(file: &Path) -> Result<Option<String>> {
+    setting_str(file, COLLECTION_SETTING)?.map(|p| path_str(&p, WIN)).transpose()
+}
+
+/// `path.strip().strip('"').strip("'").strip()` then expanduser, as str(Path).
+fn typed_path(path: &str) -> Result<String> {
+    let s = py::strip(py::strip(path).trim_matches('"').trim_matches('\''));
+    path_str(&expanduser(s, WIN)?, WIN)
+}
+
+/// The first 4096 bytes have "<NML" in them.
+fn has_nml(p: &str) -> Result<bool> {
+    use std::io::Read;
+    let mut buf = Vec::with_capacity(4096);
+    std::fs::File::open(p).map_err(Error::Io)?.take(4096).read_to_end(&mut buf).map_err(Error::Io)?;
+    Ok(buf.windows(4).any(|w| w == b"<NML"))
+}
+
+/// `traktor.check_collection(path)`.
+pub fn check_collection(path: &str) -> Result<String> {
+    let mut p = typed_path(path)?;
+    if py::strip(path).is_empty() {
+        return Err(py_err("ValueError", "Give the path of Traktor's collection.nml."));
+    }
+    if pp::is_dir(&p)? {
+        p = pp::path_join(&p, "collection.nml", WIN)?;
+    }
+    if !pp::is_file(&p)? {
+        return Err(py_err("ValueError", format!("{p} isn't there.")));
+    }
+    let name = pp::name(&p, WIN)?;
+    if name.to_lowercase() != "collection.nml" {
+        return Err(py_err("ValueError", format!("{name} isn't Traktor's collection: choose the file named collection.nml \
+            in the Traktor folder (not a History playlist or a backup).")));
+    }
+    if !has_nml(&p)? {
+        return Err(py_err("ValueError", format!("{p} doesn't look like a Traktor collection (no <NML> at the start).")));
+    }
+    pp::resolve(&p)
+}
+
+/// `traktor.choose_collection(path)`: remember it (None or "": find it automatically again); what's used now.
+pub fn choose_collection(file: &Path, path: Option<&str>) -> Result<Option<String>> {
+    let v = match path.filter(|p| !p.is_empty()) {
+        Some(p) => Some(check_collection(p)?),
+        None => None,
+    };
+    save(file, COLLECTION_SETTING, v)?;
+    match chosen_collection(file)? {
+        Some(c) => Ok(Some(c)),
+        None => auto_collection(),
+    }
+}
+
+/// --nml / --db given: that path, if it's there.
+fn given(p: &str) -> Result<String> {
+    let p = path_str(&expanduser(p, WIN)?, WIN)?;
+    if !pp::exists(&p)? {
+        return Err(py_err("SystemExit", format!("{p} does not exist")));
+    }
+    Ok(p)
+}
+
+/// `traktor.find_collection(nml)`.
+pub fn find_collection(file: &Path, nml: Option<&str>) -> Result<String> {
+    if let Some(n) = nml.filter(|n| !n.is_empty()) {
+        return given(n);
+    }
+    if let Some(c) = chosen_collection(file)? {
+        if pp::exists(&c)? {
+            return Ok(c);
+        }
+        return Err(py_err("SystemExit", format!("The Traktor collection chosen in Setup, {c}, isn't there any more \
+            (moved, or on a drive that isn't connected). Choose it again on the Setup tab, or let it be found automatically.")));
+    }
+    if let Some(f) = auto_collection()? {
+        return Ok(f);
+    }
+    if cfg!(target_os = "linux") {
+        return Err(py_err("SystemExit", "Traktor doesn't run on Linux, so the Traktor steps are skipped. Everything \
+            else works on your music folders."));
+    }
+    let looked = documents_dirs()?
+        .iter()
+        .map(|d| pp::path_join(d, "Native Instruments", WIN))
+        .collect::<Result<Vec<_>>>()?
+        .join(", ");
+    Err(py_err("SystemExit", format!("Couldn't find Traktor's collection.nml (looked in {looked}). Choose it on the \
+        Setup tab (Browse…), or pass --nml /path/to/collection.nml")))
+}
+
+/// `traktor.newer_collection()`.
+pub fn newer_collection(file: &Path) -> Result<Option<String>> {
+    let (Some(chosen), Some(found)) = (chosen_collection(file)?, auto_collection()?) else { return Ok(None) };
+    if !pp::exists(&chosen)? {
+        return Ok(None);
+    }
+    let v = |p: &str| -> Result<Version> {
+        Ok(folder_version(&pp::name(&pp::parent(p, WIN)?, WIN)?).unwrap_or_else(|| vec!["0".into()]))
+    };
+    Ok((cmp_version(&v(&found)?, &v(&chosen)?) == Ordering::Greater).then_some(found))
+}
+
+/// `traktor.mac_path(value)`: Traktor's settings-file paths ("Macintosh HD:Users:me:Music:") as normal ones.
+pub fn mac_path(value: &str) -> Result<Option<String>> {
+    let un = crate::html::unescape(value);
+    let v = py::strip(&un);
+    if v.is_empty() {
+        return Ok(None);
+    }
+    if v.starts_with('/') {
+        let t = v.trim_end_matches('/');
+        return Ok(Some(if t.is_empty() { "/".into() } else { t.into() }));
+    }
+    let c: Vec<char> = v.chars().take(3).collect();
+    let drive = c.len() >= 2 && c[0].is_ascii_alphabetic() && c[1] == ':';
+    if drive && matches!(c.get(2), Some('\\' | '/')) || v.starts_with("\\\\") {
+        return Ok(Some(pp::nt_normpath(v)));
+    }
+    let parts: Vec<&str> = v.split(':').filter(|x| !x.is_empty()).collect();
+    if parts.len() < 2 {
+        return Ok(None);
+    }
+    let (volume, rest) = (parts[0], parts[1..].join("/"));
+    let on_boot = format!("/{rest}");
+    let other = format!("/Volumes/{volume}/{rest}");
+    let vol = format!("/Volumes/{volume}");
+    if pp::os_exists(&vol) {
+        let real = if WIN { return Err(Error::Unsupported("realpath on Windows".into())) } else { pp::posix_realpath(&vol)? };
+        return Ok(Some(if real == "/" { on_boot } else { other }));
+    }
+    Ok(Some(if volume == "Macintosh HD" { on_boot } else { other }))
+}
+
+/// `re.search(rf'<Entry\s+Name="{name}"[^>]*\sValue="([^"]*)"', text)`'s group.
+pub fn entry_value<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    let head = format!("Name=\"{name}\"");
+    let mut from = 0;
+    while let Some(i) = text[from..].find("<Entry").map(|i| i + from) {
+        from = i + 1;
+        let after = &text[i + 6..];
+        let sp: usize = after.chars().take_while(|&c| py::is_space(c)).map(char::len_utf8).sum();
+        if sp == 0 || !after[sp..].starts_with(&head) {
+            continue;
+        }
+        let a = i + 6 + sp + head.len();
+        let g = text[a..].find('>').map_or(text.len(), |x| x + a);
+        // the last \sValue="…" whose [^"]* closes, the space between a and g (greedy [^>]* backtracking)
+        let mut best = None;
+        for (j, c) in text[a..g].char_indices() {
+            let j = a + j;
+            if !py::is_space(c) {
+                continue;
+            }
+            let v = j + c.len_utf8();
+            if let Some(body) = text[v..].strip_prefix("Value=\"") {
+                if let Some(e) = body.find('"') {
+                    best = Some(&body[..e]);
+                }
+            }
+        }
+        if best.is_some() {
+            return best;
+        }
+    }
+    None
+}
+
+/// A whole drive ("C:" or "C:\\"): never skipped as a folder.
+fn whole_drive(d: &str) -> bool {
+    let b = d.as_bytes();
+    (b.len() == 2 || (b.len() == 3 && b[2] == b'\\')) && b[0].is_ascii_alphabetic() && b[1] == b':'
+}
+
+/// `traktor.recording_dirs(nml, settings)`.
+pub fn recording_dirs(file: &Path, nml: Option<&str>, names: &[String]) -> Result<Vec<String>> {
+    let mut dirs: Vec<String> = Vec::new();
+    let mut tsis: Vec<String> = Vec::new();
+    let add = |v: &mut Vec<String>, x: String| {
+        if !v.contains(&x) {
+            v.push(x);
+        }
+    };
+    for d in traktor_glob("Recordings")? {
+        add(&mut dirs, d);
+    }
+    for t in traktor_glob("*.tsi")? {
+        add(&mut tsis, t);
+    }
+    let given = nml.filter(|n| !n.is_empty()).map(|n| expanduser(n, WIN).and_then(|e| path_str(&e, WIN))).transpose()?;
+    for c in [given, chosen_collection(file)?].into_iter().flatten() {
+        let parent = pp::parent(&c, WIN)?;
+        literal_dir(&parent)?;
+        for d in glob_one(&parent, "Recordings", false)? {
+            add(&mut dirs, d);
+        }
+        for t in glob_one(&parent, "*.tsi", false)? {
+            add(&mut tsis, t);
+        }
+    }
+    for tsi in &tsis {
+        let Ok(bytes) = std::fs::read(tsi) else { continue };
+        let text = String::from_utf8_lossy(&bytes).replace("\r\n", "\n").replace('\r', "\n");
+        for name in names {
+            let Some(v) = entry_value(&text, name) else { continue };
+            if let Some(d) = mac_path(v)? {
+                if d != "/" && !whole_drive(&d) {
+                    add(&mut dirs, d);
+                }
+            }
+        }
+    }
+    let mut out: Vec<String> = dirs.iter().map(|d| pp::normpath(d)).collect();
+    out.sort();
+    Ok(out)
+}
+
+// ---- Rekordbox -------------------------------------------------------------------------------------------------
+
+pub const DB_SETTING: &str = "rekordbox_database";
+
+/// `rekordbox.default_dirs()`.
+pub fn default_dirs() -> Result<Vec<String>> {
+    if WIN {
+        return Ok(match std::env::var_os("APPDATA").filter(|v| !v.is_empty()) {
+            Some(a) => {
+                let a = a.into_string().map_err(|_| Error::Unsupported("APPDATA isn't UTF-8".into()))?;
+                vec![pp::path_join(&a, "Pioneer\\rekordbox", true)?]
+            }
+            None => vec![],
+        });
+    }
+    Ok(vec![pp::path_join(&pp::path_home(false)?, "Library/Pioneer/rekordbox", false)?])
+}
+
+/// `rekordbox.auto_database()`.
+pub fn auto_database() -> Result<Option<String>> {
+    for d in default_dirs()? {
+        let p = pp::path_join(&d, "master.db", WIN)?;
+        if pp::is_file(&p)? {
+            return Ok(Some(p));
+        }
+    }
+    Ok(None)
+}
+
+/// `rekordbox.chosen_database()`.
+pub fn chosen_database(file: &Path) -> Result<Option<String>> {
+    setting_str(file, DB_SETTING)?.map(|p| path_str(&p, WIN)).transpose()
+}
+
+/// `rekordbox.check_database(path)`.
+pub fn check_database(path: &str) -> Result<String> {
+    if py::strip(path).is_empty() {
+        return Err(py_err("ValueError", "Give the path of Rekordbox's master.db."));
+    }
+    let mut p = typed_path(path)?;
+    if pp::is_dir(&p)? {
+        p = pp::path_join(&p, "master.db", WIN)?;
+    }
+    if !pp::is_file(&p)? {
+        return Err(py_err("ValueError", format!("{p} isn't there.")));
+    }
+    let name = pp::name(&p, WIN)?;
+    if name.to_lowercase() != "master.db" {
+        return Err(py_err("ValueError", format!("{name} isn't Rekordbox's database: choose the file named master.db in \
+            the rekordbox folder (not a backup).")));
+    }
+    pp::resolve(&p)
+}
+
+/// `rekordbox.choose_database(path)`.
+pub fn choose_database(file: &Path, path: Option<&str>) -> Result<Option<String>> {
+    let v = match path.filter(|p| !p.is_empty()) {
+        Some(p) => Some(check_database(p)?),
+        None => None,
+    };
+    save(file, DB_SETTING, v)?;
+    match chosen_database(file)? {
+        Some(c) => Ok(Some(c)),
+        None => auto_database(),
+    }
+}
+
+/// `rekordbox.find_collection(db)`.
+pub fn find_database(file: &Path, db: Option<&str>) -> Result<String> {
+    if let Some(d) = db.filter(|d| !d.is_empty()) {
+        return given(d);
+    }
+    if let Some(c) = chosen_database(file)? {
+        if pp::exists(&c)? {
+            return Ok(c);
+        }
+        return Err(py_err("SystemExit", format!("The Rekordbox database chosen in Setup, {c}, isn't there any more. \
+            Choose it again on the Setup tab, or let it be found automatically.")));
+    }
+    if let Some(f) = auto_database()? {
+        return Ok(f);
+    }
+    if cfg!(target_os = "linux") {
+        return Err(py_err("SystemExit", "Rekordbox doesn't run on Linux, so the Rekordbox steps are skipped. \
+            Everything else works on your music folders."));
+    }
+    let looked = default_dirs()?.join(", ");
+    Err(py_err("SystemExit", format!("Couldn't find Rekordbox's master.db (looked in {looked}). Choose it on the \
+        Setup tab (Browse…).")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions_and_entries() {
+        assert_eq!(folder_version("Traktor 4.5.0"), Some(vec!["4".into(), "5".into(), "0".into()]));
+        assert_eq!(folder_version("Traktor Pro 3.10.1 copy"), Some(vec!["3".into(), "10".into(), "1".into()]));
+        assert_eq!(folder_version("Traktor ٤.05"), Some(vec!["4".into(), "5".into()]));
+        assert_eq!(folder_version("Traktor"), None);
+        assert!(plain_name("Traktor 4.5.0") && plain_name("Traktor4") && !plain_name("Traktor 4.5.0 copy"));
+        assert_eq!(cmp_version(&vec!["10".into()], &vec!["9".into(), "9".into()]), Ordering::Greater);
+        let t = r#"<Entry Name="A" Type="3" Value="x"><Entry  Name="B" Value="1" Other=" Value="2">"#;
+        assert_eq!(entry_value(t, "A"), Some("x"));
+        assert_eq!(entry_value(t, "B"), Some("2"));
+        assert_eq!(entry_value(t, "C"), None);
+        assert_eq!(mac_path("/a/b/").unwrap().as_deref(), Some("/a/b"));
+        assert_eq!(mac_path("C:\\x\\..\\y\\").unwrap().as_deref(), Some("C:\\y"));
+        assert_eq!(mac_path("Nowhere Disk:Music:").unwrap().as_deref(), Some("/Volumes/Nowhere Disk/Music"));
+        assert_eq!(mac_path("x").unwrap(), None);
+        assert!(whole_drive("C:") && whole_drive("c:\\") && !whole_drive("C:\\x"));
+        assert_eq!(repr("a'b").unwrap(), "\"a'b\"");
+    }
+}
