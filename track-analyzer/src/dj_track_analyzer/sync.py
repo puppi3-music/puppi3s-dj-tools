@@ -12,10 +12,12 @@ an empty value never erases."""
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from . import analysis, library
 from .analysis import log
+from .trackfiles import _NO, _rs
 
 LAST = "sync-last.json"  # in data/
 COPY_LAST = "copy-last.json"
@@ -172,6 +174,8 @@ def _sorted_out(paths) -> tuple[list[str], list[str], int]:
     rec = traktor.recording_dirs(settings=("Browser.Dir.Recordings",))
     loops = traktor.recording_dirs(settings=("Browser.Dir.Loops",))
     loops = [d for d in loops if d not in rec]
+    if os.name != "nt" and (rs := _rs("sorted_out", False, list(paths), rec, loops, str(rekordbox.SAMPLER))) is not _NO:
+        return rs[0], rs[1], rs[2]  # Rust follows PurePosixPath: Windows' paths stay on the Python below
     tracks, samples, n_rec = [], [], 0
     for p in sorted(paths):
         if "/TraktorContent/" in p:  # Traktor's own bundled content
@@ -307,7 +311,8 @@ def _copy_playlists(nml, dry_run):
 def _listed(out: dict) -> dict:
     """The page's preview shows counts and `changes`: each playlist with its tracks."""
     out["playlists_copied"] = len(out["playlists"])
-    out["changes"] = [f"{out['folder']} / {n}: {k} tracks" for n, k in out["playlists"].items()]
+    ch = _rs("listed", False, out["folder"], list(out["playlists"].items()))
+    out["changes"] = ch if ch is not _NO else [f"{out['folder']} / {n}: {k} tracks" for n, k in out["playlists"].items()]
     return out
 
 
@@ -385,7 +390,12 @@ def undo(nml: str | None = None, force: bool = False, copy: bool = False) -> dic
     return {"undone": restored, "app": library.app_name()}
 
 
-def text(d: dict) -> str:
+def text(d: dict, python: bool = False) -> str:
+    rs = _rs("text", python, d["app"], d.get("from") or None, bool(d["dry_run"]),
+             [(s, str(r["skipped"]) if "skipped" in r else None, bool(r.get("changed"))) for s, r in d["steps"].items()],
+             str(d["undo"]) if d.get("undo") else None)
+    if rs is not _NO:
+        return rs
     lines = [(f"Copy from {d['from']} to {d['app']}" if d.get("from") else f"Sync to {d['app']}") + (" (preview, nothing written)" if d["dry_run"] else "") + ":"]
     for s, r in d["steps"].items():
         lines.append(f"  {s}: " + (f"skipped ({r['skipped']})" if "skipped" in r

@@ -55,6 +55,11 @@ in the Docker test image. Nothing has been written to Rekordbox yet. Plan: stage
 - Each live track had all three files: `.DAT` (PPTH, PVBR, PQTZ, PWAV, PWV2, PCOB×2), `.EXT` (PWV3, PCOB×2,
   PCO2×2, PWV5, PWV4), `.2EX` (PWV7, PWV6, PWVC). pyrekordbox 0.5.0 parsed all of them.
 
+## Rust (stage 10, docs/RUST.md)
+- master.db opens in Rust with SQLCipher and the fixed key (`crates/library/src/rekordbox.rs`); pyrekordbox stays the
+  reference and the fallback. Values come as SQLite stores them: on this library pyrekordbox's rows and ours match.
+- rbox 0.3.1's models don't fit this app: they sort playlists, and real rows have NULLs its models refuse.
+
 ## Stage 3: cues and grids (2026-11-03)
 - `rekordbox.grids()` gives `cues.grids()`'s shape: BPM from djmdContent (÷ 100), `grid_ms` = first beat 1 in PQTZ,
   cues from djmdCue (memory cues hotcue -1). MP3 times get +1 frame (1,152 samples at the file's SampleRate) to land
@@ -105,3 +110,9 @@ in the Docker test image. Nothing has been written to Rekordbox yet. Plan: stage
   mark was the old sha1 and undo refused. `close_database()` disposes the engine too; use it, never `master.close()`.
 - Every write (sync, set, crates, tempo load → native) re-read correctly and undid byte-for-byte (master.db and
   masterPlaylists6.xml), no journal files left. Tempo native leaves the view's extra genre rows (unused) in djmdGenre.
+
+## Writes in Rust (stage 10b-1)
+- `_write(..., rs=True)` writers run their `change(master)` on `_RsMaster` (crates/library `rbwrite.rs`), which
+  leaves the tables, USNs and masterPlaylists6.xml as pyrekordbox would; the details are in docs/RUST.md 10b-1.
+- Rekordbox 7 keeps many playlists out of masterPlaylists6.xml (about 50 in a real library): deleting one is not an
+  error. `rekordbox.fixed(now, seed)` fixes a write's clock and IDs (the gate uses it).

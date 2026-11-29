@@ -3,6 +3,7 @@ here), cues.apply writes approved plans as djmdCue rows with a backup and undo, 
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import pytest
 from conftest import make_master_db
@@ -27,7 +28,8 @@ def rb(library_files, monkeypatch, tmp_path):
     with cues._plan_db() as con:  # approvals another test wrote would be restored here
         con.execute("DELETE FROM cue_written")
         con.execute("DELETE FROM cue_plan")
-    yield {"db": db, "path": rekordbox.norm_path(str(files[0]))}
+    with rekordbox.python_only():  # the ANLZ stand-in above is Python's: crates/library reads the real files
+        yield {"db": db, "path": rekordbox.norm_path(str(files[0]))}
     library.choose_app("traktor")
 
 
@@ -40,6 +42,19 @@ def test_grids_in_traktor_shape(rb):
     d = cues.grids()[rb["path"]]
     assert d["bpm"] == 120 and d["grid_ms"] == 500
     assert [(c["ms"], c["type"], c["hotcue"], c["bars"]) for c in d["cues"]] == [(2500, "cue", 0, None), (4500, "loop", -1, 1.0)]
+
+
+def test_grids_merge_tracks_sharing_a_path(rb, tmp_path):
+    """Two rows with one FolderPath (a duplicate in the collection): one entry, the cues of both. It used to keep
+    only the later row's cues (docs/notes/bugs.md)."""
+    f = rekordbox.norm_path(rb["path"])
+    db = make_master_db(tmp_path / "dup", [Path(rb["path"])] * 2, bpm=12000, cues=[
+        {"ContentID": "1", "InMsec": 2500, "OutMsec": -1, "Kind": 1, "Comment": "First"},
+        {"ContentID": "2", "InMsec": 1500, "OutMsec": -1, "Kind": 2, "Comment": "Second"},
+    ])
+    d = rekordbox.grids(str(db))
+    assert list(d) == [f]
+    assert [(c["ms"], c["hotcue"], c["name"]) for c in d[f]["cues"]] == [(1500, 1, "Second"), (2500, 0, "First")]
 
 
 def test_grids_kept_until_master_db_changes(rb, monkeypatch):
@@ -124,3 +139,27 @@ def test_copies_hot_cues_from_traktor_into_free_slots(rb, monkeypatch):
     assert (12500, "Outro") in got and all(n != "Taken" for _, n in got)
     with pytest.raises(SystemExit, match="in place"):  # already there
         cues.apply(restore=True, other=True, dry_run=True)
+
+
+@pytest.mark.parametrize("python", [True, False])
+def test_write_cues_steps_over_a_cue_with_no_time(rb, tmp_path, monkeypatch, python):
+    """A djmdCue row with InMsec NULL on a planned track: write_cues used to raise (None + shift) while looking for
+    the cue to move (docs/notes/bugs.md). Both sides: pyrekordbox, and crates/library's session."""
+    db = make_master_db(tmp_path / "nul", [Path(rb["path"])], bpm=12000, cues=[
+        {"ContentID": "1", "InMsec": None, "OutMsec": -1, "Kind": 1, "Comment": "no time"},
+        {"ContentID": "1", "InMsec": 2500, "OutMsec": -1, "Kind": 1, "Comment": "Drop"},
+    ])
+    plan = ([{"hotcue": 0, "from_ms": 2500, "to_ms": 3000}], [], [], [])
+    from dj_track_analyzer import traktor
+
+    opened = []
+    real_open = rekordbox.open_database
+    monkeypatch.setattr(rekordbox, "open_database", lambda p: opened.append(p) or real_open(p))
+    tok = traktor._python_only.set(python)
+    try:
+        out = rekordbox.write_cues([rekordbox.norm_path(rb["path"])], lambda p, d: plan, str(db))
+    finally:
+        traktor._python_only.reset(tok)
+    assert out["changed"] and bool(opened) == python  # no quiet fallback to pyrekordbox on the Rust side
+    got = sorted((q["in_ms"], q["name"]) for q in rekordbox.read(str(db), python=True)["cues"] if q["in_ms"] is not None)
+    assert got == [(3000, "Drop")]

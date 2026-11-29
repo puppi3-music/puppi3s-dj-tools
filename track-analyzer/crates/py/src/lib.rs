@@ -5,6 +5,8 @@
 mod glue;
 mod tags;
 mod traktor;
+mod rekordbox;
+mod plans;
 mod ml;
 #[cfg(feature = "core")]
 mod pipeline;
@@ -500,6 +502,8 @@ fn track_analyzer_dsp(m: &Bound<'_, PyModule>) -> PyResult<()> {
     tags::register(m)?;
     ml::register(m)?;
     traktor::register(m)?;
+    rekordbox::register(m)?;
+    plans::register(m)?;
     #[cfg(feature = "ffmpeg")]
     {
         m.add_function(wrap_pyfunction!(decode_audio, m)?)?;

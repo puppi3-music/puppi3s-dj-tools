@@ -151,6 +151,9 @@ The trial:
   be checked with the probe again (float decoders can change in the last bits with the build).
 - HistGradientBoosting written from scratch (stage 8).
 - Rekordbox's SQLCipher key and ANLZ writes (stage 10), and NML written byte for byte (stage 9).
+- SQLCipher's crypto differs per platform (stage 10a): CommonCrypto on macOS, the system libcrypto on Linux, a
+  vendored OpenSSL on Windows. All three must open the same master.db (the key derivation is SQLCipher's own); the
+  Linux and Windows builds are not checked against the real library yet, and a Linux machine needs libssl-dev to build.
 - Install size: libtensorflow is about 100 MB, onnxruntime about 20 MB, plus the FFmpeg libraries. They are
   downloaded like the models, and the total is still far smaller than today's Python environment.
 
@@ -909,3 +912,123 @@ The trial:
     12315 of 12315 writer lines identical (2364 steps), 998 of 998 probes identical; plants `nml-tracks` and
     `nml-offset` caught. pytest 316 passed, 6 skipped.
   - Stage 9 is done: every NML writer and read in Rust; finding the collection stays for stage 13.
+- **Stage 10, Rekordbox, part a: master.db opened in Rust, the reads (November 2026).** Plan for stage 10: 10a, the
+  reads; 10b-1, the write basics (backup, undo, `_write`, `check_closed`, `running_state`) and the plain writers
+  (`sync`, `set_colors`, `set_genres`, `write_hype`, `set_track`, `write_playlists`, `tempo_load`/`tempo_unload`);
+  10b-2, `write_cues`, the ANLZ writers (`write_grids`, `shift_grids`) and `sync_tracks`; 10c, the pure parts of
+  `sync.py`, `library.py` and `trackfiles.py`. The gate can't be bytes for master.db (SQLCipher pages carry a random
+  IV): the decrypted tables dumped in a fixed order must match, ANLZ files and masterPlaylists6.xml byte for byte,
+  undo byte for byte.
+  - **rbox** 0.3.1 (GPL-3.0-only, by pyrekordbox's author; fits our AGPL-3.0-only) was the plan for all of it. Tried
+    on the real library: its models sort playlists and songs (pyrekordbox keeps the database's order) and refuse
+    NULLs the real rows have ("Unexpected null for non-null column"), its writes use `Utc::now()` and random IDs with
+    no way to pass a clock, and its connection setup can change the journal mode. So `crates/library`
+    `rekordbox.rs` opens master.db itself: rusqlite 0.40 with bundled SQLCipher (the same libsqlite3-sys 0.38
+    rbox's diesel uses, so one SQLCipher build; its crypto per platform, see below), `PRAGMA key` with the key rbox and pyrekordbox
+    derive, plain `SELECT *` in the database's own order, every value as SQLite stores it (`Val`: pyrekordbox's
+    Integer/VARCHAR columns don't convert either). rbox is kept for the ANLZ files only (`anlz` feature; PQTZ reads
+    now, the writes in 10b-2). One process holds Python's sqlite3, pyrekordbox's sqlcipher3 and ours with no clash.
+    SQLCipher's crypto, per target in `crates/library/Cargo.toml`: macOS `bundled-sqlcipher` on Apple's
+    CommonCrypto (libsqlite3-sys's Apple branch, `-DSQLCIPHER_CRYPTO_CC` + the Security framework; it takes that
+    branch only when no `OPENSSL_DIR` / `OPENSSL_LIB_DIR` is set, so `scripts/dsp-rust-mac.sh` unsets them, and
+    `otool -L` on the module shows Security.framework and no libcrypto), Linux `bundled-sqlcipher` on the system's
+    libcrypto (not built here yet: needs libssl-dev on the Linux box), Windows `bundled-sqlcipher-vendored-openssl`.
+    A clean build of `crates/library` now takes 32 s on the Mac (it was about 4.5 minutes with OpenSSL vendored).
+  - Reads in Rust: `load` (`read`), `_meta_rows` (`track_meta`), `_grids`'s data (`grids`, ANLZ PQTZ through rbox,
+    0.21 s against pyrekordbox's 0.55 s for the whole load), `histories`' rows (`_history_rows`; created_at goes back
+    as stored and `_rb_datetime`, a copy of pyrekordbox 0.5.0's `string_to_datetime`, reads it). Python keeps the
+    logic on the rows (`playlists`, `cues`, `colors`, `track_info`, ...). Where Python's rules differ from a plain
+    reading (a colour ID or play count in other digits or with `_`, a number column holding text, text that isn't
+    UTF-8), Rust raises NotImplementedError and pyrekordbox answers. `rekordbox._rs` / `python_only()` share
+    traktor.py's switch. Bug fixed on both sides: two tracks with one path dropped the first's cues (its id still
+    pointed at the replaced dict); now they share one entry with the cues of both, the later grid winning unless it
+    has none (docs/notes/bugs.md; the gate's odd copy has three such rows with a cue each).
+  - Gate `dsp/check.py --steps rb` (`dsp/check_rekordbox.py`): every read on a copy of the real master.db (share/
+    linked, read only) and on a copy with odd values planted (30 djmdContent corners, playlists and cues with NULLs,
+    History sessions with each created_at form pyrekordbox reads, a folder, a missing track): 22 of 22 identical;
+    plant `rb-read` caught. The real History now has one session (3 plays): identical. pytest 316 passed, 6 skipped
+    (`test_rekordbox_cues`'s fixture runs in `python_only()`: its ANLZ stand-in is Python's); `--steps nml` green.
+- **Stage 10, part b-1: the write basics and the plain writers (November 2026).** `crates/library` `rbwrite.rs` +
+  `crates/py` `rekordbox.rs`'s `RekordboxSession`. The writers' logic stays in Python: `change(master)` runs on
+  `rekordbox._RsMaster`, a stand-in for pyrekordbox's MasterDatabase over the Rust session (only the writers that
+  pass `_write(..., rs=True)`: sync, set_colors, set_genres, write_hype, set_track, write_playlists, tempo_load,
+  tempo_unload; write_cues, the grid writers and sync_tracks stay on pyrekordbox until 10b-2).
+  - What one pyrekordbox commit changes (probed on a copy of the real master.db, its registry traced): one USN step
+    per tracked change (`c.ColorID =`, `c.Genre =`, an `add` = on_create, a playlist's Name after its create, each
+    sibling Seq shifted by a create, one step per delete (+1 for a folder with children), one per moved song list),
+    then every row a step names gets `rb_local_usn` = that step's number and `updated_at` = now, agentRegistry's
+    localUpdateCount = the last; created rows: all columns given (ID from 4 random bytes >> 4, >= 100, unused;
+    UUIDs uuid4; song ID and UUID both uuid4, UUID drawn first); delete cascades songs and sub-playlists;
+    masterPlaylists6.xml: a NODE added per new playlist (Timestamp = int(now.timestamp() * 1000)), removed per
+    deleted one, then every playlist's Timestamp set from its updated_at where they differ by more than 1 s, and the
+    file saved as minidom's toprettyxml (4 spaces, "utf-8" declaration, blank lines dropped, text-mode line ends).
+    Smart playlists' XML as SmartList.to_xml (ElementTree's escaping, &#N; past ASCII).
+  - Clock and IDs injectable on both sides: `rekordbox.fixed(now, seed)`; one `now` per write (`write_clock`, never
+    microsecond 0: pyrekordbox writes "... 1 +00:00" then); IDs from the OS or a shared splitmix64 stream
+    (`_Ids` / `rbwrite::Ids`). Python patches pyrekordbox's `datetime`, `uuid4`, `secrets` per write and gives the
+    models' default/onupdate columns one permanent `_column_now` (SQLAlchemy keeps the first callable it ran).
+  - Anything the writers lean on that Rust reads otherwise (a non-text or non-digit ID or ParentID, a Seq or TrackNo
+    that isn't a whole number, an updated_at pyrekordbox would parse differently or as local time, an XML node with
+    other attributes, a non-ASCII or non-plain playlist file) is found when the session opens, before change()
+    runs: NotImplementedError, and pyrekordbox does the write. Errors pyrekordbox raises (Seq out of range, a
+    parent that isn't a folder, a genre that exists) come back as the same ValueError.
+  - Backup, `_backups`, the written-sha1 mark, undo (a backup with ANLZ files is left to Python) and running_state's
+    decision (`running_from`, str.splitlines rules) in Rust; check_closed stays Python. Backup names come from the
+    write's clock.
+  - Bugs found and fixed on both sides (docs/notes/bugs.md): `sync` failed on the real library (Rekordbox 7 leaves
+    playlists out of masterPlaylists6.xml; pyrekordbox's remove raised), after which pyrekordbox's class-wide
+    tracking stayed off for the rest of the process; the per-write clock swap only took on the first write;
+    rusqlite's bundled SQLite had foreign keys on.
+  - Gate `--steps rb` writers (`check_rekordbox.check_writers`): 53 steps per side, each side in its own process
+    and temp home on its own copy (real, and the odd copy, whose NULL ParentID sends every write to pyrekordbox: it
+    checks the fallback only): every table decrypted and hashed after each step, the XML's bytes, the backups
+    (master.db by its tables), undo byte for byte, colour guesses: 3034 of 3034 lines identical on both; SmartList
+    XML 9 of 9; plant `rb-write` caught. Reads still 22 of 22; `--steps nml` green; pytest 320 passed, 6 skipped.
+- **Stage 10, part b-2a: write_cues on the session (November 2026).** `write_cues` passes `rs=True`. Probed in
+  pyrekordbox: every attribute set on a cue is one USN step (also an unchanged value), `master.delete` one step,
+  `master.add` one step (`create()` runs untracked; columns not given are left out of the INSERT, StatsFull's
+  defaults 0 and now). The session adds `grids` (rb::grids_on, on its own connection; each entry carries the
+  content ID and UUID it is for), `cues`, `set_cue` (InMsec, OutMsec, CueMicrosec, Kind), `delete_cue`, `add_cue`,
+  `unused_id`, `uuid4`; `_RsMaster` stands in for get_cue / delete / add / generate_unused_id / flush. New cue UUIDs
+  come from the write's ID source on both sides (write_cues used the stdlib's uuid4, which `fixed()` didn't reach).
+  `open` also checks djmdCue: text IDs, InMsec/OutMsec/Kind whole numbers or NULL. Bug fixed both sides: a cue
+  with no time on a planned track failed the write. Gate writers: write_cues steps (moves, removes, slot swaps,
+  cue/loop/memory adds, a dry run, a missing cue, a NULL-time row planted).
+  Left for 10b-2b: write_grids, shift_grids (ANLZ PQTZ through rbox, undo's anlz/files.json in Rust), sync_tracks
+  (FolderPath moves, add_content).
+- **Stage 10, part b-2b: write_grids, shift_grids and sync_tracks on the session (November 2026).** All three pass
+  `rs=True`, so every Rekordbox writer runs on crates/library's session. ANLZ: pyrekordbox's parse + build gives
+  back all 526 real .DAT and 501 .EXT files byte for byte, so crates/library's `anlz.rs` splices instead of
+  modelling the sections (rbox's writer not needed): the first PQTZ swapped for the new one (24-byte header, the
+  0x80000 mark), every PQT2 taken out of the .EXT, every other byte kept, the 28-byte file header with the new
+  length. rekordbox.py splices the same way in pure Python (no more AnlzFile.build), and on the 526 real files the
+  Rust splice, the Python splice and pyrekordbox's build agree. The .DAT path is share/ + AnalysisDataPath, .DAT, as
+  `anlz_path` makes it. `save_anlz` (backup anlz/, files.json as json.dumps(indent=1) through store's pyjson) and
+  undo's ANLZ part are in Rust. The session adds `content_anlz`, `content_paths`, `BPM` / `FolderPath` /
+  `OrgFolderPath` / `FileNameL` in `set_content` (one step each), and `add_content`. Probed: its INSERT names
+  all 78 model columns (NULL where not given), IDs from the write's source (ID, then rb_file_id checked on its own
+  column, then uuid4), ContentLink = the TRACK menu item's rb_local_usn (.one()), DeviceID / MasterDBID from the
+  first djmdDevice row, FileType by the suffix in capitals, FolderPath as str(Path(...)) with forward slashes,
+  dates as 'YYYY-MM-DD' text. Bugs fixed both sides: the splice (a garbled PSSI unmasked, a long header raising
+  mid-write) and the added tracks' date from the wall clock. Gate writers: write_grids and shift_grids steps (a
+  dry run, tempo/beat-1 changes, not analysed, a grid changed since approval, a cue pushed before the start), the
+  touched ANLZ files' bytes and the backups' anlz/ in every snapshot, sync_tracks (moves incl. OrgFolderPath, adds
+  incl. a refused .txt, a .Mp3, a non-ASCII name, a `./` path); plant `rb-anlz`.
+- **Stage 10, part c: the pure parts of sync.py, library.py and trackfiles.py (November 2026).** Pure, now in
+  crates/library's `plans.rs`: `trackfiles.plan` (Python passes `(name, size)` and `(path, size)` lists; Rust hands
+  back indexes, so the apps' own keys, Traktor's XML elements included, never cross), `trackfiles.stats`' examples
+  (the old names resolved in Python first), `sync._sorted_out` on the folders Python finds (Traktor's settings, the
+  sampler; POSIX only: Windows' `is_relative_to` folds case, so it stays on Python there), `sync._listed` and
+  `sync.text`. Each has `python=True` for the reference; a size that isn't a whole number or a path that isn't
+  UTF-8 falls back to the Python, which raises as it always did. Python's string rules copied: `str.casefold` from a
+  new CASEFOLD table in pytables.rs (scripts/gen_library_tables.py; ß → ss, Σ/ς → σ, which Rust's `to_lowercase`
+  doesn't do), NFC, `os.path.basename`, `PurePosixPath` parts (exactly two leading slashes keep "//", "." and empty
+  parts dropped). Staying in Python: `trackfiles.known` (cache.db and the disk), all of library.py (it only routes
+  on settings.json to the backend modules), sync's readers, writers, `run` and `undo`, and `_diff` (pure, but it
+  compares untyped values: it goes when those reads are typed). Also: `rbwrite::Session` takes a NULL ParentID
+  (`Playlist.parent` is an Option; pyrekordbox reads None), and `delete_playlist` renumbers siblings with
+  `ParentID IS ?1`, as SQLAlchemy's `== None` makes `IS NULL`, so the odd copy's playlist writes run on Rust too.
+  Gate: `check_plans` in dsp/check_rekordbox.py on the real library's paths (60 analysed tracks made to look moved,
+  under other case, NFD and casefold names, sizes at and past the slack) and made-up ones (ß, Σ, two candidates, a
+  duplicate key, a size as text, sampler/loops/recordings and root/"." paths); plant `rb-plan`. Tests:
+  tests/test_plans.py.

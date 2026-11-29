@@ -15,6 +15,25 @@ from . import collection
 SIZE_SLACK = 1024  # bytes: Traktor stores the size in kB
 
 
+_NO = object()
+
+
+def _rs(name: str, python: bool, *args):
+    """crates/library's plans.rs version (docs/RUST.md stage 10c), or _NO with python=True, inside
+    traktor.python_only(), on an older module, or on values it doesn't take (a size that isn't a whole number, a
+    path that isn't UTF-8): the Python below then runs, and raises as it always did."""
+    from .analysis import _rust
+    from .traktor import _python_only
+
+    f = _rust("plans_" + name, python or _python_only.get())
+    if f is None:
+        return _NO
+    try:
+        return f(*args)
+    except (TypeError, OverflowError, UnicodeEncodeError):
+        return _NO
+
+
 def nfc(p: str) -> str:
     return unicodedata.normalize("NFC", p)
 
@@ -29,10 +48,16 @@ def known() -> list[dict]:
     return [dict(r) | {"path": nfc(r["path"])} for r in rows if os.path.isfile(r["path"])]
 
 
-def plan(present: set[str], missing: list[tuple[object, str, int | None]], tracks: list[dict] | None = None) -> dict:
+def plan(present: set[str], missing: list[tuple[object, str, int | None]], tracks: list[dict] | None = None,
+         python: bool = False) -> dict:
     """present: NFC paths the DJ app lists that exist. missing: (the app's key, its file name, size in bytes or None)
     for tracks whose file is gone. Returns {"moves": {key: new path}, "adds": [track rows], "ambiguous": [names]}."""
     tracks = known() if tracks is None else tracks
+    rs = _rs("plan", python, set(present), [(n, z) for _, n, z in missing], [(t["path"], t["size"]) for t in tracks])
+    if rs is not _NO:
+        mv, ad, amb = rs
+        return {"moves": {missing[m][0]: tracks[t]["path"] for m, t in mv}, "adds": [tracks[t] for t in ad],
+                "ambiguous": amb}
     free = [t for t in tracks if t["path"] not in present]
     by_name = defaultdict(list)
     for t in free:
@@ -50,9 +75,11 @@ def plan(present: set[str], missing: list[tuple[object, str, int | None]], track
     return {"moves": moves, "adds": adds, "ambiguous": sorted(set(ambiguous))}
 
 
-def stats(p: dict, old_name) -> dict:
+def stats(p: dict, old_name, python: bool = False) -> dict:
     """The step's report: counts and some examples ("old → new", "+ new")."""
-    ex = [f"{old_name(k)} → {v}" for k, v in list(p["moves"].items())[:10]] + [f"+ {t['path']}" for t in p["adds"][:10]]
+    ex = _rs("examples", python, [(old_name(k), v) for k, v in list(p["moves"].items())[:10]],
+             [t["path"] for t in p["adds"][:10]])
+    ex = ex if ex is not _NO else [f"{old_name(k)} → {v}" for k, v in list(p["moves"].items())[:10]] + [f"+ {t['path']}" for t in p["adds"][:10]]
     out = {"relinked": len(p["moves"]), "added": len(p["adds"]), "examples": ex,
            "add_paths": [t["path"] for t in p["adds"]]}  # sync's preview: later steps see them (sync.run pops it)
     if p["ambiguous"]:

@@ -137,3 +137,96 @@ def test_hand_edit_goes_to_rekordbox_when_chosen(rb, monkeypatch):
     assert Path(traktor.find_collection(None)).read_bytes() == nml  # Traktor untouched
     again = edit.edit(p, {"colour": "Blue"})  # already so: no write, no backup
     assert again["traktor"]["changed"] is False and len(rekordbox._backups(db)) == 1
+
+
+XML_HEAD = ('<?xml version="1.0" encoding="UTF-8"?>\r\n\r\n<MASTER_PLAYLIST Version="3.0.0" AutomaticSync="0">\r\n'
+            '  <PRODUCT Name="rekordbox" Version="7.2.18" Company="Pioneer DJ"/>\r\n  <PLAYLISTS>\r\n')
+
+
+def _usn(db):
+    m = rekordbox.open_database(db)
+    try:
+        return m.get_local_usn()
+    finally:
+        rekordbox.close_database(m)
+
+
+@pytest.mark.parametrize("python", [False, True])
+def test_sync_replaces_smartlists_missing_from_the_playlist_file(rb, python):
+    """Rekordbox 7 leaves playlists out of masterPlaylists6.xml: replacing the genre folder must not fail on them
+    (pyrekordbox raised "Playlist with ID ... not found" and the whole sync failed; docs/notes/bugs.md)."""
+    import contextlib
+    import re
+
+    db = rb["db"]
+    xml = db.parent / "masterPlaylists6.xml"
+    xml.write_text(XML_HEAD + "  </PLAYLISTS>\r\n</MASTER_PLAYLIST>\r\n")
+    with rekordbox.python_only() if python else contextlib.nullcontext():
+        first = rekordbox.sync(str(db))
+        assert first["changed"] and first["smartlists"]
+        folder = next(p for p in rekordbox.read(str(db))["playlists"] if p["name"] == rekordbox.GENRE_FOLDER)
+        text = xml.read_text()
+        assert f'Id="{int(folder["id"]):X}"' in text
+        # the smart playlists dropped from the file, and one rule changed so the folder is made again
+        xml.write_text(re.sub(r'\n\s*<NODE[^>]*ParentId="%X"[^>]*/>' % int(folder["id"]), "", text))
+        m = rekordbox.open_database(db)
+        kid = m.get_playlist(ParentID=folder["id"]).first()
+        kid.SmartList = ""
+        m.commit()
+        rekordbox.close_database(m)
+        again = rekordbox.sync(str(db))
+    assert again["changed"] and "replaced" in again["smartlist_folder"]
+    names = [p["name"] for p in rekordbox.read(str(db))["playlists"]]
+    assert names.count(rekordbox.GENRE_FOLDER) == 1
+
+
+def test_tracking_back_on_after_a_failed_write(rb):
+    """pyrekordbox's change tracking is per class: an error inside delete_playlist left it off, and every later
+    write in the process then bumped no USN (Rekordbox wouldn't see the rows as changed; docs/notes/bugs.md)."""
+    from pyrekordbox.masterdb.registry import RekordboxAgentRegistry
+
+    db = rb["db"]
+    with rekordbox.python_only():
+        before = _usn(db)
+        RekordboxAgentRegistry.disable_tracking()  # as a failed delete_playlist leaves it
+        out = rekordbox.write_hype({str(rb["files"][1]): 7}, str(db))
+        assert out["changed"]
+        assert _usn(db) > before
+    assert RekordboxAgentRegistry.__enabled__
+
+
+@pytest.mark.parametrize("python", [False, True])
+def test_added_tracks_dated_by_the_write(rb, tmp_path, python):
+    """sync_tracks' new rows carry the write's day (DateCreated, StockDate), not the wall clock's."""
+    import contextlib
+    import datetime
+
+    new = tmp_path / "new.Mp3"
+    new.write_bytes(b"\0" * 321)
+    when = datetime.datetime(2001, 2, 3, 23, 59, 58, 7)
+    with rekordbox.fixed(when, 5), (rekordbox.python_only() if python else contextlib.nullcontext()):
+        out = rekordbox.sync_tracks(str(rb["db"]), tracks=[{"path": str(new), "size": 321, "title": "New"}], relink=False)
+    assert out["added"] == 1
+    m = rekordbox.open_database(rb["db"])
+    try:
+        c = m.get_content(FolderPath=new.as_posix()).one()
+        assert (str(c.DateCreated), str(c.StockDate), c.FileType, c.FileSize, c.Title) == ("2001-02-03", "2001-02-03", 1, 321, "New")
+    finally:
+        rekordbox.close_database(m)
+
+
+@pytest.mark.parametrize("python", [False, True])
+def test_read_leaves_no_wal_files(tmp_path, library, python):
+    """A read of a WAL-mode master.db leaves no -wal or -shm beside it (Rust's read-only connection did, and the
+    next write's backup took them along)."""
+    import sqlcipher3
+    from pyrekordbox.masterdb.database import BLOB
+    from pyrekordbox.utils import deobfuscate
+
+    db = make_master_db(tmp_path / "rekordbox", library["files"])
+    con = sqlcipher3.connect(str(db))
+    con.execute(f"PRAGMA key='{deobfuscate(BLOB)}'")
+    con.execute("PRAGMA journal_mode=WAL")
+    con.close()
+    rekordbox.read(str(db), python=python)
+    assert sorted(p.name for p in db.parent.iterdir() if p.name.startswith("master.db")) == ["master.db"]

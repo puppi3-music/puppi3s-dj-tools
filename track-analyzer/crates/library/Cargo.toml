@@ -15,3 +15,16 @@ getrandom = "=0.3.4"
 tags = { path = "../tags" }
 # files.json in a grid write's backup: Python's json.loads / dumps
 store = { path = "../store" }
+# Rekordbox (stage 10): master.db through SQLCipher (the same SQLite build in every crate that links libsqlite3-sys),
+# the ANLZ files through rbox (by pyrekordbox's author)
+rbox = { version = "=0.3.1", default-features = false, features = ["anlz"] }
+
+# SQLCipher's crypto per platform: macOS = Apple's CommonCrypto (libsqlite3-sys's Apple branch, -DSQLCIPHER_CRYPTO_CC
+# + the Security framework; only when no OPENSSL_DIR / OPENSSL_LIB_DIR is set, see scripts/dsp-rust-mac.sh), Linux =
+# the system's libcrypto, Windows = OpenSSL built from source (no system one to rely on)
+[target.'cfg(target_os = "macos")'.dependencies]
+rusqlite = { version = "=0.40.0", features = ["bundled-sqlcipher"] }
+[target.'cfg(target_os = "linux")'.dependencies]
+rusqlite = { version = "=0.40.0", features = ["bundled-sqlcipher"] }
+[target.'cfg(windows)'.dependencies]
+rusqlite = { version = "=0.40.0", features = ["bundled-sqlcipher-vendored-openssl"] }

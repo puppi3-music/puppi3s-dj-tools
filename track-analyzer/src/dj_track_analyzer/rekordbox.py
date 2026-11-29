@@ -7,12 +7,15 @@ The database is read once into plain rows (`load`), and everything else works on
 neither pyrekordbox nor an encrypted database."""
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import copy
 import hashlib
 import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import time
 import sys
@@ -42,6 +45,33 @@ OUR_TO_RB = {1: 2, 2: 3, 3: 4, 4: 5, 5: 7, 6: 8, 7: 1}
 RB_TO_OUR = {rb: ours for ours, rb in OUR_TO_RB.items()} | {6: 5}
 GENRE_FOLDER = "Genres (Track Analyzer)"
 OWN_FOLDERS = {"Genres (Track Analyzer)", "Sets (Track Analyzer)", "Crates (Track Analyzer)"}
+
+
+# ---- the Rust side (docs/RUST.md stage 10) ----------------------------------------------------------------------
+
+_NO = object()  # "not done in Rust": pyrekordbox answers
+
+
+def python_only():
+    """Everything in here on the Python code (dsp/check.py's reference side): the same switch as traktor.py's."""
+    from .traktor import python_only
+
+    return python_only()
+
+
+def _rs(name: str, python: bool, *args):
+    """crates/library's version of a function here, or _NO with python=True, inside python_only(), on a module built
+    before stage 10, or where Rust leaves it to pyrekordbox (NotImplementedError: any read it can't do the same)."""
+    from .analysis import _rust
+    from .traktor import _python_only
+
+    f = _rust("rekordbox_" + name, python or _python_only.get())
+    if f is None:
+        return _NO
+    try:
+        return f(*args)
+    except (NotImplementedError, UnicodeEncodeError):
+        return _NO
 
 
 # ---- where the database is ------------------------------------------------------------------------------------
@@ -118,14 +148,23 @@ def running_state() -> bool | None:
         if sys.platform == "win32":
             out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, errors="replace",
                                  timeout=30)
-            names = [ln.split('","')[0].strip('"') for ln in out.stdout.splitlines() if ln.startswith('"')]
-            if out.returncode or not names:
-                return None
-            return any(n.lower() == "rekordbox.exe" for n in names)
-        out = subprocess.run(["pgrep", "-x", "rekordbox"], capture_output=True, text=True, timeout=30)
-        return {0: True, 1: False}.get(out.returncode)
+        else:
+            out = subprocess.run(["pgrep", "-x", "rekordbox"], capture_output=True, text=True, timeout=30)
+        return running_from(sys.platform == "win32", out.returncode, out.stdout)
     except (OSError, subprocess.SubprocessError):
         return None
+
+
+def running_from(windows: bool, code: int, stdout: str, python: bool = False) -> bool | None:
+    """running_state's answer from the process list (tasklist's CSV on Windows, pgrep's exit code elsewhere)."""
+    if (rs := _rs("running_from", python, windows, code, stdout)) is not _NO:
+        return rs
+    if windows:
+        names = [ln.split('","')[0].strip('"') for ln in stdout.splitlines() if ln.startswith('"')]
+        if code or not names:
+            return None
+        return any(n.lower() == "rekordbox.exe" for n in names)
+    return {0: True, 1: False}.get(code)
 
 
 # ---- reading ----------------------------------------------------------------------------------------------------
@@ -177,8 +216,10 @@ def load(db) -> dict:
     return {"tracks": tracks, "playlists": playlists, "songs": songs, "cues": cues}
 
 
-def read(db: str | None = None) -> dict:
+def read(db: str | None = None, python: bool = False) -> dict:
     path = find_collection(db)
+    if (rs := _rs("load", python, path)) is not _NO:
+        return rs
     master = open_database(path)
     try:
         return load(master)
@@ -282,9 +323,11 @@ def _meta_rows(db) -> list[dict]:
     return out
 
 
-def track_meta(db: str | None = None, rows: list[dict] | None = None) -> dict[str, dict]:
+def track_meta(db: str | None = None, rows: list[dict] | None = None, python: bool = False) -> dict[str, dict]:
     """{file path: Rekordbox's browser fields} for the Tracks tab's optional columns, with library.META_FIELDS's
     names; empty fields are left out."""
+    if rows is None and (rs := _rs("meta_rows", python, find_collection(db))) is not _NO:
+        rows = rs
     if rows is None:
         master = open_database(find_collection(db))
         try:
@@ -395,6 +438,8 @@ def _is_loop(q) -> bool:
 
 
 def _grids(master, ungridded: bool = False) -> dict[str, tuple[object, dict]]:
+    if isinstance(master, _RsMaster):
+        return master.grids(ungridded)
     out: dict[str, tuple[object, dict]] = {}
     by_id = {}
     for c in master.get_content():
@@ -409,12 +454,18 @@ def _grids(master, ungridded: bool = False) -> dict[str, tuple[object, dict]]:
             d = {"bpm": (c.BPM or 0) / 100, "grid_ms": None, "nogrid": True, "cues": [], "all_cues": [], "marks": [], "shift_ms": sh}
         else:
             d = {"bpm": c.BPM / 100, "grid_ms": t0 * 1000 + sh, "cues": [], "all_cues": [], "marks": [], "shift_ms": sh}
-        out[p] = by_id[str(c.ID)] = (c, d)
+        # two tracks with one FolderPath (a duplicate in the collection) share one entry: their cues are merged, the
+        # later track's grid wins unless it has none and the earlier one has
+        if p not in out or t0 is not None or out[p][1]["grid_ms"] is None:
+            if p in out:
+                d["cues"], d["all_cues"] = out[p][1]["cues"], out[p][1]["all_cues"]
+            out[p] = (c, d)
+        by_id[str(c.ID)] = p
     for q in master.get_cue():
-        hit = by_id.get(str(q.ContentID))
-        if hit is None or q.InMsec is None:
+        p = by_id.get(str(q.ContentID))
+        if p is None or q.InMsec is None:
             continue
-        d = hit[1]
+        d = out[p][1]
         ms, loop = q.InMsec + d["shift_ms"], _is_loop(q)
         kind = "loop" if loop else "cue"
         d["cues"].append({"ms": ms, "type": kind, "hotcue": _slot(q), "name": q.Comment or None,
@@ -425,14 +476,18 @@ def _grids(master, ungridded: bool = False) -> dict[str, tuple[object, dict]]:
     return out
 
 
-def grids(db: str | None = None, ungridded: bool = False) -> dict[str, dict]:
+def grids(db: str | None = None, ungridded: bool = False, python: bool = False) -> dict[str, dict]:
     """cues.grids() for Rekordbox: {file path: {bpm, grid_ms, cues, all_cues, marks}}, times on Traktor's
     timeline. grid_ms is the first downbeat of Rekordbox's grid, bpm its track BPM (a grid with several tempos is
     read as one). Memory cues have hotcue -1. With ungridded, also tracks with no grid yet (grid_ms None, nogrid).
     Reading every track's ANLZ file takes seconds, so the result is kept until master.db (or its -wal) changes:
     Rekordbox's writes and ours both change it. Callers get their own copy."""
     path = find_collection(db)
-    key = (str(path), ungridded, *_stamp(path), *_stamp(path.with_name(path.name + "-wal")))
+    from .traktor import _python_only
+
+    key = (str(path), ungridded, python or _python_only.get(), *_stamp(path), *_stamp(path.with_name(path.name + "-wal")))
+    if _grids_cache.get("key") != key and (rs := _rs("grids", python, path, ungridded)) is not _NO:
+        _grids_cache.update(key=key, data=rs)
     if _grids_cache.get("key") != key:
         master = open_database(path)
         try:
@@ -458,9 +513,7 @@ def _stamp(p: Path) -> tuple[int, int]:
 def write_cues(paths, plan_for, db: str | None = None, dry_run: bool = False, stats: dict | None = None) -> dict:
     """Apply approved cue plans as djmdCue rows. plan_for(path, grid entry) returns (moves, adds, renumbers,
     removes) as cues.resolve gives them (Traktor time, slots 0-7), or None to leave the track alone."""
-    import uuid
-
-    from pyrekordbox.masterdb import models
+    from pyrekordbox.masterdb import database, models
 
     stats = {} if stats is None else stats
     want = set(paths)
@@ -476,8 +529,8 @@ def write_cues(paths, plan_for, db: str | None = None, dry_run: bool = False, st
             moves, adds, renum, removes = got
             sh, rows = d["shift_ms"], list(master.get_cue(ContentID=c.ID))
 
-            def find(slot, ms, kind=None):
-                return next(q for q in rows if _slot(q) == slot and abs(q.InMsec + sh - ms) < 1
+            def find(slot, ms, kind=None):  # a cue with no time is never planned (and None + sh raised)
+                return next(q for q in rows if q.InMsec is not None and _slot(q) == slot and abs(q.InMsec + sh - ms) < 1
                             and (kind is None or ("loop" if _is_loop(q) else "cue") == kind))
 
             for r in removes:
@@ -498,7 +551,7 @@ def write_cues(paths, plan_for, db: str | None = None, dry_run: bool = False, st
                 loop = a["type"] == "loop" and a["len_ms"] > 0
                 master.add(models.DjmdCue.create(
                     ID=str(master.generate_unused_id(models.DjmdCue)), ContentID=c.ID, ContentUUID=c.UUID,
-                    UUID=str(uuid.uuid4()), InMsec=in_ms, OutMsec=in_ms + round(a["len_ms"]) if loop else -1,
+                    UUID=str(master.s.uuid4() if isinstance(master, _RsMaster) else database.uuid4()), InMsec=in_ms, OutMsec=in_ms + round(a["len_ms"]) if loop else -1,
                     Kind=HOT_CUE_KINDS[slot] if slot >= 0 else 0, Comment=a["name"] or "", Color=-1,
                     ColorTableIndex=CUE_COLOR_LOOP if loop else CUE_COLOR_POINT if slot >= 0 else 0, ActiveLoop=0, BeatLoopSize=-1, CueMicrosec=in_ms * 1000,
                     InFrame=0, InMpegFrame=0, InMpegAbs=0, OutFrame=0, OutMpegFrame=0, OutMpegAbs=0))
@@ -506,7 +559,7 @@ def write_cues(paths, plan_for, db: str | None = None, dry_run: bool = False, st
             changed = changed or bool(moves or adds or renum or removes)
         return changed
 
-    return _write(db, dry_run, change, stats, "the cues")
+    return _write(db, dry_run, change, stats, "the cues", rs=True)
 
 
 def colors(db: str | None = None, rows: dict | None = None) -> tuple[Path, dict[str, int], int]:
@@ -531,6 +584,111 @@ SIDE_FILES = ("master.db-wal", "master.db-shm", "masterPlaylists6.xml")
 WRITTEN = "written-sha1"  # in each backup: master.db as we left it, so undo can tell whether Rekordbox changed it
 SOURCE = "source"  # in each backup: which master.db it's of
 
+# The clock and the new IDs of a write, the same on both sides (docs/RUST.md stage 10b-1): one `now` for the whole
+# write (pyrekordbox asks datetime.now() again for every row, and writes "2026-11-28 1 +00:00" when one lands on a
+# whole second: its datetime_to_str cuts 9 characters off an isoformat that then has no fraction), and IDs from the
+# OS, or with fixed(now, seed) a splitmix64 stream crates/library draws the same way (the gate's two sides).
+_FIXED = contextvars.ContextVar("rekordbox_fixed", default=None)
+
+
+@contextlib.contextmanager
+def fixed(now, seed: int):
+    """Inside: every write's clock is `now` (a naive local datetime) and its IDs come from `seed`."""
+    tok = _FIXED.set((now, seed))
+    try:
+        yield
+    finally:
+        _FIXED.reset(tok)
+
+
+class _Ids:
+    """splitmix64 from a seed: token_bytes(n) and uuid4() take as many 8-byte outputs (little endian) as they need."""
+
+    def __init__(self, seed: int):
+        self.s = seed & (2**64 - 1)
+
+    def _next(self) -> int:
+        m = 2**64 - 1
+        self.s = (self.s + 0x9E3779B97F4A7C15) & m
+        z = self.s
+        z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & m
+        z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & m
+        return z ^ (z >> 31)
+
+    def token_bytes(self, n: int) -> bytes:
+        out = b""
+        while len(out) < n:
+            out += self._next().to_bytes(8, "little")
+        return out[:n]
+
+    def uuid4(self):
+        import uuid
+
+        return uuid.UUID(bytes=self.token_bytes(16), version=4)
+
+
+def write_clock():
+    """(now, ids or None) for one write: now with no whole second (see _FIXED)."""
+    import datetime
+
+    f = _FIXED.get()
+    now, ids = (f[0], _Ids(f[1])) if f else (datetime.datetime.now(), None)
+    return (now.replace(microsecond=1) if now.microsecond == 0 else now), ids
+
+
+def _local_date(now):
+    """The write's day where it runs (naive times are local already)."""
+    return (now if now.tzinfo is None else now.astimezone()).date()
+
+
+_CLOCK: list = []  # the write in progress's now (pyrekordbox's columns read it; empty outside a write)
+
+
+def _column_now(ctx=None):
+    import datetime
+
+    return _CLOCK[-1] if _CLOCK else datetime.datetime.now()
+
+
+@contextlib.contextmanager
+def _pyrekordbox_clock(now, ids):
+    """pyrekordbox with our clock and IDs: its datetime.now() calls, the models' default/onupdate columns, and
+    (with ids) uuid4 and secrets.token_bytes. The columns get _column_now once and keep it: SQLAlchemy keeps the
+    callable it first ran, so swapping it per write would stamp every later write with the first one's time."""
+    import datetime
+    import types
+
+    from pyrekordbox.masterdb import database, models
+
+    class Now(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now
+
+    class Today(datetime.date):  # add_content's DateCreated / StockDate: the write's day, not the wall clock's
+        @classmethod
+        def today(cls):
+            return _local_date(now)
+
+    saved = [(database, "datetime", database.datetime)]
+    database.datetime = types.SimpleNamespace(**{**vars(datetime), "datetime": Now, "date": Today})
+    if ids is not None:
+        saved += [(database, "uuid4", database.uuid4), (database, "secrets", database.secrets)]
+        database.uuid4 = ids.uuid4
+        database.secrets = types.SimpleNamespace(token_bytes=ids.token_bytes)
+    for table in models.Base.metadata.tables.values():
+        for col in table.columns:
+            for d in (col.default, col.onupdate):
+                if d is not None and getattr(d, "is_callable", False) and d.arg is not _column_now:
+                    d.arg = _column_now
+    _CLOCK.append(now)
+    try:
+        yield
+    finally:
+        _CLOCK.pop()
+        for obj, name, v in reversed(saved):
+            setattr(obj, name, v)
+
 
 def check_closed(dry_run: bool = False, what: str = "these changes") -> None:
     """Refuse to write master.db while Rekordbox is open (it holds the database and would overwrite or clash with
@@ -553,8 +711,10 @@ def _sha1(path: Path) -> str:
     return hashlib.sha1(path.read_bytes()).hexdigest()
 
 
-def _backups(path: Path) -> list[Path]:
+def _backups(path: Path, python: bool = False) -> list[Path]:
     """Backups of this master.db, oldest first (undone ones left out)."""
+    if (rs := _rs("backups", python, str(path), str(BACKUPS))) is not _NO:
+        return [Path(b) for b in rs]
     if not BACKUPS.is_dir():
         return []
     out = [b for b in BACKUPS.iterdir() if b.is_dir() and not b.name.endswith(".restored")
@@ -562,10 +722,12 @@ def _backups(path: Path) -> list[Path]:
     return sorted(out, key=lambda b: b.name)
 
 
-def backup(path: Path) -> Path:
+def backup(path: Path, stamp: str | None = None, python: bool = False) -> Path:
     """Copy master.db (and its side files) into data/rekordbox-backups/<time>/, keeping the last 10."""
+    stamp = stamp or time.strftime("%Y%m%d-%H%M%S")
+    if (rs := _rs("backup", python, str(path), str(BACKUPS), stamp, KEEP_BACKUPS)) is not _NO:
+        return Path(rs)
     BACKUPS.mkdir(parents=True, exist_ok=True)
-    stamp = time.strftime("%Y%m%d-%H%M%S")
     dest, n = BACKUPS / stamp, 1
     while dest.exists() or dest.with_name(dest.name + ".restored").exists():  # two writes within a second
         n += 1
@@ -580,30 +742,234 @@ def backup(path: Path) -> Path:
     return dest
 
 
-def _write(db: str | None, dry_run: bool, change, stats: dict, what: str = "these changes") -> dict:
+class _RsGenre:
+    def __init__(self, id_, name):
+        self.ID, self.Name = id_, name
+
+
+class _RsContent:
+    """A djmdContent row as the writers use it; setting ColorID, Commnt or Genre is one tracked change."""
+
+    def __init__(self, s, row):
+        d = self.__dict__
+        d["_s"] = s
+        d["ID"], d["FolderPath"], d["rb_local_deleted"], d["ColorID"], d["Commnt"], g = row
+        d["Genre"] = None if g is None else _RsGenre(None, g)
+
+    def __setattr__(self, k, v):
+        if k == "Genre":
+            self._s.set_genre(self.ID, None if v is None else v.ID)
+        elif k in ("ColorID", "Commnt"):
+            self._s.set_content(self.ID, k, v)
+        else:
+            raise AttributeError(f"{k} is not written here")
+        self.__dict__[k] = v
+
+
+class _RsMoved:
+    """get_content(ID=...) as sync_tracks uses it: FolderPath and OrgFolderPath read, FolderPath, OrgFolderPath and
+    FileNameL set (each one tracked change)."""
+
+    def __init__(self, s, id_):
+        d = self.__dict__
+        d["_s"], d["ID"] = s, id_
+        d["FolderPath"], d["OrgFolderPath"] = s.content_paths(id_)
+
+    def __setattr__(self, k, v):
+        if k not in ("FolderPath", "OrgFolderPath", "FileNameL"):
+            raise AttributeError(f"{k} is not written here")
+        self._s.set_content(self.ID, k, v)
+        self.__dict__[k] = v
+
+
+class _RsCue:
+    """A djmdCue row as write_cues uses it; setting InMsec, OutMsec, CueMicrosec or Kind is one tracked change."""
+
+    def __init__(self, s, row):
+        d = self.__dict__
+        d["_s"] = s
+        d["ID"], d["Kind"], d["InMsec"], d["OutMsec"] = row
+
+    def __setattr__(self, k, v):
+        self._s.set_cue(self.ID, k, v)
+        self.__dict__[k] = v
+
+
+class _RsTrack:
+    """The track a grids() entry is for; the grid writers read AnalysisDataPath and Length and set BPM (one step)."""
+
+    def __init__(self, s, id_, uuid):
+        d = self.__dict__
+        d["_s"], d["ID"], d["UUID"] = s, id_, uuid
+
+    def __getattr__(self, k):
+        if k in ("AnalysisDataPath", "Length"):
+            self.__dict__["AnalysisDataPath"], self.__dict__["Length"] = self._s.content_anlz(self.ID)
+            return self.__dict__[k]
+        raise AttributeError(k)
+
+    def __setattr__(self, k, v):
+        if k != "BPM":
+            raise AttributeError(f"{k} is not written here")
+        self._s.set_content(self.ID, k, v)
+        self.__dict__[k] = v
+
+
+class _RsPlaylist:
+    def __init__(self, row):
+        self.ID, self.Seq, self.Name, self.Attribute, self.ParentID, self.SmartList = row
+
+
+class _RsQuery(list):
+    def first(self):
+        return self[0] if self else None
+
+
+class _RsMaster:
+    """pyrekordbox's MasterDatabase as far as the writers use it, on crates/library's write session (the tables,
+    USNs and masterPlaylists6.xml as pyrekordbox leaves them)."""
+
+    class _Nothing:
+        def clear_buffer(self):
+            pass
+
+        dispose = enable_tracking = clear_buffer
+
+    def __init__(self, s, db_dir=None, today=None):
+        self.s, self.db_dir, self.today = s, db_dir, today
+        self.registry = self.engine = self._Nothing()
+        self.session = self
+
+    def get_content(self, **kw):
+        if kw:
+            if set(kw) != {"ID"}:
+                raise NotImplementedError(f"get_content({', '.join(kw)})")
+            return _RsMoved(self.s, str(kw["ID"]))
+        return [_RsContent(self.s, r) for r in self.s.contents()]
+
+    def add_content(self, path, Title=None, **kw):
+        if kw or Title is None:
+            raise NotImplementedError(f"add_content with {', '.join(kw) or 'no Title'}")
+        return self.s.add_content(str(path), Title, self.today)
+
+    def grids(self, ungridded):
+        out = {}
+        for p, id_, uuid, d in self.s.grids(ungridded):
+            out[p] = (_RsTrack(self.s, id_, uuid), d)
+        return out
+
+    def get_cue(self, ContentID):
+        return [_RsCue(self.s, r) for r in self.s.cues(ContentID)]
+
+    def delete(self, q):
+        self.s.delete_cue(q.ID)
+
+    def add(self, inst):
+        if inst.__table__.name != "djmdCue":
+            raise NotImplementedError(f"adding to {inst.__table__.name}")
+        self.s.add_cue([(k, v) for k, v in vars(inst).items() if not k.startswith("_")])
+
+    def generate_unused_id(self, table):
+        return int(self.s.unused_id(table.__tablename__))
+
+    def flush(self):
+        pass
+
+    def get_genre(self, Name):
+        g = self.s.genre_first(Name)
+        return _RsQuery([] if g is None else [_RsGenre(g, Name)])
+
+    def add_genre(self, name):
+        return _RsGenre(self.s.add_genre(name), name)
+
+    def get_playlist(self, **kw):
+        out = [_RsPlaylist(r) for r in self.s.playlists()]
+        return _RsQuery(p for p in out if all(getattr(p, k) == v for k, v in kw.items()))
+
+    def _made(self, id_):
+        return next(p for p in self.get_playlist() if p.ID == id_)
+
+    def create_playlist_folder(self, name, parent=None, seq=None):
+        return self._made(self.s.create_playlist(name, parent and parent.ID, seq, FOLDER))
+
+    def create_playlist(self, name, parent=None, seq=None):
+        return self._made(self.s.create_playlist(name, parent and parent.ID, seq, PLAYLIST))
+
+    def create_smart_playlist(self, name, smart_list, parent=None, seq=None):
+        rules = (str(smart_list.logical_operator), str(smart_list.auto_update),
+                 [[str(c.property), str(c.operator), str(c.unit), str(c.value_left), str(c.value_right)]
+                  for c in smart_list.conditions])
+        return self._made(self.s.create_playlist(name, parent and parent.ID, seq, SMART, rules))
+
+    def delete_playlist(self, p):
+        self.s.delete_playlist(p.ID)
+
+    def add_to_playlist(self, pl, c, track_no=None):
+        self.s.add_to_playlist(pl.ID, c.ID, track_no)
+
+    def rollback(self):
+        self.s.close()
+
+    def commit(self):
+        self.s.commit()
+
+    def close(self):
+        self.s.close()
+
+
+def _open_write(path: Path, now, python: bool = False):
+    """The database a write's change() edits: crates/library's session (_RsMaster), or pyrekordbox's."""
+    import calendar
+    import datetime
+
+    f = _FIXED.get()
+    secs = calendar.timegm(now.astimezone(datetime.timezone.utc).timetuple())
+    rs = _rs("session", python, str(path), secs, now.microsecond, f[1] & (2**64 - 1) if f else None)
+    if rs is not _NO:
+        return _RsMaster(rs, path.parent, _local_date(now).isoformat())
+    master = open_database(path)
+    xml = master.playlist_xml
+    if xml is not None:  # Rekordbox 7 leaves playlists out of the file: deleting one must not fail the write
+        remove = xml.remove
+
+        def lenient(playlist_id):
+            if xml.get(playlist_id) is not None:
+                remove(playlist_id)
+
+        xml.remove = lenient
+    return master
+
+
+def _write(db: str | None, dry_run: bool, change, stats: dict, what: str = "these changes", rs: bool = False) -> dict:
     """Open master.db, let change(database) edit rows, fill stats and return whether it changed anything, then
-    commit after a backup (or roll back, for a dry run)."""
+    commit after a backup (or roll back, for a dry run). rs: change() only uses what _RsMaster has (stage 10b-1's
+    writers), so crates/library's session may run it; the others stay on pyrekordbox until 10b-2."""
     path = find_collection(db)
     check_closed(dry_run, what)
     stats.update(collection=str(path), dry_run=dry_run)
-    saved = None if dry_run else backup(path)  # before opening: the copy is of master.db as it is on disk
-    master = open_database(path)
-    master.registry.clear_buffer()  # pyrekordbox keeps it per class, not per database
-    try:
-        stats["changed"] = bool(change(master))
-        if dry_run or not stats["changed"]:
-            master.session.rollback()
-        else:
-            master.commit()
-    finally:
-        master.registry.clear_buffer()
-        close_database(master)
+    now, ids = write_clock()
+    saved = None if dry_run else backup(path, now.strftime("%Y%m%d-%H%M%S"))  # before opening: master.db as on disk
+    with _pyrekordbox_clock(now, ids):
+        master = _open_write(path, now, python=not rs)
+        master.registry.clear_buffer()  # pyrekordbox keeps it per class, not per database
+        master.registry.enable_tracking()  # also per class: an error inside delete_playlist etc. leaves it off
+        try:
+            stats["changed"] = bool(change(master))
+            if dry_run or not stats["changed"]:
+                master.session.rollback()
+            else:
+                master.commit()
+        finally:
+            master.registry.clear_buffer()
+            master.registry.enable_tracking()
+            close_database(master)
     if saved is None:
         return stats
     if not stats["changed"]:
         shutil.rmtree(saved)
         return stats
-    (saved / WRITTEN).write_text(_sha1(path))
+    if _rs("mark_written", False, str(saved), str(path)) is _NO:
+        (saved / WRITTEN).write_text(_sha1(path))
     stats["backup"] = str(saved)
     log(f"Updated {path}\nBackup: {saved}")
     return stats
@@ -614,6 +980,8 @@ def undo(db: str | None = None, force: bool = False) -> dict:
     wrote it: restoring would also throw away what Rekordbox saved since (plays, cues, new tracks, your edits)."""
     path = find_collection(db)
     check_closed(what="the undo")
+    if (rs := _rs("undo", False, str(path), str(BACKUPS), force)) is not _NO:
+        return {"restored_from": str(rs), "collection": str(path)}
     backups = _backups(path)
     if not backups:
         raise SystemExit(f"No Puppi3's Track Analyzer backups of {path} in {BACKUPS}")
@@ -692,7 +1060,7 @@ def write_grids(tk: dict[str, dict], db: str | None = None, dry_run: bool = Fals
                 continue
             c, d = hit
             got = _anlz_grid(master, c)
-            if not d.get("nogrid") and _same_grid(d, t) and (got is None or len(_tempos(got[2])) <= 1):
+            if not d.get("nogrid") and _same_grid(d, t) and (got is None or len(_tempos(got[1])) <= 1):
                 continue  # a grid with tempo changes isn't Traktor's steady one, even when beat 1 and BPM match
             if got is None:
                 stats["not_analysed"].append(Path(p).name)
@@ -704,7 +1072,7 @@ def write_grids(tk: dict[str, dict], db: str | None = None, dry_run: bool = Fals
                                      else f"{Path(p).name}: beat 1 moved to Traktor's")
         return bool(files)
 
-    out = _write(db, dry_run, change, stats, "the beat grids")
+    out = _write(db, dry_run, change, stats, "the beat grids", rs=True)
     if out["not_analysed"]:
         out["changes"].append(f"{len(out['not_analysed'])} track(s) not analysed in Rekordbox yet (analyse them there, "
                               f"then sync again): " + ", ".join(out["not_analysed"][:5]))
@@ -713,39 +1081,101 @@ def write_grids(tk: dict[str, dict], db: str | None = None, dry_run: bool = Fals
     return out
 
 
-def _anlz_grid(master, c):
-    """(.DAT path, parsed file, its PQTZ tag) for an analysed track, else None."""
-    from pyrekordbox.anlz import AnlzFile
-
-    try:  # pyrekordbox raises when the ANLZ folder isn't there
-        dat = Path(master.get_anlz_path(c, "DAT") or "") if c.AnalysisDataPath else None
-        a = AnlzFile.parse_file(dat) if dat and dat.is_file() else None
-        q = a.get_tag("PQTZ") if a is not None and "PQTZ" in a.keys() else None
-    except Exception:
+def _anlz_sections(d: bytes):
+    """[(start, length, tag)] of an ANLZ file, None when it isn't one the splice can rebuild exactly (crates/library's
+    anlz.rs: no PMAI, a header other than 28 bytes, a section running past the end)."""
+    if len(d) < 28 or d[:4] != b"PMAI" or int.from_bytes(d[4:8], "big") != 28:
         return None
-    return None if q is None else (dat, a, q)
+    end, i, out = int.from_bytes(d[8:12], "big"), 28, []
+    while i < end:
+        if i + 12 > len(d):
+            return None
+        n = int.from_bytes(d[i + 8:i + 12], "big")
+        if n < 12 or i + n > len(d):
+            return None
+        out.append((i, n, d[i:i + 4]))
+        i += n
+    return out
+
+
+def _anlz_beats(dat: Path):
+    """The .DAT's first PQTZ as [(beat, tempo, time ms)], None when there's no readable one."""
+    if (rs := _rs("anlz_beats", False, str(dat))) is not _NO:
+        return rs
+    try:
+        d = dat.read_bytes()
+    except OSError:
+        return None
+    secs = _anlz_sections(d)
+    s, n = next(((s, n) for s, n, t in secs or () if t == b"PQTZ"), (None, 0))
+    if s is None or n < 24 or int.from_bytes(d[s + 4:s + 8], "big") != 24 or int.from_bytes(d[s + 16:s + 20], "big") != 0x80000:
+        return None
+    count = int.from_bytes(d[s + 20:s + 24], "big")
+    if 24 + 8 * count > n:
+        return None
+    return [struct.unpack(">HHI", d[s + 24 + 8 * k:s + 32 + 8 * k]) for k in range(count)]
+
+
+def _anlz_rebuild(d: bytes, secs, swap) -> bytes:
+    body = b"".join(d[s:s + n] if (x := swap(k, t)) is ... else (x or b"") for k, (s, n, t) in enumerate(secs))
+    return d[:8] + (28 + len(body)).to_bytes(4, "big") + d[12:28] + body
+
+
+def _anlz_files(dat: Path, beats: list[tuple[int, int, int]]) -> list[tuple[Path, bytes]]:
+    """The files a grid write changes: the .DAT with these beats as its PQTZ, then the .EXT without its PQT2 when
+    it has one. Every other byte is kept (pyrekordbox's build would unmask a garbled PSSI). ValueError for a file
+    it can't rebuild."""
+    if (rs := _rs("anlz_files", False, str(dat), beats)) is not _NO:
+        return [(Path(p), b) for p, b in rs]
+    d = dat.read_bytes()
+    secs = _anlz_sections(d)
+    at = next((k for k, (_, _, t) in enumerate(secs or ()) if t == b"PQTZ"), None)
+    if at is None:
+        raise ValueError(f"{dat}: not an ANLZ file this can rewrite")
+    q = b"PQTZ" + struct.pack(">IIIII", 24, 24 + 8 * len(beats), 0, 0x80000, len(beats))
+    for b, t, ms in beats:
+        if not (0 <= b < 2**16 and 0 <= t < 2**16 and 0 <= ms < 2**32):
+            raise ValueError(f"{dat}: a beat out of range ({b}, {t}, {ms})")
+        q += struct.pack(">HHI", b, t, ms)
+    out = [(dat, _anlz_rebuild(d, secs, lambda k, t: q if k == at else ...))]
+    ext = dat.with_suffix(".EXT")
+    if ext.is_file():
+        e = ext.read_bytes()
+        es = _anlz_sections(e)
+        if es is None:
+            raise ValueError(f"{ext}: not an ANLZ file this can rewrite")
+        if any(t == b"PQT2" for _, _, t in es):
+            out.append((ext, _anlz_rebuild(e, es, lambda k, t: None if t == b"PQT2" else ...)))
+    return out
+
+
+def _anlz_grid(master, c):
+    """(.DAT path, its PQTZ beats) for an analysed track, else None. The path as crates/library's anlz_path makes
+    it: share/ next to master.db + AnalysisDataPath, extension .DAT."""
+    a = c.AnalysisDataPath
+    if not a:
+        return None
+    dat = (_db_dir(master) / "share" / a.lstrip("/\\")).with_suffix(".DAT")
+    beats = _anlz_beats(dat) if dat.is_file() else None
+    return None if beats is None else (dat, beats)
+
+
+def _db_dir(master) -> Path:
+    return master.db_dir if isinstance(master, _RsMaster) else Path(master._db_dir)
 
 
 def _set_grid(got, t0: float, bpm: float, length_s: float, files: list) -> list[dict]:
     """Queue the .DAT with a steady grid (beat 1 at t0 s, Rekordbox's timeline) and the .EXT without its PQT2."""
-    from pyrekordbox.anlz import AnlzFile
-
-    dat, a, q = got
-    q.content.entries = _grid_entries(t0, bpm, length_s)
-    q.content.entry_count = len(q.content.entries)
-    files.append((dat, a.build()))
-    ext = dat.with_suffix(".EXT")
-    if ext.is_file():
-        e = AnlzFile.parse_file(ext)
-        if "PQT2" in e.keys():
-            e.tags = [x for x in e.tags if x.type != "PQT2"]
-            files.append((ext, e.build()))
-    return q.content.entries
+    entries = _grid_entries(t0, bpm, length_s)
+    files += _anlz_files(got[0], [(e["beat"], e["tempo"], e["time"]) for e in entries])
+    return entries
 
 
 def _save_anlz(out: dict, files: list) -> None:
     """After a committed write: copy the ANLZ files into its master.db backup (undo restores them), then write them."""
     if out.get("backup"):
+        if _rs("save_anlz", False, out["backup"], [(str(f), d) for f, d in files]) is not _NO:
+            return
         keep = Path(out["backup"]) / ANLZ_BACKUP
         keep.mkdir()
         names = {}
@@ -757,8 +1187,8 @@ def _save_anlz(out: dict, files: list) -> None:
             f.write_bytes(data)
 
 
-def _tempos(q) -> set[int]:
-    return {int(e.tempo) for e in q.content.entries}
+def _tempos(beats) -> set[int]:
+    return {int(t) for _, t, _ in beats}
 
 
 def shift_grids(todo: dict[str, dict], same, db: str | None = None, dry_run: bool = False) -> dict:
@@ -784,7 +1214,7 @@ def shift_grids(todo: dict[str, dict], same, db: str | None = None, dry_run: boo
             if got is None:
                 stats["skipped"].append(f"{name}: no Rekordbox analysis file to write the grid into")
                 continue
-            if len(_tempos(got[2])) > 1:
+            if len(_tempos(got[1])) > 1:
                 stats["tempo_changes"].append(name)
                 stats["skipped"].append(f"{name}: its Rekordbox grid has tempo changes; fix it in Rekordbox")
                 continue
@@ -812,7 +1242,7 @@ def shift_grids(todo: dict[str, dict], same, db: str | None = None, dry_run: boo
             stats["changes"].append(f"{name}: grid {shift:+.1f} ms" + (f", with {len(rows)} cues/loops" if rows else ""))
         return bool(files)
 
-    out = _write(db, dry_run, change, stats, "the grid fixes")
+    out = _write(db, dry_run, change, stats, "the grid fixes", rs=True)
     if not dry_run:
         _save_anlz(out, files)
     return out
@@ -979,7 +1409,7 @@ def sync(db: str | None = None, dry_run: bool = False, update_genres: bool = Tru
                 stats["note"] = "No genre tags found in the scanned files yet. Run `uv run dj-track-analyzer tag` first."
         return bool(stats.get("genres_updated") or stats.get("colours_set") or how)
 
-    out = _write(db, dry_run, change, stats, "the genres and colours")
+    out = _write(db, dry_run, change, stats, "the genres and colours", rs=True)
     out["examples"] = examples
     if colors and not dry_run:  # the colours each track carries in the DJ app (training reads these)
         con.executemany("UPDATE tracks SET traktor_color=? WHERE path=?",
@@ -1012,7 +1442,7 @@ def set_colors(changes: dict[str, tuple[int, int]], db: str | None = None, dry_r
             examples.append(f"{Path(p).name}: {analysis.COLOR_NAMES[expect - 1] if expect else '(none)'} → {analysis.COLOR_NAMES[want - 1]}")
         return changed
 
-    out = _write(db, dry_run, change, stats, "the colours")
+    out = _write(db, dry_run, change, stats, "the colours", rs=True)
     out["not_in_collection"] = len(changes) - len(done)
     out["changes"] = examples
     if out.get("changed") and not dry_run:
@@ -1043,7 +1473,7 @@ def set_genres(changes: dict[str, tuple[str | None, str]], db: str | None = None
         stats["genres_changed"] = n
         return n
 
-    out = _write(db, dry_run, change, stats, "the genres")
+    out = _write(db, dry_run, change, stats, "the genres", rs=True)
     out["not_in_collection"] = len(changes) - len(done)
     out["changes"] = examples
     return out
@@ -1075,7 +1505,7 @@ def write_hype(hype: dict[str, int], db: str | None = None, dry_run: bool = Fals
                 examples.append(f"{Path(p).name}: {cur or '(empty)'} → {new or '(empty)'}")
         return stats["comment_updated"]
 
-    out = _write(db, dry_run, change, stats, "the hype")
+    out = _write(db, dry_run, change, stats, "the hype", rs=True)
     out["examples"] = examples
     return out
 
@@ -1127,47 +1557,87 @@ def write_playlists(lists: dict[str, list[str] | None], folder: str = SET_FOLDER
             master.delete_playlist(parent)
         return bool(stats["playlists"] or stats["removed"])
 
-    return _write(db, dry_run, change, stats, what)
+    return _write(db, dry_run, change, stats, what, rs=True)
 
 
-def histories(db: str | None = None) -> list[dict]:
-    """Rekordbox's History playlists (djmdHistory / djmdSongHistory), oldest first: {name, plays}, each play like
-    tracklist.read_history's. Rekordbox keeps no start time or deck per play, only the order and when the row was
-    written (at load), so 'start' is that time and 'seconds' runs to the next play's start."""
+def _rb_datetime(value: str):
+    """pyrekordbox's DateTime column (masterdb.models.string_to_datetime, 0.5.0): the stored text as a naive local
+    time. For the rows Rust reads as stored."""
     from datetime import datetime
 
-    master = open_database(find_collection(db))
+    try:
+        if value.endswith("Z"):
+            value = value[:-1] + "+00:00"
+        dt = datetime.fromisoformat(value)
+    except ValueError:
+        if len(value.strip()) > 23:
+            datestr, tzinfo = value[:23].strip(), value[23:30].strip()
+            if tzinfo == "Z":
+                tzinfo = "+00:00"
+            assert re.match(r"^[+-]?\d{1,2}:\d{2}", tzinfo), f"Invalid tzinfo: {tzinfo}"
+            datestr = datestr + tzinfo
+        else:
+            datestr = value.strip()
+        dt = datetime.fromisoformat(datestr)
+    return dt.astimezone().replace(tzinfo=None)
+
+
+def _history_rows(db: str | None, python: bool) -> list[tuple]:
+    """[(name, DateCreated, [{artist, title, path, bpm, key, track_no, created}])]: History playlists (no folders)
+    in the database's order, each play's row in its order, created_at as pyrekordbox reads it."""
+    path = find_collection(db)
+    if (rs := _rs("history_rows", python, path)) is not _NO:
+        return [(name, date, [{**p, "created": _rb_datetime(p["created"]) if p["created"] else None} for p in plays])
+                for name, date, plays in rs]
+    master = open_database(path)
     try:
         out = []
         for h in master.get_history():
             if h.Attribute == FOLDER:
                 continue
-            songs = sorted((s for s in master.get_history_songs(HistoryID=h.ID) if s.Content is not None),
-                           key=lambda s: s.TrackNo or 0)
             plays = []
-            for s in songs:
-                c, start = s.Content, s.created_at
-                if isinstance(start, str):
-                    try:
-                        start = datetime.fromisoformat(start[:19])
-                    except ValueError:
-                        start = None
-                if start is not None and start.tzinfo is not None:
-                    start = start.astimezone().replace(tzinfo=None)
+            for s in master.get_history_songs(HistoryID=h.ID):
+                c = s.Content
+                if c is None:
+                    continue
                 plays.append({"artist": c.Artist.Name if c.Artist is not None else None, "title": c.Title,
-                              "path": norm_path(c.FolderPath) if c.FolderPath else None,
-                              "bpm": c.BPM / 100 if c.BPM else None,
-                              "key": _key_name(c.Key.ScaleName if c.Key is not None else None),
-                              "start": start, "seconds": 0.0, "deck": "?", "public": True})
-            for a, b in zip(plays, plays[1:]):
-                if a["start"] and b["start"]:
-                    a["seconds"] = max(0.0, (b["start"] - a["start"]).total_seconds())
-            if plays and plays[-1]["start"]:
-                plays[-1]["seconds"] = 420.0  # the last play: no next one to end it; a typical track's length
-            out.append({"name": h.Name, "date": h.DateCreated, "plays": [p for p in plays if p["start"]]})
-        return sorted(out, key=lambda h: h["plays"][0]["start"] if h["plays"] else datetime.min)
+                              "path": c.FolderPath, "bpm": c.BPM, "key": c.Key.ScaleName if c.Key is not None else None,
+                              "track_no": s.TrackNo, "created": s.created_at})
+            out.append((h.Name, h.DateCreated, plays))
+        return out
     finally:
         close_database(master)
+
+
+def histories(db: str | None = None, python: bool = False) -> list[dict]:
+    """Rekordbox's History playlists (djmdHistory / djmdSongHistory), oldest first: {name, plays}, each play like
+    tracklist.read_history's. Rekordbox keeps no start time or deck per play, only the order and when the row was
+    written (at load), so 'start' is that time and 'seconds' runs to the next play's start."""
+    from datetime import datetime
+
+    out = []
+    for name, date, rows in _history_rows(db, python):
+        plays = []
+        for c in sorted(rows, key=lambda s: s["track_no"] or 0):
+            start = c["created"]
+            if isinstance(start, str):
+                try:
+                    start = datetime.fromisoformat(start[:19])
+                except ValueError:
+                    start = None
+            if start is not None and start.tzinfo is not None:
+                start = start.astimezone().replace(tzinfo=None)
+            plays.append({"artist": c["artist"], "title": c["title"],
+                          "path": norm_path(c["path"]) if c["path"] else None,
+                          "bpm": c["bpm"] / 100 if c["bpm"] else None, "key": _key_name(c["key"]),
+                          "start": start, "seconds": 0.0, "deck": "?", "public": True})
+        for a, b in zip(plays, plays[1:]):
+            if a["start"] and b["start"]:
+                a["seconds"] = max(0.0, (b["start"] - a["start"]).total_seconds())
+        if plays and plays[-1]["start"]:
+            plays[-1]["seconds"] = 420.0  # the last play: no next one to end it; a typical track's length
+        out.append({"name": name, "date": date, "plays": [p for p in plays if p["start"]]})
+    return sorted(out, key=lambda h: h["plays"][0]["start"] if h["plays"] else datetime.min)
 
 
 def _key_name(name: str | None) -> tuple[str, str] | None:
@@ -1228,7 +1698,7 @@ def tempo_load(view: dict[str, dict], db: str | None = None, dry_run: bool = Fal
                                                                for f, (a, b) in changed.items() if f != "Commnt"))
         return bool(remembered)
 
-    out = _write(db, dry_run, change, stats, "the tempo view")
+    out = _write(db, dry_run, change, stats, "the tempo view", rs=True)
     out["examples"] = examples
     return out, remembered
 
@@ -1265,7 +1735,7 @@ def tempo_unload(tracks: dict[str, dict], db: str | None = None, dry_run: bool =
             _set_fields(master, c, back, made)
         return stats["restored"]
 
-    out = _write(db, dry_run, change, stats, "switching back from the tempo view")
+    out = _write(db, dry_run, change, stats, "switching back from the tempo view", rs=True)
     out["kept"] = kept
     return out
 
@@ -1300,7 +1770,7 @@ def set_track(path: str, colour: int | None = None, genre: str | None = None, hy
         stats["changed_fields"] = sorted(changed)
         return bool(changed)
 
-    return _write(db, dry_run, change, stats, "this edit")
+    return _write(db, dry_run, change, stats, "this edit", rs=True)
 
 
 def sync_tracks(db: str | None = None, dry_run: bool = False, tracks: list[dict] | None = None,
@@ -1338,4 +1808,4 @@ def sync_tracks(db: str | None = None, dry_run: bool = False, tracks: list[dict]
                 stats.setdefault("not_added", []).append(f"{t['path']}: {err}")
         return True
 
-    return _write(db, dry_run, change, stats, "adding and relinking tracks")
+    return _write(db, dry_run, change, stats, "adding and relinking tracks", rs=True)

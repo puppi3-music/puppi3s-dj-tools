@@ -65,3 +65,43 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
 - `label_scores` looped over `set(e) | set(m)` and summed the EffNet/MAEST ratio over a set: string hashes are random
   per process, so MAEST-only styles' scores changed in their last bits from run to run, and exactly tied scores in
   `top_styles` came out in a random order. Fixed order now: EffNet's classes, then MAEST's (docs/RUST.md stage 4).
+- Backups within one second (`_save`, `set_setting`; Python and Rust alike): the `-n` loop skips a name whose
+  `.restored` exists (undo freed it; reusing it made the newest backup sort before an older `-2`), and `undo` sorts
+  `-n` as a number (`_backup_order`; by string, `-10` came before `-9`). Either one made undo restore the wrong
+  file (2026-11-28; `tests/test_backup_names.py`).
+- Rekordbox `_grids` (Python and Rust alike): two djmdContent rows with one FolderPath (a duplicate in the collection)
+  kept only the later row's cues: the earlier row's id still pointed at its own dict, no longer in the result. Now one
+  entry with the cues of both; the later row's grid wins unless it has none and the earlier one has (2026-11-28;
+  `test_grids_merge_tracks_sharing_a_path`, `--steps rb`'s odd copy).
+- Rekordbox `sync` with smart playlists (Python and Rust alike): replacing the "Genres (Track Analyzer)" folder
+  failed on a real library with `ValueError: Playlist with ID ... not found`: Rekordbox 7 leaves playlists out of
+  masterPlaylists6.xml, and pyrekordbox's `MasterPlaylistXml.remove` raises for a missing node. A playlist not in
+  the file is now skipped (`_open_write`'s lenient remove; `rbwrite::delete_playlist`) (2026-11-28;
+  `test_sync_replaces_smartlists_missing_from_the_playlist_file`, `--steps rb` writers).
+- pyrekordbox's change tracking is one switch for the whole process: an error inside `delete_playlist` (above) left
+  it off, so every later write in the same process (the web server) bumped no USN and set no `updated_at`.
+  `_write` turns it back on before and after each write (2026-11-28; `test_tracking_back_on_after_a_failed_write`).
+- Rekordbox write clock: SQLAlchemy keeps the default/onupdate callable it first ran, so a clock swapped per write
+  stamped every later write with the first one's time; the columns now get one callable (`_column_now`) that reads
+  the write in progress. pyrekordbox's `datetime_to_str` writes "2026-11-28 1 +00:00" for a time on a whole second
+  (no fraction in isoformat, then 9 characters cut): `write_clock` never hands out microsecond 0 (2026-11-28).
+- rusqlite's bundled SQLite has foreign keys on by default, pyrekordbox's sqlcipher3 off: `rekordbox::open` turns
+  them off (a schema with FK declarations failed with "foreign key mismatch") (2026-11-28).
+- `write_cues`: a djmdCue row with no InMsec on a planned track made the cue lookup raise (`None + shift`), so the
+  whole cue write failed. Rows with no time are skipped there, as `_grids` already skips them (2026-11-28;
+  `test_write_cues_steps_over_a_cue_with_no_time`, both sides; `--steps rb` writers plant one).
+- Grid writes rebuilt the ANLZ files with pyrekordbox's parse + build: an exported .EXT's garbled (XOR-masked) PSSI
+  was written back unmasked, and a file header past 28 bytes made the build raise after master.db was already
+  edited. Both sides now splice: the PQTZ section swapped, PQT2 taken out, every other byte kept; a file it can't
+  rebuild counts as not analysed (2026-11-28; `tests/test_anlz_splice.py`, both sides; on the 526 real .DAT files
+  the splice and pyrekordbox's build give the same bytes).
+- `sync_tracks`' added tracks got DateCreated / StockDate from the wall clock: `_pyrekordbox_clock` swapped
+  `datetime.datetime` in pyrekordbox but not `datetime.date`, so a write's day could differ from its time stamps
+  (a write at midnight, or under `fixed()`). The write's own day now, on both sides (2026-11-28).
+
+- **Rust reads left master.db-wal/-shm behind (2026-11-28, stage 10b-2b).** crates/library opened master.db read-only
+  for reads; master.db is in WAL mode, and a read-only connection can't remove the -wal and -shm it made when it
+  closes. sync_tracks reads right before its backup, so the backup took an empty -wal and a -shm along (and undo
+  would have put them back). Reads now open read-write with `PRAGMA query_only`, as pyrekordbox's do.
+  Test: `test_read_leaves_no_wal_files` (both sides).
+

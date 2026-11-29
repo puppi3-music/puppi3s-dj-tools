@@ -9,6 +9,8 @@
 #   sh scripts/dsp-rust-mac.sh           build and install into .venv (`uv sync` puts the release wheel back)
 #   sh scripts/dsp-rust-mac.sh test      cargo test -p audio -p nets, and -p analysis with its pipeline
 set -eu
+# SQLCipher (crates/library) then uses Apple's CommonCrypto, not a Homebrew OpenSSL
+unset OPENSSL_DIR OPENSSL_LIB_DIR OPENSSL_INCLUDE_DIR SQLCIPHER_LIB_DIR SQLCIPHER_INCLUDE_DIR
 root=$(cd "$(dirname "$0")/.." && pwd)
 py="$root/.venv/bin/python"
 dylibs=$("$py" -c 'import av, os; print(os.path.join(os.path.dirname(av.__file__), ".dylibs"))')

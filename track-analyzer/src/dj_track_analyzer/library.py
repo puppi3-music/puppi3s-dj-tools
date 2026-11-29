@@ -13,9 +13,28 @@ APPS = {"traktor": "Traktor", "rekordbox": "Rekordbox"}
 DEFAULT = "traktor"
 
 
+def _call(name: str, *args):
+    """crates/library find.rs's version (docs/RUST.md stage 13-1), or traktor._NO inside python_only()."""
+    from . import analysis
+    from .analysis import _rust
+    from .traktor import _NO, _python_only
+
+    f = _rust("library_" + name, _python_only.get())
+    if f is None:
+        return _NO
+    try:
+        return f(str(analysis.SETTINGS), *args)
+    except NotImplementedError:
+        return _NO
+
+
 def app() -> str:
+    from .traktor import _NO
+
+    if (rs := _call("app")) is not _NO:
+        return rs
     a = app_setting(APP_SETTING)
-    return a if a in APPS else DEFAULT
+    return a if isinstance(a, str) and a in APPS else DEFAULT  # a list there crashed `in` before 13-1
 
 
 def app_name() -> str:
@@ -24,6 +43,10 @@ def app_name() -> str:
 
 
 def choose_app(name: str) -> str:
+    from .traktor import _NO
+
+    if isinstance(name, str) and (rs := _call("choose_app", name)) is not _NO:
+        return rs
     if name not in APPS:
         raise ValueError(f"Unknown DJ app {name!r}: choose one of {', '.join(APPS.values())}.")
     save_app_setting(APP_SETTING, None if name == DEFAULT else name)
