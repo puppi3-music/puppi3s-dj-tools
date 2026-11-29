@@ -98,13 +98,34 @@ def tracks() -> list[dict]:
             return out
 
 
+_NO = object()
+
+
+def _rs(name: str, python: bool, *args):
+    """crates/library's lexicon.rs version (docs/RUST.md stage 11a), or _NO with python=True, inside
+    traktor.python_only(), on an older module, or on values it doesn't take (a colour that isn't text, a bool): the
+    Python below then runs, and raises as it always did."""
+    from .analysis import _rust
+
+    f = _rust("lexicon_" + name, python or traktor._python_only.get())
+    if f is None:
+        return _NO
+    try:
+        return f(*args)
+    except (TypeError, OverflowError, UnicodeEncodeError):
+        return _NO
+
+
 def _edit(track_id: int, edits: dict) -> None:
     _call("PATCH", "/track", {"id": track_id, "edits": edits})
 
 
-def _paths(location: str) -> list[str]:
+def _paths(location: str, python: bool = False) -> list[str]:
     """Lexicon writes the boot drive as /Volumes/Macintosh HD/…; our databases use /Users/…. On Windows it writes
     C:/Users/… (seen 2026-11-02); our databases use C:\\Users\\…"""
+    rs = _rs("paths", python, location)
+    if rs is not _NO:
+        return rs
     loc = unicodedata.normalize("NFC", location or "")
     if re.match(r"[A-Za-z]:/", loc):
         return [loc.replace("/", "\\")]
@@ -119,12 +140,14 @@ def _regex_escape(s: str) -> str:
     return re.sub(r"([.*+?^${}()|\[\]\\/])", r"\\\1", s)
 
 
-def smartlist(genre: str) -> dict:
+def smartlist(genre: str, python: bool = False) -> dict:
     """Matches the genre as one whole entry of 'A; B; C', so 'Trance' never catches 'Hard Trance' or
     'Progressive Trance' (Lexicon has regex rules, unlike Traktor's query language)."""
-    sep = re.escape(collection.GENRE_SEP.strip())
-    return {"matchAll": True, "rules": [{"field": "genre", "operator": "StringRegExpMatch",
-                                        "values": [f"(^|{sep})\\s*{_regex_escape(genre)}\\s*({sep}|$)"],
+    rule = _rs("smartlist_rule", python, genre) if collection.GENRE_SEP == "; " else _NO
+    if rule is _NO:
+        sep = re.escape(collection.GENRE_SEP.strip())
+        rule = f"(^|{sep})\\s*{_regex_escape(genre)}\\s*({sep}|$)"
+    return {"matchAll": True, "rules": [{"field": "genre", "operator": "StringRegExpMatch", "values": [rule],
                                         "or": False}]}
 
 
@@ -159,19 +182,28 @@ def _show(field: str, v):
     return v if v not in (None, "") else "(empty)"
 
 
-def build(bpm: float, view_db: sqlite3.Connection, shifted_colour) -> tuple[dict, dict, list]:
-    """What would change: ({lexicon id: {field: [yours, view]}}, stats, genres used)."""
+def build(bpm: float, view_db: sqlite3.Connection, shifted_colour, python: bool = False,
+          lex_tracks: list | None = None) -> tuple[dict, dict, list]:
+    """What would change: ({lexicon id: {field: [yours, view]}}, stats, genres used). lex_tracks: Lexicon's tracks
+    as given (dsp/check.py), else read from Lexicon."""
+    rows = view_db.execute("SELECT * FROM tracks WHERE type='track' AND (error IS NULL OR error LIKE 'tags:%')").fetchall()
     view = {}
-    for r in view_db.execute("SELECT * FROM tracks WHERE type='track' AND (error IS NULL OR error LIKE 'tags:%')"):
+    for r in rows:
         view[unicodedata.normalize("NFC", r["path"])] = r
     if not view:
         raise SystemExit(f"No {bpm:g} BPM analysis yet. Run: uv run dj-track-analyzer tempo scan --bpm {bpm:g}")
+    genre_held, colour_held = collection.held("genre"), collection.held("colour")
+    log("Lexicon: reading your tracks…")
+    lex = tracks() if lex_tracks is None else lex_tracks
+    rs = _rs("build", python, lex, [(r["path"], collection.multi_genre(dict(r)) if r["genre"] else None,
+                                     r["color_position"], r["native_color_position"], r["hype"]) for r in rows],
+             genre_held, colour_held)
+    if rs is not _NO:
+        return rs
     changes, genres, examples = {}, set(), []
     stats = {"lexicon_tracks": 0, "in_view": 0, "genres_set": 0, "colours_moved": 0, "colours_same": 0,
              "hype_set": 0, "energy_set": 0, "not_in_view": 0, "genre_held": 0, "colour_held": 0}
-    genre_held, colour_held = collection.held("genre"), collection.held("colour")
-    log("Lexicon: reading your tracks…")
-    for t in tracks():
+    for t in lex:
         stats["lexicon_tracks"] += 1
         r = next((view[p] for p in _paths(t.get("location")) if p in view), None)
         if r is None:
@@ -253,27 +285,12 @@ def unload(dry_run: bool = False) -> dict:
         log("Lexicon: backing up its library…")
         stats["backup"] = backup("before-tempo-native")
         log(f"Lexicon: putting your values back on {len(st['tracks'])} tracks, one at a time…")
-    kept = []
-    for tid, ch in (st["tracks"].items() if dry_run else _each(list(st["tracks"].items()), lambda x: x[1]["title"][:60])):
-        t = now.get(tid)
-        if t is None:
-            stats["gone_from_lexicon"] += 1
-            continue
-        edits = {}
-        for f in FIELDS:
-            if f not in ch:
-                continue
-            yours, view = ch[f]
-            cur = _cur(t, f)
-            if cur == view:
-                edits[f] = yours
-            elif cur != yours:  # changed in Lexicon while the view was loaded: keep it
-                stats["kept_your_changes"] += 1
-                if len(kept) < 30:
-                    kept.append(f"{ch['title']}: {f} {_show(f, cur)} (view had {view}, normally {_show(f, yours)})")
-        stats["restored"] += len(edits)
-        if edits and not dry_run:
-            _edit(int(tid), edits)
+    edits, restored, mine, gone, kept = _restore(st["tracks"], list(now.values()))
+    stats.update(restored=restored, kept_your_changes=mine, gone_from_lexicon=gone)
+    if not dry_run:
+        for tid, e in _each(list(edits.items()), lambda x: st["tracks"][x[0]]["title"][:60]):
+            if e:
+                _edit(int(tid), e)
     stats["kept"] = kept
     fid = st.get("folder_id")
     if fid is not None:
@@ -289,6 +306,36 @@ def unload(dry_run: bool = False) -> dict:
         STATE.unlink()
         stats["now_loaded"] = "your normal genres, colours, comments and energy in Lexicon"
     return stats
+
+
+def _restore(remembered: dict, now: list, python: bool = False) -> tuple[dict, int, int, int, list]:
+    """unload's plan: ({id: {field: your value}} for each remembered track still in Lexicon, fields restored, your
+    changes kept, tracks gone from Lexicon, what was kept)."""
+    rs = _rs("restore", python, remembered, now)
+    if rs is not _NO:
+        return rs
+    by = {str(t["id"]): t for t in now}
+    edits, restored, mine, gone, kept = {}, 0, 0, 0, []
+    for tid, ch in remembered.items():
+        t = by.get(tid)
+        if t is None:
+            gone += 1
+            continue
+        e = {}
+        for f in FIELDS:
+            if f not in ch:
+                continue
+            yours, view = ch[f]
+            cur = _cur(t, f)
+            if cur == view:
+                e[f] = yours
+            elif cur != yours:  # changed in Lexicon while the view was loaded: keep it
+                mine += 1
+                if len(kept) < 30:
+                    kept.append(f"{ch['title']}: {f} {_show(f, cur)} (view had {view}, normally {_show(f, yours)})")
+        restored += len(e)
+        edits[tid] = e
+    return edits, restored, mine, gone, kept
 
 
 def known_paths(db: Path = LIBRARY) -> set[str]:

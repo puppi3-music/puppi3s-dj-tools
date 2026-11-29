@@ -4,7 +4,9 @@
 pub mod anlz;
 pub mod cues;
 pub mod html;
+pub mod lexicon;
 pub mod plans;
+pub mod tempo;
 mod nfc;
 pub mod text;
 mod html5;

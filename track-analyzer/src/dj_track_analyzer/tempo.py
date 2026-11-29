@@ -366,12 +366,31 @@ def refresh_all_views(progress=log) -> list[str]:
 # ----------------------------------------------------------------------------
 
 
+_NO = object()
+
+
+def _rs(name: str, python: bool, *args):
+    """crates/library's tempo.rs version (docs/RUST.md stage 11a), or _NO with python=True, inside
+    traktor.python_only(), on an older module, or on values it doesn't take (a hype that isn't a whole number, a
+    view with no tempo change): the Python below then runs, and raises as it always did."""
+    f = analysis._rust("tempo_" + name, python or traktor._python_only.get())
+    if f is None:
+        return _NO
+    try:
+        return f(*args)
+    except (TypeError, OverflowError, UnicodeEncodeError, NotImplementedError):
+        return _NO
+
+
 def _colour_index(name: str | None) -> int | None:
     return COLOR_NAMES.index(name) + 1 if name in COLOR_NAMES else None
 
 
-def shifted_colour(yours: int | None, view_pos: float | None, native_pos: float | None) -> int | None:
+def shifted_colour(yours: int | None, view_pos: float | None, native_pos: float | None, python: bool = False) -> int | None:
     """Your colour moved by the model's shift between native tempo and the view."""
+    rs = _rs("shifted_colour", python, yours, view_pos, native_pos)
+    if rs is not _NO:
+        return rs
     if yours is None or view_pos is None or native_pos is None:
         return None
     return int(np.clip(round(yours + (view_pos - native_pos)), 1, len(COLOR_NAMES)))
@@ -393,18 +412,35 @@ def view_colours(con: sqlite3.Connection) -> dict[str, str]:
     return out
 
 
-def compare_rows(bpm: float, con: sqlite3.Connection | None = None) -> list[dict]:
+def _view_rows(bpm: float, con: sqlite3.Connection | None, native: dict | None) -> list:
     con = con or view_db(bpm)
-    native = native_rows()
+    native = native_rows() if native is None else native
+    return [(r, native[r["path"]]) for r in con.execute(
+        "SELECT * FROM tracks WHERE type='track' AND (error IS NULL OR error LIKE 'tags:%')") if r["path"] in native]
+
+
+def _joined(pairs: list) -> list:
+    """The rows as crates/library's tempo.rs takes them."""
+    return [((r["path"], r["artist"], r["title"], r["filename"], r["source_bpm"], r["genre"],
+              collection.multi_genre(dict(r)) if r["genre"] else None, r["color_position"], r["native_color_position"],
+              r["hype"]),
+             (n["genre"], collection.multi_genre(dict(n)) if n["genre"] else None, n["traktor_color"], n["hype"]))
+            for r, n in pairs]
+
+
+def compare_rows(bpm: float, con: sqlite3.Connection | None = None, python: bool = False,
+                 native: dict | None = None) -> list[dict]:
+    """native: the normal library's rows by path (dsp/check.py), else read now."""
+    pairs = _view_rows(bpm, con, native)
+    rs = _rs("compare", python, bpm, _joined(pairs))
+    if rs is not _NO:
+        return rs
     out = []
-    for r in con.execute("SELECT * FROM tracks WHERE type='track' AND (error IS NULL OR error LIKE 'tags:%')"):
-        n = native.get(r["path"])
-        if n is None:
-            continue
+    for r, n in pairs:
         yours = _colour_index(n["traktor_color"])
         shift = (r["color_position"] - r["native_color_position"]
                  if r["color_position"] is not None and r["native_color_position"] is not None else None)
-        at = shifted_colour(yours, r["color_position"], r["native_color_position"])
+        at = shifted_colour(yours, r["color_position"], r["native_color_position"], python=True)
         out.append({
             "path": r["path"], "artist": r["artist"], "title": r["title"], "filename": r["filename"],
             "source_bpm": analysis.round_bpm(r["source_bpm"]), "tempo_change_pct": round(100 * (bpm / r["source_bpm"] - 1), 1)
@@ -443,8 +479,15 @@ def export(bpm: float = DEFAULT_BPM, out: Path | None = None, con: sqlite3.Conne
     return path
 
 
-def report(bpm: float = DEFAULT_BPM, limit: int = 15) -> dict:
-    rows = compare_rows(bpm)
+def report(bpm: float = DEFAULT_BPM, limit: int = 15, python: bool = False, con: sqlite3.Connection | None = None,
+           native: dict | None = None) -> dict:
+    pairs = _view_rows(bpm, con, native)
+    rs = _rs("report", python, bpm, limit, _joined(pairs))
+    if rs is None:
+        raise SystemExit(f"No {bpm:g} BPM analysis yet. Run: uv run dj-track-analyzer tempo scan --bpm {bpm:g}")
+    if rs is not _NO:
+        return rs
+    rows = compare_rows(bpm, con, python=True, native=native)
     if not rows:
         raise SystemExit(f"No {bpm:g} BPM analysis yet. Run: uv run dj-track-analyzer tempo scan --bpm {bpm:g}")
     from collections import Counter
@@ -492,7 +535,11 @@ def report(bpm: float = DEFAULT_BPM, limit: int = 15) -> dict:
     }
 
 
-def report_text(d: dict) -> str:
+def report_text(d: dict, python: bool = False) -> str:
+    rs = _rs("report_text", python, d)
+    if rs is not _NO:
+        return rs
+
     def counts(c: dict, order=None) -> str:
         keys = order or list(c)
         return ", ".join(f"{k} {c[k]}" for k in keys if c.get(k))
@@ -556,9 +603,10 @@ def _collection_span(text: str, path: Path) -> tuple[int, int]:
     return c0, c1
 
 
-def build_view(text: str, bpm: float, path: Path) -> tuple[str, dict, dict]:
+def build_view(text: str, bpm: float, path: Path, python: bool = False) -> tuple[str, dict, dict]:
     """The collection text with the view's genre, colour and hype. Returns (text, remembered
-    {track: {field: [your value, view value]}} , stats)."""
+    {track: {field: [your value, view value]}} , stats). The pass over the entries is crates/library's tempo.rs
+    (docs/RUST.md stage 11b) unless python=True."""
     con = view_db(bpm)
     view = {r["path"]: r for r in con.execute(
         "SELECT * FROM tracks WHERE type='track' AND (error IS NULL OR error LIKE 'tags:%')")}
@@ -625,8 +673,20 @@ def build_view(text: str, bpm: float, path: Path) -> tuple[str, dict, dict]:
         return entry
 
     c0, c1 = _collection_span(text, path)
-    body = re.sub(r"<ENTRY\b.*?</ENTRY>", fix_entry, text[c0:c1], flags=re.S)
-    new_text = text[:c0] + body + text[c1:]
+    rs = _rs("build_view", python, text,
+             [(p, collection.multi_genre(dict(r)), r["color_position"], r["native_color_position"], r["hype"])
+              for p, r in view.items()], list(genre_held), list(colour_held))
+    if rs is not _NO:
+        new_text, rem, counts, examples[:], seen = rs
+        remembered = {}
+        for key, changed in rem:
+            remembered[key] = {f: [a, b] for f, a, b in changed}
+        stats.update(zip(("tracks_in_view", "genres_set", "colours_moved", "colours_same", "hype_set", "genre_held",
+                          "colour_held", "old_hype_out_of_comment2", "not_stamped_file_tags_changed"), counts))
+        genres_seen.update(seen)
+    else:
+        body = re.sub(r"<ENTRY\b.*?</ENTRY>", fix_entry, text[c0:c1], flags=re.S)
+        new_text = text[:c0] + body + text[c1:]
     known = {g.lower(): g for g in traktor.known_genres()}
     lists = sorted({known[g.lower()] for g in genres_seen if g.lower() in known}, key=str.lower)
     # The view's folder takes the place of your normal genre folder, so the playlist tree keeps its order.
@@ -749,25 +809,16 @@ def view_collection(st: dict, nml: str | None = None) -> Path:
                      "Change…) and switch back again.")
 
 
-def unload(nml: str | None = None, dry_run: bool = False) -> dict:
-    st = loaded()
-    if not st:
-        raise SystemExit("No tempo view is loaded; your DJ app already has your normal values.")
-    if st.get("app") == "rekordbox":
-        from . import rekordbox
-
-        stats = rekordbox.tempo_unload(st["tracks"], dry_run=dry_run)
-        stats["bpm"] = st["bpm"]
-        if not dry_run:
-            STATE.unlink()
-            stats["now_loaded"] = "your normal genres, colours and hype"
-        return stats
-    path = view_collection(st, nml)
-    traktor.check_closed(dry_run)
-    bpm, tracks = st["bpm"], st["tracks"]
-    text = path.read_text(encoding="utf-8")
-    stats = {"collection": str(path), "bpm": bpm, "restored": 0, "kept_your_changes": 0}
-    kept = []
+def unload_text(text: str, path: Path, tracks: dict, stats: dict, kept: list, python: bool = False) -> str:
+    """unload's pass over the collection's entries: your values back where the view's are still there (counts into
+    stats, up to 30 kept changes into kept)."""
+    c0, c1 = _collection_span(text, path)
+    rs = _rs("unload", python, text, [(k, [(f, a, b) for f, (a, b) in v.items()]) for k, v in tracks.items()])
+    if rs is not _NO:
+        new_text, restored, kept_n, kept[:] = rs
+        stats["restored"] += restored
+        stats["kept_your_changes"] += kept_n
+        return new_text
 
     def fix_entry(m: re.Match) -> str:
         entry = m.group(0)
@@ -786,15 +837,39 @@ def unload(nml: str | None = None, dry_run: bool = False) -> dict:
             elif cur.get(field) != yours:  # changed in Traktor while the view was loaded: keep it
                 stats["kept_your_changes"] += 1
                 if len(kept) < 30:
-                    def show(v):
-                        return COLOR_NAMES[int(v) - 1] if field == "COLOR" and v and v.isdigit() else v or "(empty)"
+                    def show(v):  # only 1-7 by name: "0" named Magenta, "8" raised IndexError (docs/notes/bugs.md)
+                        return (COLOR_NAMES[int(v) - 1] if field == "COLOR" and v and v.isdecimal()
+                                and 1 <= int(v) <= len(COLOR_NAMES) else v or "(empty)")
                     kept.append(f"{Path(paths[0]).name}: {field.lower()} {show(cur.get(field))} "
                                 f"(view had {show(view)}, normally {show(yours)})")
         return entry
 
-    c0, c1 = _collection_span(text, path)
     body = re.sub(r"<ENTRY\b.*?</ENTRY>", fix_entry, text[c0:c1], flags=re.S)
-    new_text = text[:c0] + body + text[c1:]
+    return text[:c0] + body + text[c1:]
+
+
+def unload(nml: str | None = None, dry_run: bool = False, python: bool = False) -> dict:
+    """Your values back in the collection (the pass over its entries: crates/library's tempo.rs, docs/RUST.md
+    stage 11b, unless python=True)."""
+    st = loaded()
+    if not st:
+        raise SystemExit("No tempo view is loaded; your DJ app already has your normal values.")
+    if st.get("app") == "rekordbox":
+        from . import rekordbox
+
+        stats = rekordbox.tempo_unload(st["tracks"], dry_run=dry_run)
+        stats["bpm"] = st["bpm"]
+        if not dry_run:
+            STATE.unlink()
+            stats["now_loaded"] = "your normal genres, colours and hype"
+        return stats
+    path = view_collection(st, nml)
+    traktor.check_closed(dry_run)
+    bpm, tracks = st["bpm"], st["tracks"]
+    text = path.read_text(encoding="utf-8")
+    stats = {"collection": str(path), "bpm": bpm, "restored": 0, "kept_your_changes": 0}
+    kept = []
+    new_text = unload_text(text, path, tracks, stats, kept, python)
     if st.get("native_folder") and f'NAME="{traktor.esc(traktor.FOLDER_NAME)}"' not in new_text:
         new_text, swapped = traktor.swap_root_folder(new_text, folder_name(bpm), st["native_folder"])
         if swapped is None:  # the view's folder was deleted in Traktor

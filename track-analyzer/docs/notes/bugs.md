@@ -105,3 +105,8 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
   would have put them back). Reads now open read-write with `PRAGMA query_only`, as pyrekordbox's do.
   Test: `test_read_leaves_no_wal_files` (both sides).
 
+- **unload's "kept your change" lines named colours out of range (2026-11-28, stage 11b).** `show` did
+  `COLOR_NAMES[int(v) - 1]` for any digit string: a COLOR of "0" (set by another tool) showed as Magenta, "8" or
+  more raised IndexError and the whole unload failed, and "²" (a digit, not a decimal) raised ValueError. Now only
+  1-7 (`isdecimal()`) get a name, anything else is shown as it is. Test: `tests/test_tempo_unload_colours.py`
+  (both sides).

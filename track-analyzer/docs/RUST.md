@@ -1032,3 +1032,33 @@ The trial:
   under other case, NFD and casefold names, sizes at and past the slack) and made-up ones (ß, Σ, two candidates, a
   duplicate key, a size as text, sampler/loops/recordings and root/"." paths); plant `rb-plan`. Tests:
   tests/test_plans.py.
+- **Stage 11, Tempo and Lexicon, part a: the pure parts (November 2026).** Plan for stage 11: 11a, the pure parts
+  of tempo.py and lexicon.py; 11b, the NML entry edits of `build_view` and `unload` on crates/library's traktor
+  helpers. Left in Python on purpose: the view caches and scans (`view_db`, `scan`, `refresh`), file and NML I/O
+  (`export`, `write_nml`, `load`, `unload`), Rekordbox (already on crates/library), Lexicon's HTTP (`_call`,
+  `tracks`, `_edit`), its main.db (`backup`, `known_paths`, `missing`) and the state files. Now in `crates/library`
+  `tempo.rs` (`shifted_colour`, `compare_rows` on the rows Python joins, `report`, `report_text`: Python's
+  round-to-even, numpy's pairwise mean and median, `Counter.most_common`'s tie order, `:g`/`:+.Nf`/widths) and
+  `lexicon.rs` (`_paths`, `smartlist`'s rule, `build`'s diff, and `unload`'s restore plan, now a pure `_restore`
+  that `unload` applies; values as Lexicon's JSON, with Python's equality). Bindings in crates/py `tempo.rs`;
+  each Python function takes `python=True` and falls back on a value Rust doesn't take (a bool, a colour that
+  isn't text, no tempo change). Gate: step `tempo` (dsp/check_tempo.py), on a view made from the normal library's
+  rows in memory (colour shifts with halves, genre swaps, hype moves, source BPMs of 0/None/126.71) at 145, 128 and
+  99.5 BPM, and on made-up Lexicon tracks in Lexicon's forms (/Volumes/<disk>/…, C:/…, NFD, odd colours, energy
+  as int, float, 0, None, held tracks, tracks gone): 79 of 79 identical. Plants `tempo-report` and `lex-plan`, both
+  caught. No real view or running Lexicon needed. Tests: tests/test_tempo_lexicon_rs.py. No bugs found.
+- **Stage 11, part b: the NML entry edits of `build_view` and `unload` (November 2026).** crates/library
+  `tempo.rs` `build_view_pass` (fix_entry: `_loc_key`, `_info`, `_set_or_drop`, multi-genre, shifted colour,
+  hype into the comment, old hype out of Comment 2, `stamp_if_unchanged`, the remembered changes, the examples)
+  and `unload_pass` (your values back where the view's still are, the stamp put back unless Traktor moved it,
+  the "kept your change" lines), on write.rs's `each_entry` / `set_info_attr` / new `drop_info_attr` and
+  traktor.rs's stamps. Python keeps the view DB, `_collection_span`'s SystemExit, the stats dict, `multi_genre`
+  (passed in, as 11a), `known_genres` and the Smartlist folder swap (already on traktor's Rust helpers).
+  `unload`'s pass is now `tempo.unload_text`. Both take `python=True`; `_rs` also falls back on
+  NotImplementedError (a NaN colour position, an entry with no paths). Gate: step `tempo` now also runs
+  `build_view` at 145 and 99.5 BPM on the real collection.nml's text (read only) with the made-up view, and
+  `unload_text` on the view as built and on a copy edited "in Traktor" (genres and colours by hand, colours
+  0 / 8 / ٣, a moved stamp, a remembered key that isn't there): output text byte for byte, remembered changes,
+  stats, kept lines; 93 of 93 identical (491 tracks, 767 restored, 71 kept). Plant `tempo-nml` caught; nml gate
+  still green. One bug fixed on both sides (docs/notes/bugs.md: unload's colour names);
+  tests/test_tempo_unload_colours.py.
