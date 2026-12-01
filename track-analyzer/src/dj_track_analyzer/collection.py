@@ -843,7 +843,9 @@ def _score_hype(con, analysed: bool) -> None:
 def scan(roots: list[str], workers: int | None = None, rescan: bool = False,
          tag_fields: list[str] | None = None, csv_out: Path | None = DEFAULT_CSV,
          traktor_nml: str | None = None, use_traktor: bool = False,
-         exclude: list[str] | None = None, include_recordings: bool = False) -> dict:
+         exclude: list[str] | None = None, include_recordings: bool = False, forget_unlisted: bool = True) -> dict:
+    """forget_unlisted (with use_traktor): your DJ apps are the source of truth, so a track that's in none of them and
+    not under one of `roots` is forgotten (taken out of Traktor or Rekordbox, its file still on disk)."""
     if not analysis.models_present():
         raise SystemExit("Style models missing. Run `uv run dj-track-analyzer setup` first.")
     analysis.warn_if_maest_missing()
@@ -853,7 +855,7 @@ def scan(roots: list[str], workers: int | None = None, rescan: bool = False,
     if use_traktor:
         from . import library
 
-        apps, tk_files, tk_missing = library.all_collection_tracks(traktor_nml)
+        apps, tk_files, tk_missing, unread = library.dj_app_tracks(traktor_nml)
         log(f"DJ apps ({'; '.join(apps)}): {len(tk_files)} tracks found on disk"
             + (f", {tk_missing} listed but missing (moved or on a disconnected drive)" if tk_missing else ""))
         files = sorted(set(files) | set(tk_files))
@@ -901,10 +903,20 @@ def scan(roots: list[str], workers: int | None = None, rescan: bool = False,
     gone = [path for path in known_all(con) if any(under(path, r) for r in roots_abs) and path not in present]
     # tracks scanned before that no longer exist anywhere (a drive that isn't plugged in doesn't count)
     gone += [path for path in known_all(con) if path not in present and path not in gone and _missing_for_good(path)]
+    # tracks taken out of every DJ app (the file still there) and not under a scanned folder: nothing lists them now.
+    # A file that's missing is left to the line above (an unplugged drive's tracks are kept).
+    if use_traktor and forget_unlisted:
+        if unread:
+            log(f"Keeping tracks that are in none of your DJ apps this time: {', '.join(unread)} couldn't be read")
+        else:
+            listed = {unicodedata.normalize("NFC", str(f)) for f in tk_files}
+            gone += [path for path in known_all(con) if path not in present and path not in gone
+                     and not any(under(path, r) for r in roots_abs)
+                     and unicodedata.normalize("NFC", path) not in listed and os.path.exists(path)]
     if gone:
         con.executemany("DELETE FROM tracks WHERE path = ?", [(g,) for g in gone])
         con.commit()
-        log(f"Removed {len(gone)} entries for files that no longer exist")
+        log(f"Removed {len(gone)} entries for files that no longer exist or are no longer in your DJ apps")
     log(f"{len(files)} audio files found, {len(files) - len(todo)} already scanned, {len(todo)} to analyze")
     tk_info = load_traktor_info(traktor_nml)
     store_traktor_info(con, tk_info)

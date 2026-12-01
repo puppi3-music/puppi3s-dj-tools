@@ -1202,7 +1202,8 @@ def apply(nml: str | None = None, dry_run: bool = False, min_confidence: float =
     if analysis.color_model() is None:
         raise SystemExit("No colour model yet. Run: uv run dj-track-analyzer colors train")
     library.check_closed(dry_run, "the colours. (Or use --dry-run to preview.)")
-    scan = collection.scan([], workers=workers, traktor_nml=nml, use_traktor=True)
+    scan = collection.scan([], workers=workers, traktor_nml=nml, use_traktor=True,
+                           forget_unlisted=False)  # no folders given here: tracks from your folders stay
     nml_path, colors, _n = read_traktor_colors(nml)
     con = collection.db()
     # Tracks without a colour that were scanned earlier (e.g. before training) may still lack the

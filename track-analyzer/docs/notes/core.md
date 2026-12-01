@@ -12,6 +12,10 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
 - `collection.py`: `scan` (resumable, parallel spawn workers, SQLite `collection.db`), CSV export,
   `tag`/`untag` (mutagen; originals backed up in `original_tags` table), search, mix suggestions, `regenre`
   (genres again from cached scores + current dj_genres.json; reproduces scan exactly).
+  Scan forgets a row when its file is gone for good (`_missing_for_good`: an unplugged drive's rows stay), when it's
+  under a scanned folder and not found, and (with `--traktor`, `forget_unlisted`) when it's in no DJ app and under no
+  scanned folder, file still there: the apps are the source of truth. Skipped while an app that's here can't be read
+  (`library.dj_app_tracks`' unread list) and by `colors apply`'s folderless scan (folder-only tracks would go).
 - `traktor.py`: `traktor` command. `find_collection()`: `--nml`, else the Setup tab's choice (`data/settings.json` via
   `analysis.app_setting`; POST /api/traktor/collection: `web.pick_file` = the system's file dialog run by the server,
   osascript / PowerShell / zenity, or a pasted path, `check_collection`), else the newest in `documents_dirs()` (on
