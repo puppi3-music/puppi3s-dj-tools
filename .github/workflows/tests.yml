@@ -1,5 +1,5 @@
-# The track analyzer's tests (track-analyzer/tests) on Windows and Linux, and its launchers: each one has to install
-# and open the web page. The tests use a made-up library and Traktor collection; see tests/conftest.py.
+# The track analyzer's tests (track-analyzer/tests) on Windows, Linux and macOS, and its launchers: each one has to
+# install and open the web page. The tests use a made-up library and Traktor collection; see tests/conftest.py.
 name: tests
 
 on:
@@ -9,13 +9,18 @@ on:
   pull_request:  # every pull request: main requires these checks before a merge
   workflow_dispatch:
   workflow_call:  # release.yml runs the same tests before a release
+    inputs:
+      os:
+        description: The systems to test on, as a JSON list (every one when left out)
+        type: string
+        required: false
 
 jobs:
   test:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(inputs.os || '["windows-latest", "ubuntu-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:

@@ -1,6 +1,8 @@
 # A release of the app: push a tag v<version> (matching `version` in track-analyzer/pyproject.toml and a
 # "## <version>" section in track-analyzer/CHANGELOG.md). The tests run first on Windows and Linux; then the release
 # gets that changelog section as its notes and a zip of the analyzer (launchers included), and becomes "Latest".
+# The macOS tests run alongside but don't hold the release up: GitHub's macOS runners can wait for a machine until
+# the job is cancelled. Their result shows on the release's run.
 name: release
 
 on:
@@ -13,6 +15,13 @@ permissions:
 jobs:
   tests:
     uses: ./.github/workflows/tests.yml
+    with:
+      os: '["windows-latest", "ubuntu-latest"]'
+
+  tests-macos:
+    uses: ./.github/workflows/tests.yml
+    with:
+      os: '["macos-latest"]'
 
   release:
     needs: tests
