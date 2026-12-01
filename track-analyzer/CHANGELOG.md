@@ -3,7 +3,7 @@
 Each release on GitHub (tags `v…`) takes its notes from its section here. The `dsp-v…` releases are the Rust
 module's builds, which installs download by themselves.
 
-## Unreleased
+## 1.5.0 (2026-12-01)
 
 **Added**
 - Tracks tab: a file without artist or title tags (say, imported while Traktor's tag writing is off) shows your DJ
@@ -29,6 +29,10 @@ module's builds, which installs download by themselves.
 - Tracks tab: the key filter is now called **Key unsure: ours and Traktor's don't agree**.
 
 **Fixed**
+- Tracks you took out of Traktor or Rekordbox stayed in the analyzer as long as their files were still on disk. A
+  scan with your DJ apps (`scan --traktor`, the Setup tab's scan) now treats them as the source of truth: a track in
+  none of them goes, unless it's in a folder you scan. Tracks on a drive that isn't plugged in are kept, and if an app
+  that's set up can't be read, nothing is removed for this reason that time.
 - Writing Hype to Traktor skipped tracks whose file tags differ from Traktor's entry even when Traktor wrote the
   entry after the file last changed (a title renamed in Traktor, a key tagger's comment Traktor never took in).
   Those tags aren't waiting for Traktor to read them, so the entry is now marked up to date and gets its Hype.

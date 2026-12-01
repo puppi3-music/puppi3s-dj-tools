@@ -8,7 +8,7 @@ import string
 import xml.etree.ElementTree as ET
 
 import pytest
-from conftest import RECORDING, TRACKS, WINDOWS, cli
+from conftest import RECORDING, TRACKS, WINDOWS, cli, collection_nml
 
 from dj_track_analyzer import collection, traktor
 
@@ -101,6 +101,40 @@ def test_unplugged_drive_keeps_its_tracks(library, fake_analysis):
     left = set(collection.known_all(collection.db()))
     assert unplugged in left  # its drive isn't there: unplugged, kept
     assert deleted not in left  # its drive is there, the file isn't: gone
+
+
+def test_track_taken_out_of_traktor_is_forgotten(library, fake_analysis, monkeypatch):
+    """Traktor and Rekordbox are the source of truth: a track taken out of them goes, though its file is still there
+    (unless it's under a folder being scanned, or an app that's here couldn't be read)."""
+    from pathlib import Path
+
+    from dj_track_analyzer import rekordbox
+
+    files, nml = library["files"], library["nml"]
+
+    def traktor_scan(**kw):
+        return collection.scan([], workers=1, csv_out=None, traktor_nml=str(nml), use_traktor=True, **kw)
+
+    traktor_scan()
+    taken_out = str(files[0])
+    assert taken_out in collection.known_all(collection.db())
+    nml.write_text(collection_nml(files[1:] + [library["recording"]], files[1:2]), encoding="utf-8", newline="\n")
+    collection.scan([str(library["music"])], workers=1, csv_out=None, traktor_nml=str(nml), use_traktor=True)
+    assert taken_out in collection.known_all(collection.db())  # under the scanned folder: still a track of yours
+    traktor_scan(forget_unlisted=False)  # colors apply's scan
+    assert taken_out in collection.known_all(collection.db())
+    def unreadable(db=None):
+        raise OSError("locked")
+
+    with monkeypatch.context() as m:
+        m.setattr(rekordbox, "chosen_database", lambda: Path("/rekordbox/master.db"))
+        m.setattr(rekordbox, "collection_tracks", unreadable)
+        traktor_scan()
+    assert taken_out in collection.known_all(collection.db())  # Rekordbox couldn't be read: it may hold the track
+    traktor_scan()
+    left = set(collection.known_all(collection.db()))
+    assert taken_out not in left and os.path.exists(taken_out)
+    assert {str(f) for f in files[1:]} <= left
 
 
 def test_genres_only_in_traktor(library, fake_analysis):
