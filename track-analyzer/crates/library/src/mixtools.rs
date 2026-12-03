@@ -1391,6 +1391,21 @@ mod tests_e2 {
         assert_eq!(line(&c, true).unwrap(), "Clip 1 (a.mp4): 1:00-1:40 (mix time; no video offset)  -9.5 LUFS, rises +2.0 LU");
     }
 
+    /// test_clipdesc.py's parse_at and line, whole.
+    #[test]
+    fn clipdesc_f() {
+        assert_eq!(parse_at(&["2=41:20".into(), " 3 = 1:02:05 ".into()]).unwrap(), [(2, 2480.0), (3, 3725.0)]);
+        assert!(parse_at(&[]).unwrap().is_empty());
+        assert_eq!(parse_at(&["41:20".into()]).unwrap_err(), "SystemExit: --at");
+        let c = j(r#"{"n": 1, "file": "c1.mp4", "start": "41:20", "end": "42:00", "video": "41:34-42:14", "lufs": -8.9,
+            "rise_lu": 3.1, "energy": 0.64, "track": "A - B", "genre": ["Tech House", "House"],
+            "moods": {"party": 0.71, "aggressive": 0.58, "happy": 0.4, "sad": 0.01}, "bpm": 128.0}"#);
+        assert_eq!(line(&c, true).unwrap(), "Clip 1 (c1.mp4): 41:34-42:14  -8.9 LUFS, rises +3.1 LU, energy 0.64  (A - B)\n    \
+                                             genre Tech House / House · moods party 0.71, aggressive 0.58, happy 0.40 · 128.0 BPM");
+        let miss = line(&j(r#"{"n": 2, "file": "c2.mp4", "match": {"score": 0.31, "next": 0.29}}"#), true).unwrap();
+        assert!(miss.contains("no confident match") && miss.contains("--at 2=M:SS"), "{miss}");
+    }
+
     #[test]
     fn standalone() {
         assert_eq!(plain(Some("Desire (Deviu, MARTMAD Remix)")), "Desire");

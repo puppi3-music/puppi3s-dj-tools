@@ -1372,7 +1372,7 @@ fn dj_rules() -> Result<Vec<analysis::Rule>, Error> {
 }
 
 /// dj_genres.json's text as rules.
-fn rules_of(text: &str) -> Result<Vec<analysis::Rule>, Error> {
+pub(crate) fn rules_of(text: &str) -> Result<Vec<analysis::Rule>, Error> {
     let d = crate::fail::loads(text)?;
     let Some(Json::Object(o)) = jkey(&d, "genres").cloned() else { return bad_value() };
     o.into_iter().map(|(name, r)| {

@@ -204,6 +204,34 @@ mod tests {
         assert!(a.iter().zip(&b).all(|(u, v)| (u - v).abs() < 1e-12));
     }
 
+    /// A net of 1x1 convolutions with KeyNet's shapes (channels 1 -> 2 -> ... -> 24).
+    fn small_layers() -> Vec<(Vec<usize>, Vec<f32>, Vec<f32>, Vec<f32>)> {
+        let ch = [1, 2, 2, 2, 2, 2, 2, 2, 2, KEYS];
+        (0..9).map(|i| (vec![ch[i + 1], ch[i], 1, 1], vec![0.5; ch[i + 1] * ch[i]], vec![1.0; ch[i + 1]], vec![0.0; ch[i + 1]])).collect()
+    }
+
+    /// tests/test_features.py's keycnn_too_short: under 8 frames (1.8 s, the last two dropped) the pooling runs out
+    /// of frames, where numpy raised: refused at the same length.
+    #[test]
+    fn too_short_is_refused() {
+        let net = KeyNet::new(small_layers()).unwrap();
+        for (seconds, frames) in [(1.7, 7), (1.81, 8)] {
+            let y: Vec<f32> = (0..(seconds * SR) as usize).map(|i| (i as f32 * 0.05).sin() * 0.3).collect();
+            assert_eq!(spectrogram(&y).unwrap().1, frames);
+            assert_eq!(net.logits(&y).is_ok(), frames == 8, "{seconds} s");
+        }
+    }
+
+    /// tests/test_features.py's keynet_rejects_wrong_weights: a layer short, or a layer in the wrong place.
+    #[test]
+    fn keynet_rejects_wrong_weights() {
+        let l = small_layers();
+        assert!(KeyNet::new(l[..8].to_vec()).is_err());
+        let mut moved = vec![l[1].clone()];
+        moved.extend(l[1..].iter().cloned());
+        assert!(KeyNet::new(moved).is_err());
+    }
+
     #[test]
     fn pools_drop_the_odd_edge() {
         let x: Vec<f64> = (0..15).map(|i| i as f64).collect(); // 1 x 3 x 5

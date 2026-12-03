@@ -466,6 +466,16 @@ mod tests {
         assert!(matches!(decode(Path::new("/no/such/file.flac")), Err(Error::NotFound(_))));
     }
 
+    /// tests/test_decode.py's missing_and_unreadable: a file that isn't audio is an error, not a missing file (Python's
+    /// ValueError, where a missing one is FileNotFoundError).
+    #[test]
+    fn junk_is_unreadable_not_missing() {
+        let p = tmp("junk.mp3");
+        std::fs::write(&p, b"not audio at all".repeat(10)).unwrap();
+        assert!(matches!(decode(&p), Err(Error::Other(_))));
+        assert!(matches!(decode_stems(&p, 44100), Err(Error::Other(_))));
+    }
+
     #[test]
     fn plain_file_has_no_stems() {
         let p = tmp("plain.wav");

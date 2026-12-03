@@ -264,3 +264,16 @@ fn read_leaves_no_wal_files() {
     names.sort();
     assert_eq!(names, ["master.db"]);
 }
+
+/// test_rekordbox_write.py's write_hype counts (2 Comments changed, 1 of them keeping your own text), through
+/// `hype --traktor --remove`: `hype` scores 20 tracks or none, and taking the Hype out counts as writing it does.
+#[test]
+fn hype_counts_comments_and_your_text() {
+    let lib = library();
+    let db = rb(&lib);
+    seed_hype(&db); // the first: "my note · Hype 03"
+    rb_open(&db).execute("UPDATE djmdContent SET Commnt = 'Hype 05' WHERE ID = '2'", []).unwrap();
+    let j = lib.cli(&["hype", "--traktor", "--remove", "--json"]).json();
+    assert!(int(at(&j, "comment_updated")) == 2 && int(at(&j, "kept_your_text")) == 1, "{}", store::pyjson::dumps(&j));
+    assert_eq!(row(&db, &lib.files[0]).2, "my note");
+}

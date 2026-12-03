@@ -182,6 +182,17 @@ fn read_json(path: &str) -> Result<Option<Json>, std::io::Error> {
     Ok(pyjson::loads(&cc::text(s.as_bytes())).ok())
 }
 
+/// json.loads(path.read_text()): the value, or the ValueError's text as Python words it (bytes that aren't UTF-8,
+/// JSON that doesn't parse).
+fn read_json_why(path: &str) -> Result<Result<Json, String>, std::io::Error> {
+    let raw = std::fs::read(path)?;
+    if let Some(e) = library::py::utf8_error(&raw) {
+        return Ok(Err(e));
+    }
+    let s = cc::text(&raw);
+    Ok(pyjson::loads(&s).map_err(|e| crate::web::json_error(&s, &e)))
+}
+
 // ---- clips --------------------------------------------------------------------------------------------------------
 
 /// clips.main.
@@ -221,9 +232,9 @@ impl Cut {
 /// clips.suggestions: the clip suggestions in video time, numbered as in the summary (Hand: a file Python reads
 /// otherwise).
 fn suggestions(analysis: &str, name: &str) -> S<Vec<Json>> {
-    let result = match read_json(analysis) {
-        Ok(Some(r)) => r,
-        Ok(None) => return Err(hand()),
+    let result = match read_json_why(analysis) {
+        Ok(Ok(r)) => r,
+        Ok(Err(why)) => return exit(format!("Couldn't read the analysis {analysis}: {why}")),
         Err(e) => return exit(format!("Couldn't read the analysis {analysis}: {}", os_text(&e, analysis, None))),
     };
     let malformed = || Stop::Exit(format!("{analysis} has clip suggestions this version can't read: run analyze again"));
@@ -821,4 +832,24 @@ fn save_report(analysis: &str, report: &Json) -> S<()> {
     std::fs::write(&tmp, body).map_err(|e| os_err(&e, &tmp, None))?;
     std::fs::rename(&tmp, analysis).map_err(|e| os_err(&e, &tmp, Some(analysis)))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// test_clipdesc.py's video_offset_from_the_suggestions: the first suggestion is clamped at 0:00, so the second
+    /// tells (video 10:14 = mix 10:30 less the 0:30 lead: 14 s); none with a video time, no offset.
+    #[test]
+    fn video_offset_from_the_suggestions() {
+        let off = |t: &str| {
+            let r = pyjson::loads(t).unwrap();
+            let Ok(ts) = tracks(&r) else { panic!() };
+            let Ok(lead) = lead(&r, &ts) else { panic!() };
+            match video_offset(&r, lead) { Ok(o) => o, Err(_) => panic!() }
+        };
+        assert_eq!(off(r#"{"tracklist": {"tracks": [{"start": "0:30"}]}, "highlights": [{"start": "0:40", "video": "0:00-0:30"},
+                         {"start": "10:30", "video": "10:14-10:54"}]}"#), Some(14.0));
+        assert_eq!(off(r#"{"highlights": [{"start": "1:00"}]}"#), None);
+    }
 }

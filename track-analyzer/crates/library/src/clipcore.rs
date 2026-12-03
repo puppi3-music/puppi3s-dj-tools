@@ -413,6 +413,101 @@ mod tests {
         assert_eq!((suffix("a.mp4"), suffix(".mp4"), suffix("a."), suffix("a")), (".mp4", "", "", ""));
     }
 
+    /// test_clipdesc.py's _music: noise with a changing tone colour (no two stretches alike, like a mix): Gaussian
+    /// noise through np.hanning(9) ("same"), times 0.05. The generator is a plain one, not numpy's.
+    fn music(seconds: f64, seed: u64) -> Vec<f32> {
+        let n = (seconds * MATCH_SR as f64) as usize;
+        let mut st = seed.wrapping_mul(0x9E3779B97F4A7C15) | 1;
+        let mut uni = move || {
+            st ^= st << 13;
+            st ^= st >> 7;
+            st ^= st << 17;
+            ((st >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+        };
+        let y: Vec<f64> = (0..n).map(|_| (-2.0 * uni().ln()).sqrt() * (2.0 * std::f64::consts::PI * uni()).cos()).collect();
+        let h: Vec<f64> = (0..9).map(|k| 0.5 - 0.5 * (2.0 * std::f64::consts::PI * k as f64 / 8.0).cos()).collect();
+        (0..n).map(|i| {
+            let v: f64 = (0..9).filter_map(|k| (i + 4).checked_sub(k).filter(|&j| j < n).map(|j| y[j] * h[k])).sum();
+            (v * 0.05) as f32
+        }).collect()
+    }
+
+    fn found(rec: &[f32], clip: &[f32]) -> (Match, bool) {
+        let m = Recording::new(rec).find(clip);
+        let j = store::pyjson::loads(&format!(r#"{{"at": {}, "score": {}, "next": {}}}"#,
+                                                m.at.map_or("null".into(), |a| a.to_string()), m.score, m.next)).unwrap();
+        let ok = crate::mixtools::confident(&j).unwrap();
+        (m, ok)
+    }
+
+    /// test_clipdesc.py's finds_a_clip_through_volume_and_noise: turned down and re-encoded, still found to the sample.
+    #[test]
+    fn finds_a_clip_through_volume_and_noise() {
+        let rec = music(600.0, 1);
+        let (start, sr) = (321.37, MATCH_SR as f64);
+        let mut noise = music(40.0, 2).into_iter();
+        let clip: Vec<f32> = rec[(start * sr) as usize..((start + 40.0) * sr) as usize].iter()
+            .map(|x| x * 0.4 + noise.next().unwrap() * 0.06).collect(); // re-encoding's noise (~0.005 RMS; Python's 0.003)
+        let (m, ok) = found(&rec, &clip);
+        assert!((m.at.unwrap() - start).abs() <= 1.0 / sr, "{:?}", m.at);
+        assert!(ok && m.score > 0.9, "{}", m.score);
+    }
+
+    /// test_clipdesc.py's a_foreign_clip_is_not_placed and a_repeated_stretch_is_not_confident.
+    #[test]
+    fn foreign_and_repeated_clips_are_not_confident() {
+        let (m, ok) = found(&music(600.0, 1), &music(40.0, 9));
+        assert!(!ok && m.score < 0.2, "{}", m.score);
+        let part = music(40.0, 1);
+        let rec: Vec<f32> = [music(100.0, 3), part.clone(), music(100.0, 4), part.clone(), music(100.0, 5)].concat();
+        let (m, ok) = found(&rec, &part);
+        assert!(m.score > 0.9 && m.next > 0.9 && !ok, "{} {}", m.score, m.next);
+    }
+
+    /// test_clipdesc.py's silence_and_short_clips: silence matches nothing; under a second isn't looked for.
+    #[test]
+    fn silence_and_short_clips() {
+        let rec: Vec<f32> = [vec![0.0; 60 * MATCH_SR], music(120.0, 1)].concat();
+        assert!(!found(&rec, &vec![0.0; 40 * MATCH_SR]).1);
+        assert_eq!(found(&rec, &music(0.5, 1)).0.at, None);
+    }
+
+    /// test_clipdesc.py's clip_files and test_clipdesc_main.py's clip_files_order: video files by name (byte order:
+    /// capitals first), any case of the suffix; hidden files, other files and a folder named like a video left out.
+    #[test]
+    fn clip_files_in_name_order() {
+        let d = std::env::temp_dir().join(format!("clipcore-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("old.mov")).unwrap();
+        for n in ["B.MP4", "a.mkv", "c.webm", ".x.mp4", "d.wav", "Z.avi", "e.", "a.MOV", "notes.txt"] {
+            std::fs::write(d.join(n), b"").unwrap();
+        }
+        let dir = d.to_str().unwrap().to_string();
+        let names: Vec<String> = match clip_files(std::slice::from_ref(&dir)) {
+            Ok(v) => v.iter().map(|p| p.rsplit(MAIN_SEPARATOR).next().unwrap().to_string()).collect(),
+            Err(_) => panic!(),
+        };
+        assert_eq!(names, ["B.MP4", "Z.avi", "a.MOV", "a.mkv", "c.webm"]); // no b.mp4 beside B.MP4: one file on a Mac
+        let missing = d.join("missing.mp4").to_str().unwrap().to_string();
+        assert!(matches!(clip_files(&[missing.clone()]), Err(Fail::Exit(m)) if m == format!("No clip at {missing}")));
+        let empty = d.join("old.mov").to_str().unwrap().to_string();
+        assert!(matches!(clip_files(&[empty]), Err(Fail::Exit(m)) if m.starts_with("No clips found (video files: .avi, ")));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// test_clips_main.py's cut_drops_a_partial_frame and duration_nan_is_no_duration.
+    #[test]
+    fn partial_frames_and_nan_durations() {
+        let fs = MOTION_W * MOTION_H;
+        assert_eq!(movement(&vec![0u8; fs * 3 + 5]), 0.0);
+        let mut two = vec![0u8; fs];
+        two.extend(vec![1u8; fs + 99]); // a partial third frame of ones: left out
+        assert_eq!(movement(&two), 1.0);
+        assert_eq!(duration_of(b"nan\n"), None);
+        assert_eq!(duration_of(b"inf"), None);
+        assert_eq!(duration_of(b" 12.5\n"), Some(12.5));
+    }
+
     #[test]
     fn found_where_cut() {
         let y: Vec<f32> = (0..40_000).map(|i| (((i * 7919) % 1000) as f32 / 500.0 - 1.0) * (1.0 + (i as f32 / 3000.0).sin())).collect();

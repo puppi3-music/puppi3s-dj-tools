@@ -193,3 +193,33 @@ impl Separator {
         Ok(st)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// tests/test_demucs.py's same_stems_every_run: the same audio gives the same stems on every run (Python's
+    /// shifts=1 moved the input by a random 0-0.5 s each time, docs/notes/bugs.md). On the CPU, where a run is
+    /// deterministic; the model isn't in the repo.
+    #[test]
+    #[ignore = "needs the model: TRACK_ANALYZER_DEMUCS_MODEL=<htdemucs.onnx> cargo test -p demucs -- --ignored"]
+    fn same_stems_every_run() {
+        let model = std::env::var("TRACK_ANALYZER_DEMUCS_MODEL").expect("TRACK_ANALYZER_DEMUCS_MODEL");
+        let sep = Separator::open(Path::new(&model), Device::Cpu).unwrap();
+        let n = 3 * 44100;
+        let mut seed = 1u64;
+        let ch: Vec<f32> = (0..n)
+            .map(|i| {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                let noise = ((seed >> 40) as f32 / (1u64 << 24) as f32 - 0.5) * 0.1;
+                (2.0 * std::f32::consts::PI * 110.0 * i as f32 / 44100.0).sin() * 0.3 + noise
+            })
+            .collect();
+        let x = [ch.clone(), ch];
+        let a = sep.stems(&x, 44100, &|| false).unwrap();
+        let b = sep.stems(&x, 44100, &|| false).unwrap();
+        assert_eq!(a.len(), 4);
+        assert!(a.iter().all(|s| s[0].len() == n && s[1].len() == n));
+        assert!(a == b);
+    }
+}

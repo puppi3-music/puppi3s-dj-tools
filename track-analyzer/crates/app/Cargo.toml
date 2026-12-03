@@ -141,3 +141,7 @@ required-features = ["stand-in"]
 [[test]]
 name = "page_mix"
 required-features = ["stand-in"]
+
+[[test]]
+name = "clips"
+required-features = ["stand-in"]

@@ -1429,6 +1429,16 @@ mod tests_e2 {
     //! saved result: crates/app's mix.rs.
     use super::*;
 
+    /// test_clipdesc.py's tracks_heard_longest_first (describe_highlights on it: crates/app's mix.rs).
+    #[test]
+    fn tracks_heard_longest_first() {
+        let t = |s: &str, a: Option<&str>, ti: &str| Track { artist: a.map(String::from), title: Some(ti.into()), start: s.into(), n: None };
+        let tracks = [t("0:00", Some("A"), "a"), t("1:05", Some("B"), "b"), t("1:30", None, "c")];
+        let heard = |a, b| tracks_heard(&tracks, a, b).unwrap().into_iter().map(|(n, s)| (n, s)).collect::<Vec<_>>();
+        assert_eq!(heard(60.0, 100.0), [("B - b".to_string(), 25), ("c".into(), 10), ("A - a".into(), 5)]);
+        assert_eq!(heard(70.0, 80.0), [("B - b".to_string(), 10)]);
+    }
+
     #[test]
     fn speed_odd_bpm() {
         for (played, own) in [(145.0, f64::INFINITY), (145.0, -126.0), (f64::NAN, 126.0), (f64::INFINITY, 126.0)] {
