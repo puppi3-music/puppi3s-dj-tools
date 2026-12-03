@@ -32,7 +32,7 @@ NO_PYTHON = "/nonexistent/python"
 
 def _binary(tmp: Path) -> Path:
     """The release binary under the name argparse's prog comes from."""
-    subprocess.run(["cargo", "build", "--release", "-q", "-p", "app"], cwd=ROOT, check=True)
+    subprocess.run(["cargo", "build", "--release", "-p", "app"], cwd=ROOT, check=True)
     link = tmp / "bin" / "dj-track-analyzer"
     link.parent.mkdir(parents=True, exist_ok=True)
     if not link.exists():
@@ -176,6 +176,28 @@ def _compare(label: str, cases, py, rs, plant: str | None, shown: list[int]) -> 
     return bad
 
 
+GOLDEN = ROOT / "crates/app/tests/goldens/cli.json.gz"
+
+
+def _golden(tmp: Path, cases, home0: str, homes, checks) -> None:
+    """Stage 15-8: Python's answers to the help, parse and check cases, for crates/app/tests/goldens_cli.rs. The temp
+    folder is written "{tmp}" and the home folder "{~}" (the Rust test puts its own back)."""
+    import gzip
+
+    def norm(r: dict) -> dict:
+        return {k: v.replace(str(tmp), "{tmp}").replace(str(Path.home()), "{~}") if isinstance(v, str) else v
+                for k, v in r.items()}
+
+    out = [{"argv": a, "columns": c, "mode": m, "home": "parse", **norm(r)}
+           for (a, c, m), r in zip(cases, _python(cases, home0))]
+    for label, home in homes:
+        out += [{"argv": a, "columns": c, "mode": m, "home": label, **norm(r)}
+                for (a, c, m), r in zip(checks, _python(checks, home))]
+    GOLDEN.parent.mkdir(parents=True, exist_ok=True)
+    GOLDEN.write_bytes(gzip.compress(json.dumps(out, ensure_ascii=False, separators=(",", ":")).encode(), 9, mtime=0))
+    print(f"cli: {len(out)} cases kept in {GOLDEN}")
+
+
 def check(plant: str | None) -> int:
     with tempfile.TemporaryDirectory() as t:
         tmp = Path(t)
@@ -211,6 +233,8 @@ def check(plant: str | None) -> int:
             bad += b
             total += len(checks)
         print(f"checks before work: {n} of {len(checks) * len(homes)} identical ({len(homes)} data folders)")
+        if os.environ.get("GOLDENS"):
+            _golden(tmp, cases, home0, homes, checks)
 
         hand = []
         for argv in HANDOFFS:

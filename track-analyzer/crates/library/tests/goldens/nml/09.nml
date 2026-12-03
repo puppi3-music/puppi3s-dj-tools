@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<NML VERSION="20"><HEAD COMPANY="www.native-instruments.com" PROGRAM="Traktor"></HEAD>
+<PLAYLISTS><NODE TYPE="FOLDER" NAME="$ROOT"><SUBNODES COUNT="6"><NODE TYPE="PLAYLIST" NAME="Hyperpop"><PLAYLIST ENTRIES="4" TYPE="LIST" UUID="u"><ENTRY><PRIMARYKEY TYPE="TRACK" KEY="Macintosh HD/:var/:folders/:by/:xdfvwd317tl0gnztnc0pvl6r0000gp/:T/:tmpr1rl4rud/:synthetic/:files/:a.mp3"></PRIMARYKEY>
+</ENTRY>
+<ENTRY><PRIMARYKEY TYPE="TRACK" KEY="Macintosh HD/:var/:folders/:by/:xdfvwd317tl0gnztnc0pvl6r0000gp/:T/:tmpr1rl4rud/:synthetic/:files/:b.FLAC"></PRIMARYKEY>
+</ENTRY>
+<ENTRY><PRIMARYKEY TYPE="TRACK" KEY="Macintosh HD/:var/:folders/:by/:xdfvwd317tl0gnztnc0pvl6r0000gp/:T/:tmpr1rl4rud/:synthetic/:files/:a.mp3"></PRIMARYKEY>
+</ENTRY>
+<ENTRY><PRIMARYKEY TYPE="TRACK" KEY="Macintosh HD/:var/:folders/:by/:xdfvwd317tl0gnztnc0pvl6r0000gp/:T/:tmpr1rl4rud/:synthetic/:files/:missing.mp3"></PRIMARYKEY>
+</ENTRY>
+</PLAYLIST>
+</NODE>
+<NODE TYPE="FOLDER" NAME="DJ"><SUBNODES COUNT="2"><NODE TYPE="PLAYLIST" NAME="Deep"><PLAYLIST ENTRIES="1" TYPE="LIST" UUID="u"><ENTRY><PRIMARYKEY TYPE="TRACK" KEY="Macintosh HD/:var/:folders/:by/:xdfvwd317tl0gnztnc0pvl6r0000gp/:T/:tmpr1rl4rud/:synthetic/:files/:c.m4a"></PRIMARYKEY>
+</ENTRY>
+</PLAYLIST>
+</NODE>
+<NODE TYPE="FOLDER" NAME="Genres (Track Analyzer)"><SUBNODES COUNT="1"><NODE TYPE="PLAYLIST" NAME="In own"><PLAYLIST ENTRIES="1" TYPE="LIST" UUID="u"><ENTRY><PRIMARYKEY TYPE="TRACK" KEY="Macintosh HD/:var/:folders/:by/:xdfvwd317tl0gnztnc0pvl6r0000gp/:T/:tmpr1rl4rud/:synthetic/:files/:a.mp3"></PRIMARYKEY>
+</ENTRY>
+</PLAYLIST>
+</NODE>
+</SUBNODES>
+</NODE>
+</SUBNODES>
+</NODE>
+<NODE TYPE="PLAYLIST" NAME="_RECORDINGS"><PLAYLIST ENTRIES="1" TYPE="LIST" UUID="u"><ENTRY><PRIMARYKEY TYPE="TRACK" KEY="Macintosh HD/:var/:folders/:by/:xdfvwd317tl0gnztnc0pvl6r0000gp/:T/:tmpr1rl4rud/:synthetic/:files/:a.mp3"></PRIMARYKEY>
+</ENTRY>
+</PLAYLIST>
+</NODE>
+<NODE TYPE="PLAYLIST" NAME="Empty"><PLAYLIST ENTRIES="0" TYPE="LIST" UUID="u"></PLAYLIST>
+</NODE>
+<NODE TYPE="SMARTLIST" NAME="S"><SMARTLIST UUID="x"><SEARCH_EXPRESSION VERSION="1" QUERY="$GENRE % &quot;x&quot;"></SEARCH_EXPRESSION>
+</SMARTLIST>
+</NODE>
+<NODE TYPE="FOLDER" NAME="Sets (Track Analyzer)"/>
+</SUBNODES>
+</NODE>
+</PLAYLISTS>
+<INDEXING></INDEXING>
+</NML>

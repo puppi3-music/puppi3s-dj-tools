@@ -28,3 +28,6 @@ data-docker/
 
 # Rust build output (the workspace in Cargo.toml)
 /target/
+
+# Stage 15-8: the real-data goldens (dsp/check_native.py NATIVE_GOLDEN_SAVE=1), never committed
+/goldens-local/

@@ -18,26 +18,64 @@ from pathlib import Path
 
 PLANTS = ("nml-read", "nml-text")
 TAG = re.compile(r"<[A-Za-z_][^<>]*>")
+GOLDEN = Path(__file__).resolve().parents[1] / "crates/library/tests/goldens/nml"  # GOLDENS=1: Python's answers kept (stage 15-8)
+
+
+def _gv(v):
+    """A Python answer as golden JSON: a dict as its ordered pairs, a tuple as a list, a text over 200 characters as
+    its sha256 and length (crates/library/tests/goldens_nml.rs reads them the same way)."""
+    import hashlib
+
+    if isinstance(v, str):
+        return v if len(v) <= 200 else f"sha256:{hashlib.sha256(v.encode('utf-8', 'surrogatepass')).hexdigest()}:{len(v)}"
+    if isinstance(v, dict):
+        return {"pairs": [[_gv(k), _gv(x)] for k, x in v.items()]}
+    if isinstance(v, (list, tuple)):
+        return [_gv(x) for x in v]
+    return v
 
 
 class Cmp:
     def __init__(self, plant: str | None):
         self.plant, self.n, self.bad, self.shown = plant, 0, 0, 0
         self.planted = False
+        self.rec: list | None = None  # GOLDENS=1: the cases on made-up input, Python's answers (stage 15-8)
+        self.label, self.text = "", None
+
+    def _arg(self, a):
+        """An argument as the golden keeps it: the collection's whole text "@text", a longer part of it (an ENTRY)
+        {"slice": [start, length]} in characters, else as it is."""
+        if a is self.text:
+            return "@text"
+        if isinstance(a, str) and len(a) > 200 and self.text and (i := self.text.find(a)) >= 0:
+            return {"slice": [i, len(a)]}
+        if isinstance(a, dict):
+            return _gv(a)
+        return a
 
     def __call__(self, what: str, fn, *args, read: bool = False):
         from dj_track_analyzer import traktor
+
+        got = {}
 
         def run(python):
             try:
                 if python:
                     with traktor.python_only():
-                        return repr(fn(*args, python=True))
+                        got["v"] = fn(*args, python=True)
+                        return repr(got["v"])
                 return repr(fn(*args))
             except BaseException as e:  # noqa: BLE001 - SystemExit too
+                got["v"] = {"raised": type(e).__name__}
                 return f"raised {type(e).__name__}"
 
         mine, ref = run(False), run(True)
+        if self.rec is not None and not read and fn.__name__ != "file_stamp":
+            v = got["v"]
+            surrogate = any("\ud800" <= ch <= "\udfff" for ch in ref)
+            self.rec.append({"what": what, "label": self.label, "fn": fn.__name__,
+                             "args": [self._arg(a) for a in args],
+                             "py": {"surrogate": ref} if surrogate else v if isinstance(v, dict) and "raised" in v else _gv(v)})
         if self.plant and not self.planted and (self.plant == "nml-read") == read and len(mine) > 2:
             mine = mine[:-2] + chr(ord(mine[-2]) ^ 1) + mine[-1]
             self.planted = True
@@ -200,7 +238,12 @@ def check(plant: str | None) -> int:
     if analysis._rust("traktor_attrs") is None:
         print("nml: the track_analyzer_dsp module has no Traktor part (built before stage 9): nothing to check")
         return 1
+    import json
+    import os
+
     c = Cmp(plant)
+    if os.environ.get("GOLDENS"):
+        c.rec = []
     rules = sorted(analysis.dj_rules())
     words = ["Techno", "Hard Trance", "Trance", "Melodic House & Techno", "Drum & Bass", "Ünïcødé (Rémix)", "a|b",
              "  ", "Σ final", "İstanbul", "!!!", "Psy\"trance"]
@@ -221,14 +264,38 @@ def check(plant: str | None) -> int:
         copy.parent.mkdir()
         shutil.copy2(real, copy)
         nmls = [copy] + synthetic(tmp / "synthetic")
+        rec, texts = c.rec, {}
         for p in nmls:
+            c.rec = None  # the reads look at files on disk: not kept
             check_reads(c, p, every_track=p == copy)
             try:
                 text = p.read_text(encoding="utf-8")
             except (UnicodeDecodeError, OSError):
                 continue
             genres = sorted({g for g in re.findall(r'GENRE="([^"]*)"', text) if g}) or words
+            c.rec = None if p == copy else rec  # never the real collection's
+            c.label, c.text = str(p), text  # by path: one made-up collection has the real one's folder name
+            texts[str(p)] = text.encode("utf-8")  # as read_text gave it (universal newlines)
             check_text(c, p.parent.name, text, genres)
+        c.rec = rec
+        if rec is not None:  # the made-up collections and every case on them, Python's answers (stage 15-8)
+            shutil.rmtree(GOLDEN, ignore_errors=True)
+            GOLDEN.mkdir(parents=True)
+            names = {}
+            for k, (label, data) in enumerate(texts.items()):
+                if label != str(copy):
+                    names[label] = f"{k:02d}.nml"
+                    (GOLDEN / names[label]).write_bytes(data)
+            for r in rec:
+                r["label"] = names.get(r["label"], "")
+            import gzip
+
+            for r in rec:
+                del r["what"]
+            (GOLDEN / "cases.json.gz").write_bytes(gzip.compress(json.dumps(
+                {"rules": list(analysis.dj_rules()), "folder": t.FOLDER_NAME, "cases": rec}, ensure_ascii=False,
+                separators=(",", ":")).encode("utf-8"), 9, mtime=0))
+            print(f"nml: {len(rec)} cases on {len(names)} made-up collections kept in {GOLDEN}")
         print(f"nml: {c.n - c.bad} of {c.n} identical ({len(nmls)} collections: the real one, {len(nmls) - 1} synthetic)"
               + (f", planted {plant}" if plant else ""))
     return 1 if c.bad else 0

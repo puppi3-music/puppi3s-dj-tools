@@ -1315,6 +1315,7 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 name = "library"
 version = "0.5.0"
 dependencies = [
+ "flate2",
  "getrandom 0.3.4",
  "libc",
  "rbox",

@@ -473,3 +473,8 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
   answered 500 and a second scan stopped. They read through `hold_db()` now (the normal library's database, as
   Python's `NATIVE_DB`, also while a view is loaded). Test: crates/app/tests/names.rs (the first test through the
   page on a library scanned by the binary, stage 15-7).
+- **A playlist with a backslash in its name stopped the Traktor write on a collection with no playlists yet
+  (Python only)**: `insert_root_node` put the new tree in with `re.sub(r"<PLAYLISTS\s*/>", block, ...)`, which reads
+  `block` as a template: a `\` in a playlist's or folder's name raised re.error (and `\1` or `\n` would have changed
+  the text). The Rust code handed that case back to Python; it now puts the node in as it is. Found by stage 15-8's
+  goldens. Test: library traktor.rs `backslash_node_goes_in_as_it_is`, tests/goldens_nml.rs.

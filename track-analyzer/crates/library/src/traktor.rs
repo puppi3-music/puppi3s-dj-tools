@@ -477,10 +477,8 @@ pub fn insert_root_node(t: &str, node: &str) -> Result<String> {
         return Ok(t.replacen("<PLAYLISTS></PLAYLISTS>", stripped, 1));
     }
     if t.contains("<PLAYLISTS/>") || t.contains("<PLAYLISTS />") {
-        if stripped.contains('\\') {
-            return Err(Error::Unsupported("a re.sub template with backslashes".into()));
-        }
-        // re.sub(r"<PLAYLISTS\s*/>", ..., count=1)
+        // re.sub(r"<PLAYLISTS\s*/>", ..., count=1), the node put in as it is: Python read it as a template, so a
+        // backslash in a playlist's name raised re.error (or "\1", "\n" changed the text; docs/notes/bugs.md, 15-8)
         let mut at = 0;
         while let Some(k) = t[at..].find("<PLAYLISTS") {
             let s = at + k;
@@ -1003,6 +1001,15 @@ pub fn collection_version(path: &Path) -> Version {
 
 #[cfg(test)]
 mod tests {
+    /// A playlist whose name has a backslash, put into a collection with no playlist tree yet ("<PLAYLISTS />"): as
+    /// it is (Python's re.sub took it as a template and raised re.error; stage 15-8's goldens found it).
+    #[test]
+    fn backslash_node_goes_in_as_it_is() {
+        let t = "<NML>\n<PLAYLISTS />\n</NML>\n";
+        let got = super::insert_root_node(t, "<NODE NAME=\"a\\1 b\\s\"/>\n").unwrap();
+        assert_eq!(got, "<NML>\n<PLAYLISTS><NODE TYPE=\"FOLDER\" NAME=\"$ROOT\"><SUBNODES COUNT=\"1\"><NODE NAME=\"a\\1 b\\s\"/>\n</SUBNODES>\n</NODE>\n</PLAYLISTS>\n</NML>\n");
+    }
+
     use super::*;
 
     #[test]

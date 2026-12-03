@@ -21,6 +21,10 @@ store = { path = "../store" }
 # the ANLZ files through rbox (by pyrekordbox's author)
 rbox = { version = "=0.3.1", default-features = false, features = ["anlz"] }
 
+# the goldens' cases.json.gz (tests/goldens_nml.rs, stage 15-8): the version crates/app links
+[dev-dependencies]
+flate2 = "=1.1.11"
+
 # SQLCipher's crypto per platform: macOS = Apple's CommonCrypto (libsqlite3-sys's Apple branch, -DSQLCIPHER_CRYPTO_CC
 # + the Security framework; only when no OPENSSL_DIR / OPENSSL_LIB_DIR is set, see scripts/dsp-rust-mac.sh), Linux =
 # the system's libcrypto, Windows = OpenSSL built from source (no system one to rely on)

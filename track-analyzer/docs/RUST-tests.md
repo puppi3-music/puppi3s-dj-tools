@@ -6,7 +6,10 @@ pytest suite still runs until 15-9; a row is struck from the "to port" lists by 
 Destinations:
 - **R** `file::test`: a Rust test that already checks it.
 - **G** `group`: a gate group (`dsp/check_native.py`) or `dsp/check_*.py` compares it with Python on real data;
-  15-8 turns the gate's last run into golden files, so it stays checked.
+  15-8 turns the gate's last run into golden files, so it stays checked: committed ones on made-up input (the CLI's
+  answers: `crates/app/tests/goldens_cli.rs`; the NML text helpers and the tags on synthetic files:
+  `crates/library/tests/goldens_nml.rs`, `goldens_tags.rs`), and the real-data groups' Python answers in the
+  gitignored `goldens-local/` (`NATIVE_GOLDEN=1 .venv/bin/python dsp/check_native.py` replays them).
 - **U** `crate/file`: to port as a unit test next to the code.
 - **I** `tests/x.rs`: to port as an integration test in `crates/app/tests/`, through the binary (its CLI, or the
   page's endpoints on a test server) on conftest's made-up library (`tests/common/`), the analysis stood in for

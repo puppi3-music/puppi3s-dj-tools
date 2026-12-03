@@ -1968,14 +1968,18 @@ def _webread(binary: Path, tmp: Path, plant: str | None, inputs: str, group: str
     key = hashlib.sha256(repr((inputs, group, setup, all_cases)).encode()).hexdigest()[:16]
     f = GATE_CACHE / f"{group}-{key}.pkl.z"
     cases = [c for c in all_cases if not isinstance(c, str) or c in ("@state", "@exit", "@models")]
-    cached = f.exists() and not os.environ.get("NATIVE_FRESH")
+    cached = REPLAY or (f.exists() and not os.environ.get("NATIVE_FRESH"))
     with ThreadPoolExecutor(2) as pool:  # both servers at once, each on its own copy
         pf = None if cached else pool.submit(_web_side, binary, tmp, "py", False, plant, group)
         rf = pool.submit(_web_side, binary, tmp, "rs", True, plant, group)
-        if cached:
+        if REPLAY:
+            pres = _golden_py(group, None)
+        elif cached:
             pres = pickle.loads(zlib.decompress(f.read_bytes()))
+            if os.environ.get("NATIVE_GOLDEN_SAVE"):
+                _golden_py(group, lambda: pres)
         else:
-            pres = pf.result()
+            pres = _golden_py(group, pf.result)
             GATE_CACHE.mkdir(parents=True, exist_ok=True)
             for old in GATE_CACHE.glob(f"{group}-*.pkl.z"):
                 old.unlink()
@@ -2006,7 +2010,7 @@ def _webread(binary: Path, tmp: Path, plant: str | None, inputs: str, group: str
     if group in ("webwrite", "webmedia", "webjobs", "webold"):
         n = len(cases)
         print(f"  {group}: {n - bad} of {n} identical ({sum(not isinstance(c, str) for c in cases)} requests, "
-              f"{sum(c == '@state' for c in cases)} states)" + (", python side from the gate cache" if cached else ""), flush=True)
+              f"{sum(c == '@state' for c in cases)} states)" + (", python side from the goldens" if REPLAY else ", python side from the gate cache" if cached else ""), flush=True)
         return n, bad
     cov = _web_coverage()
     for line in cov:
@@ -2014,7 +2018,7 @@ def _webread(binary: Path, tmp: Path, plant: str | None, inputs: str, group: str
     n = len(WEBREAD) + 1
     bad += 1 if any("missing" in x or "methods" in x or "no case" in x or "only in" in x for x in cov) else 0
     print(f"  webread: {n - bad} of {n} identical ({len(WEBREAD)} requests and the route coverage)"
-          + (", python side from the gate cache" if cached else ""), flush=True)
+          + (", python side from the goldens" if REPLAY else ", python side from the gate cache" if cached else ""), flush=True)
     return n, bad
 
 
@@ -2056,8 +2060,12 @@ def _cue_suggest(binary: Path, tmp: Path, tracks: list[str]) -> tuple[int, int]:
             "    except SystemExit as e: s = str(e)\n"
             "    print(json.dumps([p, s]))\n")
     env = {**os.environ, "TRACK_ANALYZER_HOME": str(py)}
-    out = subprocess.run([sys.executable, "-c", code, *[str(lib(rs) / p) for p in paths]], capture_output=True, text=True, env=env, cwd=ROOT)
-    want = {json.loads(l)[0].replace(str(rs), "HOME"): json.loads(l)[1] for l in out.stdout.splitlines()}
+
+    def python() -> dict:
+        out = subprocess.run([sys.executable, "-c", code, *[str(lib(rs) / p) for p in paths]], capture_output=True, text=True, env=env, cwd=ROOT)
+        return {json.loads(l)[0].replace(str(rs), "HOME"): json.loads(l)[1] for l in out.stdout.splitlines()}
+
+    want = _golden_py("cues-suggest", python)
     dump = tmp / "suggest.jsonl"
     dump.unlink(missing_ok=True)
     for p in paths:
@@ -2091,6 +2099,9 @@ def _cue_parts(binary: Path, tmp: Path, plant: str | None) -> tuple[int, int]:
     cache.db's parts table, the ideas again with their parts and labels) on PARTS_N tracks of the cues group's copy:
     Python on PyTorch's CPU, Rust on ONNX (its default device). Compared: every stored per-beat value and the ideas.
     The plant boosts one Rust copy's bass by 3 dB."""
+    if REPLAY:  # Python's side separates with PyTorch's demucs into its own copy: no golden of it
+        print("  cues: loop parts not replayed (Python's side needs the Python app's demucs)", flush=True)
+        return 0, 0
     model = ROOT / "target/demucs/htdemucs.onnx"
     if not model.is_file():
         print(f"  cues: loop parts skipped (no {model.relative_to(ROOT)}: dsp/demucs_export.py)")
@@ -3567,6 +3578,76 @@ def _cue_unordered(res: dict, argv: list[str]) -> dict:
 
 
 GATE_CACHE = ROOT / "target" / "gate-cache"  # the Python side's answers, reused while nothing it depends on changed
+# Stage 15-8, the real-data goldens (gitignored): NATIVE_GOLDEN_SAVE=1 keeps every Python side's answers there, with a
+# frozen copy of the Python app (the groups' setup imports it) and each input's size and mtime; NATIVE_GOLDEN=1 then
+# compares the Rust side with them, no Python app run, after naming the inputs that changed since (an answer only
+# holds while its inputs are the same: the real data/, Traktor's folder, master.db and the tracks).
+GOLDEN_LOCAL = ROOT / "goldens-local"
+REPLAY = bool(os.environ.get("NATIVE_GOLDEN"))
+if REPLAY and (GOLDEN_LOCAL / "app/src").is_dir():
+    sys.path.insert(0, str(GOLDEN_LOCAL / "app/src"))
+
+
+def _golden_py(name: str, compute):
+    """A Python side's answers: from the goldens with NATIVE_GOLDEN=1, else computed (and kept with NATIVE_GOLDEN_SAVE=1)."""
+    import pickle
+    import zlib
+
+    f = GOLDEN_LOCAL / "answers" / f"{name}.pkl.z"
+    if REPLAY:
+        if not f.exists():
+            raise SystemExit(f"native: no saved Python answers for {name} in {f.parent} (NATIVE_GOLDEN_SAVE=1 makes them)")
+        return pickle.loads(zlib.decompress(f.read_bytes()))
+    v = compute()
+    if os.environ.get("NATIVE_GOLDEN_SAVE"):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(zlib.compress(pickle.dumps(v), 1))
+    return v
+
+
+def _input_stats() -> dict[str, list | None]:
+    """What _inputs_hash stats, as {path: [size, mtime_ns] or None}: data/, Traktor's folder, master.db, every track."""
+    out: dict[str, list | None] = {}
+    def stat(p: Path) -> None:
+        try:
+            st = p.stat()
+            out[str(p)] = [st.st_size, st.st_mtime_ns]
+        except OSError:
+            out[str(p)] = None
+    for d in (DATA, NML.parent):
+        for p in sorted(d.rglob("*")):
+            stat(p)
+    stat(Path.home() / "Library/Pioneer/rekordbox/master.db")
+    for (p,) in sqlite3.connect(DATA / "collection.db").execute("SELECT path FROM tracks ORDER BY path"):
+        stat(Path(p))
+    return out
+
+
+def _golden_save(stats: dict) -> None:
+    """The manifest (inputs' stats, commit, time) and the frozen Python app, beside the answers."""
+    GOLDEN_LOCAL.mkdir(exist_ok=True)
+    app = GOLDEN_LOCAL / "app"
+    shutil.rmtree(app, ignore_errors=True)
+    shutil.copytree(ROOT / "src", app / "src", ignore=shutil.ignore_patterns("__pycache__"))
+    for f in ("pyproject.toml", "uv.lock"):
+        shutil.copy2(ROOT / f, app / f)
+    commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    (GOLDEN_LOCAL / "manifest.json").write_text(json.dumps(
+        {"made": time.strftime("%Y-%m-%d %H:%M:%S"), "commit": commit, "inputs": stats}, indent=0), encoding="utf-8")
+    print(f"native: goldens kept in {GOLDEN_LOCAL} ({len(list((GOLDEN_LOCAL / 'answers').glob('*.pkl.z')))} answer files, "
+          f"{len(stats)} inputs' stats)", flush=True)
+
+
+def _golden_stale() -> None:
+    """NATIVE_GOLDEN=1: the inputs that changed since the goldens were made, named before the replay."""
+    m = json.loads((GOLDEN_LOCAL / "manifest.json").read_text(encoding="utf-8"))
+    then, now = m["inputs"], _input_stats()
+    changed = sorted(p for p in then.keys() | now.keys() if then.get(p, "new") != now.get(p, "gone"))
+    print(f"native: replaying the goldens of {m['made']} (commit {m['commit'][:9]}): "
+          + (f"{len(changed)} inputs changed since, so a difference may be the data's, e.g.:" if changed else "no input changed since"),
+          flush=True)
+    for p in changed[:12]:
+        print(f"  {p}: {then.get(p, 'new')} -> {now.get(p, 'gone')}", flush=True)
 
 
 def _inputs_hash() -> str:
@@ -3798,16 +3879,31 @@ def _python_side(name, binary, py, cases, tracks, subs, nml, env, key: str) -> t
     import zlib
 
     f = GATE_CACHE / f"{name}-{key}.pkl.z"
+    if REPLAY:
+        res, st = _golden_py(name, None)
+        return res, st, True
     if f.exists() and not os.environ.get("NATIVE_FRESH"):
         res, st = pickle.loads(zlib.decompress(f.read_bytes()))
+        if os.environ.get("NATIVE_GOLDEN_SAVE"):
+            _golden_py(name, lambda: (res, st))
         return res, st, True
-    res = _side(name, binary, py, cases, tracks, subs, nml, env, False)
-    st = _state(name, py, tracks)
+    res, st = _golden_py(name, lambda: (_side(name, binary, py, cases, tracks, subs, nml, env, False), _state(name, py, tracks)))
     GATE_CACHE.mkdir(parents=True, exist_ok=True)
     for old in GATE_CACHE.glob(f"{name}-*.pkl.z"):
         old.unlink()
     f.write_bytes(zlib.compress(pickle.dumps((res, st)), 1))
     return res, st, False
+
+
+VIEW_SINCE = re.compile(r"(view since )\d{4}-\d\d-\d\d \d\d:\d\d")  # tempo status: the minute the copy's view was loaded
+
+
+def _unclocked(x: dict | None) -> dict | None:
+    """A case's answer with the wall-clock minute a run stamps masked, so answers from another time (the gate cache, the
+    goldens: stage 15-8) compare."""
+    if not x:
+        return x
+    return {**x, "out": VIEW_SINCE.sub(r"\1DATE", x["out"]), "err": VIEW_SINCE.sub(r"\1DATE", x["err"])}
 
 
 def _group(name: str, binary: Path, tmp: Path, cases: list, tracks, subs, plant, inputs: str, nml=False, env=None) -> tuple[int, int, list[str]]:
@@ -3834,7 +3930,7 @@ def _group(name: str, binary: Path, tmp: Path, cases: list, tracks, subs, plant,
     bad = 0
     run = [k for k, c in enumerate(cases) if not isinstance(c, str)]
     for k in run:
-        p, r = pres[k], rres[k]
+        p, r = _unclocked(pres[k]), _unclocked(rres[k])
         argv = cases[k][1] if isinstance(cases[k], tuple) else cases[k]
         if show:
             say(f"{argv} {p['code']} {p['out'][:300]!r} {p['err'][-200:]!r}")
@@ -3881,7 +3977,7 @@ def _group(name: str, binary: Path, tmp: Path, cases: list, tracks, subs, plant,
             bad += 1
             say(f"  {name}: cache rows following the files: python {cp}, rust {cr}")
     say(f"  {name}: {n - bad} of {n} identical ({len(cases)} commands, {len(pst['files'])} files, {len(pst['tables'])} tables)"
-        + (", python side from the gate cache" if cached else ""))
+        + (", python side from the goldens" if REPLAY else ", python side from the gate cache" if cached else ""))
     return n, bad, lines
 
 
@@ -3907,6 +4003,9 @@ def check(plant: str | None) -> int:
     total = bad = 0
     inputs = _inputs_hash()
     real = _real_files()
+    if REPLAY:
+        _golden_stale()
+    stats = _input_stats() if os.environ.get("NATIVE_GOLDEN_SAVE") else None
     with tempfile.TemporaryDirectory() as t:
         tmp = Path(t)
         groups = (("collection", COLLECTION, None, False), ("tags", TAGS, tracks, False), ("names", NAMES, tracks, True),
@@ -3993,6 +4092,8 @@ def check(plant: str | None) -> int:
         bad += 1
         print(f"native: {len(moved)} of the real library's files changed during the gate, e.g. {moved[0]}")
     print(f"native: {total - bad} of {total} identical")
+    if stats is not None:
+        _golden_save(stats)
     return bad
 
 

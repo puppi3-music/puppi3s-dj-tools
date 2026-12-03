@@ -1,0 +1,8263 @@
+[
+ {
+  "file": "hand-v22.mp3",
+  "reads": {
+   "read_tags": {
+    "artist": "Artist",
+    "title": "Old",
+    "album": null,
+    "tag_genre": "Rock"
+   },
+   "file_tags": {
+    "title": "Old",
+    "artist": "Artist",
+    "album": null,
+    "comment": "comment"
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "Rock",
+    "bpm": null,
+    "initialkey": null,
+    "artist": "Artist",
+    "title": "Old"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "6108dff9105c680ebf86cf6713f9917b804073678b8f4e8da00158533a6216da",
+    "size": 50907
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Rock",
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "9f23877c67311c53928f6a0e80934792269c774531b06ccc0c377507ea6344da",
+    "size": 50907
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "26b51c94d993b1efa03dc769cb7ac795f71dd1563c007b50627c5df1ade32d6d",
+    "size": 50907
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "d58ea362af9438ddb4314c5ef1c9807536d884634a27859a467ef86ffad79355",
+    "size": 50907
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": "Rock"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": "comment"
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "Rock",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "hand-v23.mp3",
+  "reads": {
+   "read_tags": {
+    "artist": "trail",
+    "title": "Plain",
+    "album": "zipped!!",
+    "tag_genre": "Pop"
+   },
+   "file_tags": {
+    "title": "Plain",
+    "artist": "trail",
+    "album": "zipped!!",
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "Pop",
+    "bpm": null,
+    "initialkey": null,
+    "artist": "trail",
+    "title": "Plain"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "61df8fd651a7678072e7bde1ecdc9564854ae8ea62b07f3802271af00e7f17d9",
+    "size": 49967
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Pop",
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "e31a43b0b4b1a6fac0d256c60044946b158a44296cafd008e03a200fb5f64380",
+    "size": 49967
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "a9f578fc33cd8f057b492b7b435b69dba4c2c72fa647708f2957c5eb427eb92f",
+    "size": 49967
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "cde452d7287a559b998b9a5578a621df3b38a98e6021c908851884a257eb48e7",
+    "size": 49967
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": "zipped!!",
+    "tag_genre": "Pop"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": "zipped!!",
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "Pop",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "hand-v23-unsynch.mp3",
+  "reads": {
+   "read_tags": {
+    "artist": "trail",
+    "title": "Plain",
+    "album": "zipped!!",
+    "tag_genre": "Pop"
+   },
+   "file_tags": {
+    "title": "Plain",
+    "artist": "trail",
+    "album": "zipped!!",
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "Pop",
+    "bpm": null,
+    "initialkey": null,
+    "artist": "trail",
+    "title": "Plain"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "e8fb2c282b1f988927786aa084d5298518171a516c3cade1f4d23146e6fe388c",
+    "size": 50007
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Pop",
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "a86413e7942f78c836040d1bd4785680bfe73bbac4899d0b33bfbc03c47ccbe3",
+    "size": 50007
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "55d293d453396ebdddbe55794ab34433e7b6aa708f8e5abc1d7b7733a5315dc3",
+    "size": 50007
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "f7906d31a7d6777ebcfcb1bd28bef748eab5fcd9210d04eec16134e3ff752dbe",
+    "size": 50007
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": "zipped!!",
+    "tag_genre": "Pop"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": "zipped!!",
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "Pop",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "hand-v23-ext.mp3",
+  "reads": {
+   "read_tags": {
+    "artist": "trail",
+    "title": "Plain",
+    "album": "zipped!!",
+    "tag_genre": "Pop"
+   },
+   "file_tags": {
+    "title": "Plain",
+    "artist": "trail",
+    "album": "zipped!!",
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "Pop",
+    "bpm": null,
+    "initialkey": null,
+    "artist": "trail",
+    "title": "Plain"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "2368fd5259490059f96b323283ae41a23dd589a52418077166c619852e446d64",
+    "size": 49977
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Pop",
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "74fb76f948048fd8fc1b89e99ed537a2e3f942b3c831b954e9bcb9818a68b3fd",
+    "size": 49977
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "0c35a8d9a26bc5a61065141d070f60c3989c3148da5d664852ea88c5b877a9d2",
+    "size": 49977
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "e51158a64b49bbce79460e19f5cdf0ff3bf219db3c1ef830371d502823ed8801",
+    "size": 49977
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": "zipped!!",
+    "tag_genre": "Pop"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": "zipped!!",
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "Pop",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "hand-v24.mp3",
+  "reads": {
+   "read_tags": {
+    "artist": "BE bom",
+    "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "album": null,
+    "tag_genre": "(foo)"
+   },
+   "file_tags": {
+    "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "artist": "BE bom",
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "(foo)",
+    "bpm": null,
+    "initialkey": null,
+    "artist": "BE bom",
+    "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "ee97b4df900b797e370991cbfe92e4dc1b3298d801bc2c45c6a064c82aa43043",
+    "size": 50494
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "(foo)",
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "1491835394cc31c29a68fa1d826dfe224f0bd4637a69f240eeb8162e94793e84",
+    "size": 50494
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "ea71f39c228e0bbb343f7a0a79816e1e78232f9b59d309a3e0629f027564f570",
+    "size": 50494
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "126874795a8b6bc96656df5d7a2deee7e925c8749c5f0e4364e70b9a359eddd2",
+    "size": 50494
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": "(foo)"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "(foo)",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "hand-v24-plain-sizes.mp3",
+  "reads": {
+   "read_tags": {
+    "artist": "BE bom",
+    "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "album": null,
+    "tag_genre": "(foo)"
+   },
+   "file_tags": {
+    "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "artist": "BE bom",
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "(foo)",
+    "bpm": null,
+    "initialkey": null,
+    "artist": "BE bom",
+    "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "ee97b4df900b797e370991cbfe92e4dc1b3298d801bc2c45c6a064c82aa43043",
+    "size": 50494
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "(foo)",
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "1491835394cc31c29a68fa1d826dfe224f0bd4637a69f240eeb8162e94793e84",
+    "size": 50494
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "ea71f39c228e0bbb343f7a0a79816e1e78232f9b59d309a3e0629f027564f570",
+    "size": 50494
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "126874795a8b6bc96656df5d7a2deee7e925c8749c5f0e4364e70b9a359eddd2",
+    "size": 50494
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": "(foo)"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "(foo)",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "hand-v24-ext.mp3",
+  "reads": {
+   "read_tags": {
+    "artist": "BE bom",
+    "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "album": null,
+    "tag_genre": "(foo)"
+   },
+   "file_tags": {
+    "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "artist": "BE bom",
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "(foo)",
+    "bpm": null,
+    "initialkey": null,
+    "artist": "BE bom",
+    "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "464a3847f030d133052d01ae42b06d9040372a7883303fc021fd479be93fa034",
+    "size": 50500
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "(foo)",
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "f112f67e71b35019ea48fac04d7e6c99e840243835df0651ccbca9513de05368",
+    "size": 50500
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "e59dcc4ff133eda6911387533987faba396f5b39f861922fe384989d78f11151",
+    "size": 50500
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "001cf8695a4432862547b4824e65ce4ce8f649f3ca119d506f63f301a42ebf7e",
+    "size": 50500
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": "(foo)"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "(foo)",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "hand-v24-ext-itunes.mp3",
+  "reads": {
+   "read_tags": {
+    "artist": "BE bom",
+    "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "album": null,
+    "tag_genre": "(foo)"
+   },
+   "file_tags": {
+    "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "artist": "BE bom",
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "(foo)",
+    "bpm": null,
+    "initialkey": null,
+    "artist": "BE bom",
+    "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "ee97b4df900b797e370991cbfe92e4dc1b3298d801bc2c45c6a064c82aa43043",
+    "size": 50494
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "(foo)",
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "1491835394cc31c29a68fa1d826dfe224f0bd4637a69f240eeb8162e94793e84",
+    "size": 50494
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "ea71f39c228e0bbb343f7a0a79816e1e78232f9b59d309a3e0629f027564f570",
+    "size": 50494
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "126874795a8b6bc96656df5d7a2deee7e925c8749c5f0e4364e70b9a359eddd2",
+    "size": 50494
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": "(foo)"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "(foo)",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "hand-v24-unsynch.mp3",
+  "reads": {
+   "read_tags": {
+    "artist": "BE bom",
+    "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "artist": "BE bom",
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": "BE bom",
+    "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "cb5d59747c6dc377d5d7c2c7b6067081716cc6a61e589dab21f11a1fd2aa3278",
+    "size": 50577
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "9712d105c12c49af9f9a391407d971bf88129a4b274f8cf83a913e8cd4b718fe",
+    "size": 50577
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "743eee3fd3788ce329a71bad25578e815986c25c79f19c2cfc865ed277dab504",
+    "size": 50577
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "5bc83ba697082664fd8849a84c17cde9fc6b9866b54f050ba3532c4f50effafb",
+    "size": 50577
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "hand-v24-no-padding.mp3",
+  "reads": {
+   "read_tags": {
+    "artist": "BE bom",
+    "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "album": null,
+    "tag_genre": "(foo)"
+   },
+   "file_tags": {
+    "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "artist": "BE bom",
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "(foo)",
+    "bpm": null,
+    "initialkey": null,
+    "artist": "BE bom",
+    "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "9f3d69081f887f637f6235b1a45fc10dc1392f94364aadb6fd36944c46a910f8",
+    "size": 50430
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "(foo)",
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "d6d2ccf9dadd7bea8b993fcf7d4c167fff89b5cb524580098a50bee7ebd806bc",
+    "size": 50430
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "022f351edbb7a650a2751fb0c4264680896904f747ffdb7f07f3643096893d6e",
+    "size": 50430
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "d0c2fc6f694ef06235db124cc263dbbaaf251e1074faed66e5c01a81b44a4145",
+    "size": 50430
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": "(foo)"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "(foo)",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "hand-v24-big-padding.mp3",
+  "reads": {
+   "read_tags": {
+    "artist": "BE bom",
+    "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "album": null,
+    "tag_genre": "(foo)"
+   },
+   "file_tags": {
+    "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "artist": "BE bom",
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "(foo)",
+    "bpm": null,
+    "initialkey": null,
+    "artist": "BE bom",
+    "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "06eafeac1b66476d9df81e7f56b70a92004cb97fd458904fc47f0a2463958db0",
+    "size": 51450
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "(foo)",
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "e6b6e9241d4880dff3da32a203afb992a52a4c5031ad13aa7a3e7e50c66480d6",
+    "size": 51450
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "51b92bd6fef7aa89e3336500dae8038c47804ebd5f7ba901eddfec992da565b7",
+    "size": 51450
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "53cf32c9a04e872ef9a11e075c8f30b42f09c87ef633ef5ad4adf4c5c79ed3e9",
+    "size": 51450
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": "(foo)"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "(foo)",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "hand-v24-empty.mp3",
+  "reads": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "8316b3d7b87ff94f2d396c525da46cecc3ba1a31386ce8f3e8126ce744729987",
+    "size": 49601
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "47100192090f8e886be27449c16592ea2dc2ac74c450bf79ba8732c542d95222",
+    "size": 49601
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "9dd2a6dbe8db07990c3bc2174788d8cd5ad4f1d5a25ee06d2ac0140efbd34fea",
+    "size": 50680
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "90a65db1735a8e49c4eb40d7b00c0c0d23020157bf707366f7366860a634dd53",
+    "size": 50680
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "hand-rva2-short.mp3",
+  "reads": {
+   "read_tags": {},
+   "file_tags": null,
+   "length": null,
+   "open": "error"
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "error",
+    "sha256": "5e08a8bc6cdd064a7519431daff8e4e98cf1ae11b2dc88041b1c2acd91e75e12",
+    "size": 49615
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "error",
+    "sha256": "5e08a8bc6cdd064a7519431daff8e4e98cf1ae11b2dc88041b1c2acd91e75e12",
+    "size": 49615
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "error",
+    "sha256": "5e08a8bc6cdd064a7519431daff8e4e98cf1ae11b2dc88041b1c2acd91e75e12",
+    "size": 49615
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "error",
+    "sha256": "5e08a8bc6cdd064a7519431daff8e4e98cf1ae11b2dc88041b1c2acd91e75e12",
+    "size": 49615
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": null,
+   "length": null,
+   "open": "error"
+  }
+ },
+ {
+  "file": "hand-v25.mp3",
+  "reads": {
+   "read_tags": {},
+   "file_tags": null,
+   "length": null,
+   "open": "error"
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "error",
+    "sha256": "b181f27a712338f43ead23dc7d0a9c5397a7914f0e23b7f3d4cb821687f3480e",
+    "size": 49547
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "error",
+    "sha256": "b181f27a712338f43ead23dc7d0a9c5397a7914f0e23b7f3d4cb821687f3480e",
+    "size": 49547
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "error",
+    "sha256": "b181f27a712338f43ead23dc7d0a9c5397a7914f0e23b7f3d4cb821687f3480e",
+    "size": 49547
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "error",
+    "sha256": "b181f27a712338f43ead23dc7d0a9c5397a7914f0e23b7f3d4cb821687f3480e",
+    "size": 49547
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": null,
+   "length": null,
+   "open": "error"
+  }
+ },
+ {
+  "file": "hand-bad-flags.mp3",
+  "reads": {
+   "read_tags": {},
+   "file_tags": null,
+   "length": null,
+   "open": "error"
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "error",
+    "sha256": "a5b7c43f8370967e702cf0555c1471df64d1589ee345b7a746fc5716b7b1e98f",
+    "size": 49547
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "error",
+    "sha256": "a5b7c43f8370967e702cf0555c1471df64d1589ee345b7a746fc5716b7b1e98f",
+    "size": 49547
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "error",
+    "sha256": "a5b7c43f8370967e702cf0555c1471df64d1589ee345b7a746fc5716b7b1e98f",
+    "size": 49547
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "error",
+    "sha256": "a5b7c43f8370967e702cf0555c1471df64d1589ee345b7a746fc5716b7b1e98f",
+    "size": 49547
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": null,
+   "length": null,
+   "open": "error"
+  }
+ },
+ {
+  "file": "hand-truncated.mp3",
+  "reads": {
+   "read_tags": {},
+   "file_tags": null,
+   "length": null,
+   "open": "error"
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "error",
+    "sha256": "7efafb849937409195f3409fc71cbf99188c02d07172890452c3d9a9a5009dcb",
+    "size": 49547
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "error",
+    "sha256": "7efafb849937409195f3409fc71cbf99188c02d07172890452c3d9a9a5009dcb",
+    "size": 49547
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "error",
+    "sha256": "7efafb849937409195f3409fc71cbf99188c02d07172890452c3d9a9a5009dcb",
+    "size": 49547
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "error",
+    "sha256": "7efafb849937409195f3409fc71cbf99188c02d07172890452c3d9a9a5009dcb",
+    "size": 49547
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": null,
+   "length": null,
+   "open": "error"
+  }
+ },
+ {
+  "file": "no-tags.mp3",
+  "reads": {
+   "read_tags": {},
+   "file_tags": {},
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "5a58be4b8c774356452f63d126772228d009455cda44916cfc868957cfc327e3",
+    "size": 50670
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "fdd9984e95979d95b2b8cc8afb20c8b964d543c184f1a7373a54a720f00d70e0",
+    "size": 50670
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "5a5c129476e2f5b40997e3abd87d146f19ed15408cae08eeb78443385b5115b2",
+    "size": 50670
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "fdd9984e95979d95b2b8cc8afb20c8b964d543c184f1a7373a54a720f00d70e0",
+    "size": 50670
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "v1-only.mp3",
+  "reads": {
+   "read_tags": {
+    "artist": "V1 Artist",
+    "title": "V1 Title",
+    "album": "Album",
+    "tag_genre": "Rock"
+   },
+   "file_tags": {
+    "title": "V1 Title",
+    "artist": "V1 Artist",
+    "album": "Album",
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "Rock",
+    "bpm": null,
+    "initialkey": null,
+    "artist": "V1 Artist",
+    "title": "V1 Title"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "f463762b9f90087452116f45e63236128097def23f6598301730e9ced533aeaf",
+    "size": 50924
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Rock",
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "95ba4c8a8f22a2d6b598026818e59dbc8308c327ab90a1814a29759e9274daf3",
+    "size": 50924
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "0cfbed3bc4875d35bcacde95d083fd5aa74bc8ca22c44f78dd045e5d775c94d5",
+    "size": 50924
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "a35afdbe194d8b235dfd4b85108d44c643a42c0014d9ecd40bf3f798f6059b01",
+    "size": 50924
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": "Album",
+    "tag_genre": "Rock"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": "Album",
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "Rock",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "v1-only-no-track.mp3",
+  "reads": {
+   "read_tags": {
+    "artist": "V1 Artist",
+    "title": "V1 Title",
+    "album": "Album",
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": "V1 Title",
+    "artist": "V1 Artist",
+    "album": "Album",
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": "V1 Artist",
+    "title": "V1 Title"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "f9fa8ef8223d7947bacb47b96d66b2c3195058acfde745ddf7252bab31c79ff6",
+    "size": 50895
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "4e1fb3947c3d0c59425b2b9e8339e7177fdec1ab8374e04cd05667e63e94fe22",
+    "size": 50895
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "7f3b881ce4835e70dadd12d162ecd786c45904e3ec0b5d5e3dcc1d2d29e93586",
+    "size": 50895
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "623aaeb04ac8f1aff46eb81f094a01fdba79f72dc565328fab056068ca4e2838",
+    "size": 50895
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": "Album",
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": "Album",
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "v1-short.mp3",
+  "reads": {
+   "read_tags": {
+    "artist": "V1 Artist",
+    "title": "V1 Title",
+    "album": "Album",
+    "tag_genre": "Blues"
+   },
+   "file_tags": {
+    "title": "V1 Title",
+    "artist": "V1 Artist",
+    "album": "Album",
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "Blues",
+    "bpm": null,
+    "initialkey": null,
+    "artist": "V1 Artist",
+    "title": "V1 Title"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "475e00cfa2ea3a096b40974e0823b765114029c4f34e0e1d7804b9de7af4fa4a",
+    "size": 50913
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Blues",
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "2f3703c5882895a81ed9036e2ea4f9327f8d5ba311f481a120a1b00332061844",
+    "size": 50913
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "eef73a6da9c030a2aff56ebf6fa860cc7094ef9d758f841cd95df709fec6386e",
+    "size": 50913
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "5e7257c096aa771c95e067f3e76c71300a2c503f4ab9deb02f83ff1b26bb3e50",
+    "size": 50913
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": "Album",
+    "tag_genre": "Blues"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": "Album",
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "Blues",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "v24-v1.mp3",
+  "reads": {
+   "read_tags": {
+    "artist": "BE bom",
+    "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "album": "Album",
+    "tag_genre": "(foo)"
+   },
+   "file_tags": {
+    "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "artist": "BE bom",
+    "album": "Album",
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "(foo)",
+    "bpm": null,
+    "initialkey": null,
+    "artist": "BE bom",
+    "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "3e0cfe77c31dd933da80543cdeccc001df537377ffe7d821178bce5c3cd2a4cd",
+    "size": 50622
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "(foo)",
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "c44c61c2e384413b84ea03733865307d4a6ae07d8691592521f4743b49de4520",
+    "size": 50622
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "39042a9267511a581179c4c212e557bbda7bf834b6d7f193e22f8348f2f60e38",
+    "size": 50622
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "ebbcc281fb3818aa3c142663fd04fb308c994a84e874d9e616b2c5e50826d18b",
+    "size": 50622
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": "Album",
+    "tag_genre": "(foo)"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": "Album",
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "(foo)",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "ape-v1.mp3",
+  "reads": {
+   "read_tags": {
+    "artist": "trail",
+    "title": "Plain",
+    "album": "zipped!!",
+    "tag_genre": "Pop"
+   },
+   "file_tags": {
+    "title": "Plain",
+    "artist": "trail",
+    "album": "zipped!!",
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "Pop",
+    "bpm": null,
+    "initialkey": null,
+    "artist": "trail",
+    "title": "Plain"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "0c839797b2ba1fe0226c14a09f0e6923d1a235976cefbe05496ed8fa79793b7f",
+    "size": 50142
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Pop",
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "0ec66606ae7fe93335aec1d877ff779d3e04b608bbd11edab5fee9b0ce5b9378",
+    "size": 50142
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "81ea6c4c2051d70be06e83ff00c18539a5af0d443a8a5c57b9d2076f71f69ac8",
+    "size": 50142
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "9f3c590ab5100e619536614bb0a71c1791b3e38b19c3cfc34df7c20c434590f4",
+    "size": 50142
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": "zipped!!",
+    "tag_genre": "Pop"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": "zipped!!",
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "Pop",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "ape-only.mp3",
+  "reads": {
+   "read_tags": {
+    "artist": "BE bom",
+    "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "album": null,
+    "tag_genre": "(foo)"
+   },
+   "file_tags": {
+    "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "artist": "BE bom",
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "(foo)",
+    "bpm": null,
+    "initialkey": null,
+    "artist": "BE bom",
+    "title": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "86794cc35236b24163d34f86bd16906d605fe7b34e6302e036b8479483bb22bb",
+    "size": 50541
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "(foo)",
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "051ffcd761634b4b61a36a82417b9a500230689e88ff53b8b1cce18c9d88f16d",
+    "size": 50541
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "a7b41fbd86ee070f736b66c53d3ad4ff544fe4ed894fb39b3a46ea81bfb21669",
+    "size": 50541
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "c5ad57c49c4cfcee38d5de2a8f9a2d86fcc1c394118409fc1c5fc4ad04e059f9",
+    "size": 50541
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": "(foo)"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "(foo)",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "junk-before.mp3",
+  "reads": {
+   "read_tags": {},
+   "file_tags": {},
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "e59c36c45d6bfc960040b7e2c998d07f92f9f63f3e6293c3ccf8358594ff6d85",
+    "size": 51020
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "74dc113f39e66276cf753e6a06105ace488b7d2e5d6d98b079d8fa682464a520",
+    "size": 51020
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "56dfc0fd8fa48aa79c02f28b58218e9e9b5f7ae60e7a06286b32444ee120987e",
+    "size": 51020
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "74dc113f39e66276cf753e6a06105ace488b7d2e5d6d98b079d8fa682464a520",
+    "size": 51020
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mutagen-v23.mp3",
+  "reads": {
+   "read_tags": {
+    "artist": "A/B",
+    "title": "Title ü",
+    "album": "Album",
+    "tag_genre": "Pop"
+   },
+   "file_tags": {
+    "title": "Title ü",
+    "artist": "A/B",
+    "album": "Album",
+    "comment": "Hype!"
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "Pop",
+    "bpm": "128",
+    "initialkey": "Am",
+    "artist": "A/B",
+    "title": "Title ü"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "0532f0dee14ee4a8847fafb268c906b11a1a64973c92ab1fef43ef24fe31617e",
+    "size": 52485
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Pop",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "25ccda95813144034c1d51571365d330bc0540e6c08f87a0ded52bdc1d3670c6",
+    "size": 52485
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "45777373784b4b99ab9c35b8bb442e9091db48e26fdbaa5090e6fc5c14592c2d",
+    "size": 52485
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "f761f7721c3d57a5bb031ae45cd614613015d1a8c19b056436bcb428b2f68550",
+    "size": 52485
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": "Album",
+    "tag_genre": "Pop"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": "Album",
+    "comment": "Hype!"
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "Pop",
+    "bpm": "128",
+    "initialkey": "Am",
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mutagen-v24.mp3",
+  "reads": {
+   "read_tags": {
+    "artist": "A",
+    "title": "Title ü",
+    "album": "Album",
+    "tag_genre": "Pop"
+   },
+   "file_tags": {
+    "title": "Title ü",
+    "artist": "A",
+    "album": "Album",
+    "comment": "Hype!"
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "Pop",
+    "bpm": "128",
+    "initialkey": "Am",
+    "artist": "A",
+    "title": "Title ü"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "086bbb0ec1ad7ce334cf978bd4083892fb6bc476296deb6203d4bf3f98237fac",
+    "size": 52334
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Pop",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "213d9a718b83c4e24257e67038eed210062d5e6d62b7742c091d973830322cab",
+    "size": 52334
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "19311b1e269ec625d1c9f24280a218e7b44683d51f4bf4ce19f8479b8b006545",
+    "size": 52334
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "a5fb143f1a272336fccb0a093fd6084a20a51bf1beff1e1a93607ffef6aaae28",
+    "size": 52334
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": "Album",
+    "tag_genre": "Pop"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": "Album",
+    "comment": "Hype!"
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": "Pop",
+    "bpm": "128",
+    "initialkey": "Am",
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "ffmpeg-noxing.mp3",
+  "reads": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0375,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "1a53369bdb38adfd5908cefaa2bbd0bbcc1959ddec1a25906ee1a0d62d89fdd1",
+    "size": 33751
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "fec33072c98897348e35023128c71566bb83f37b80bce42c44bc32560a79afc3",
+    "size": 33751
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "b04da4f6154156a890fa837890f45ebe105cd4b241c5b320e0cb615e740c6e8d",
+    "size": 33751
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "fec33072c98897348e35023128c71566bb83f37b80bce42c44bc32560a79afc3",
+    "size": 33751
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0375,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "ffmpeg-vbr.mp3",
+  "reads": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "d1df1f74ac56aa0fb589cd1d9dbe6ee07f49ac84fcef9b892f7a6107183a5f8b",
+    "size": 14995
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "339354fd7c28c5836941368b090f54019ca6917f0a51a597472b3278e32b9591",
+    "size": 14995
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "af3dc3e5e6453bd713ba0c391716110cf7cee81e938b2af86ed85f143f9f1df3",
+    "size": 14995
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "339354fd7c28c5836941368b090f54019ca6917f0a51a597472b3278e32b9591",
+    "size": 14995
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0375510204081633,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "ffmpeg-mpeg2.mp3",
+  "reads": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.063673469387755,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "ee50a46a07458cbb68e1d37d3073fa34372aa01ae5fc6f34d0f9c59e65781c1e",
+    "size": 17852
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "bc1bbacd801a60bccc27f85aabe3f073b1f27c7035a12107ec46ad5917140c57",
+    "size": 17852
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "613ff9b6ce70b79f85b559b9c63cb4bb426339b8208ad0b95ebcd80cd4159c1d",
+    "size": 17852
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "bc1bbacd801a60bccc27f85aabe3f073b1f27c7035a12107ec46ad5917140c57",
+    "size": 17852
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.063673469387755,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "ffmpeg-mpeg25.mp3",
+  "reads": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.16,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "1caa5f31ef2116fd12ac469b1ae75bce367ae2edf715ef16e80277c01b14d38c",
+    "size": 5659
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "790391a06bb25f0762291bb35ab579e6795331bcdc8e056e92e91bfe4aac4ad2",
+    "size": 5659
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "435c1c12acbefb81e7cb3a3eec4c7e94caf68fdbf3ad3f4a768344383e446dbc",
+    "size": 5659
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "790391a06bb25f0762291bb35ab579e6795331bcdc8e056e92e91bfe4aac4ad2",
+    "size": 5659
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.16,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "plain.wav",
+  "reads": {
+   "read_tags": {},
+   "file_tags": {},
+   "length": 2.0,
+   "mode": "id3",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "d58cb8419ccf14d78e52a4f056f86d90ef72c43ceaa2c9aa35deb4b83e7a0fdc",
+    "size": 353980
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "781f6adbfe17c8af136f5f0e6241586d741b668b3350d0baeb2b08838a04be49",
+    "size": 353980
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "3e159f63cc6579c066bb3592d4d4a43a3ab3c8e08d9cb3d51bb85f2a782a53d9",
+    "size": 353980
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "781f6adbfe17c8af136f5f0e6241586d741b668b3350d0baeb2b08838a04be49",
+    "size": 353980
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "id3",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mutagen.wav",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": "Title ü",
+    "artist": "A",
+    "album": "Album",
+    "comment": "Hype!"
+   },
+   "length": 2.0,
+   "mode": "id3",
+   "get": {
+    "genre": "Pop",
+    "bpm": "128",
+    "initialkey": "Am",
+    "artist": "A",
+    "title": "Title ü"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "9ad9f3b09472eb91d76a27947990f3f3371d2a2ad49140fcf49f8f97a8497aab",
+    "size": 354702
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Pop",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "634582683b406f02daed763b01a3dc096a72e3b6769e2e7c87e548cf2ffe2112",
+    "size": 354702
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "865b4f1d1d29cbabeb4f63932074c515779557efd2763d934000abdfeec322cc",
+    "size": 354702
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "d7351f4f5ae2e5793ac99f5192d092446c2739be1854c31c12b3e64b5f561aa3",
+    "size": 354702
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": "Album",
+    "comment": "Hype!"
+   },
+   "length": 2.0,
+   "mode": "id3",
+   "get": {
+    "genre": "Pop",
+    "bpm": "128",
+    "initialkey": "Am",
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "upper-id3-chunk.wav",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": "upper chunk",
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "id3",
+   "get": {
+    "genre": "House",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": "upper chunk"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "801d8202f2130a20228a6d50acb87942797cae61b7af04e31399145f0482993e",
+    "size": 354004
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "House",
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "dfe8f427958fac72db0abcef4b8d2ce22b2bf9f1d2c6f6378ff57cb0c8b6aefa",
+    "size": 354004
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "ba1ca04b0b05bd4cbeb8d235789bdb04efc25df45708a38d8d6bfb3e4e45d158",
+    "size": 354004
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "7b57765a00ef3d4f626649b83c7eed89ace14da21a0b660a7caecc6fbc14debe",
+    "size": 354004
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "id3",
+   "get": {
+    "genre": "House",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "riff-size-off.wav",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": "upper chunk",
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "id3",
+   "get": {
+    "genre": "House",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": "upper chunk"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "870420e6b7f2ba503160b53290e2ada6d94ff17f0f5f1b4042258e6750dfe163",
+    "size": 354004
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "House",
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "76564b7652df7a2d626c83155ae79226572dee4209f55abed07cfa43c68e087f",
+    "size": 354004
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "fbb085c180a6a13eb1bca7f47c69e603903e638db9dddb46eed290c7736c3fd4",
+    "size": 354004
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "32565e6bac95599110fc4b8f09dec99289d324a5f5bcd0621d754bfd03456f4b",
+    "size": 354004
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "id3",
+   "get": {
+    "genre": "House",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "riff-odd-end.wav",
+  "reads": {
+   "read_tags": {},
+   "file_tags": {},
+   "length": 2.0,
+   "mode": "id3",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "efd145ac9791f802f8695a34cd2dc61d1ec9402d6f99883586f8a06cb6fb1e2a",
+    "size": 353981
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "e5fa429e6a2130b22e389b08575b251689d8d936064db76cdfc318d4120662d8",
+    "size": 355023
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "c818114701a8048255fa9bf64347df96c1e61e7b2d4a1b0f47c1f258250ee11f",
+    "size": 356135
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "32b228b16c83cf17a77083f5d9acb694ac0fe063ebefe9a35407380c972d0ff1",
+    "size": 357177
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {},
+   "length": 2.0,
+   "mode": "id3",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "not-id3-chunk.wav",
+  "reads": {
+   "read_tags": {},
+   "file_tags": {},
+   "length": 2.0,
+   "mode": "id3",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "d58cb8419ccf14d78e52a4f056f86d90ef72c43ceaa2c9aa35deb4b83e7a0fdc",
+    "size": 353980
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "781f6adbfe17c8af136f5f0e6241586d741b668b3350d0baeb2b08838a04be49",
+    "size": 353980
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "3e159f63cc6579c066bb3592d4d4a43a3ab3c8e08d9cb3d51bb85f2a782a53d9",
+    "size": 353980
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "781f6adbfe17c8af136f5f0e6241586d741b668b3350d0baeb2b08838a04be49",
+    "size": 353980
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "id3",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "plain.aiff",
+  "reads": {
+   "read_tags": {},
+   "file_tags": {},
+   "length": 2.0,
+   "mode": "id3",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "bdb7aaf8b2a1a18b7de7fc2c840b6b102d70e0a13d13e02aabcc8223ddc12737",
+    "size": 530356
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "cad7e031009373cf35be6ebe9b1d2e8f6cea66dd848ae20f5018fe01e9edad84",
+    "size": 530356
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "4d6cac3c069c97a4a924316e38749ff73e85a85a720d28fca71dc3c2c02f8866",
+    "size": 530356
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "cad7e031009373cf35be6ebe9b1d2e8f6cea66dd848ae20f5018fe01e9edad84",
+    "size": 530356
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "id3",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mutagen.aif",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": "Title ü",
+    "artist": "A",
+    "album": "Album",
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "id3",
+   "get": {
+    "genre": "Pop",
+    "bpm": "128",
+    "initialkey": "Am",
+    "artist": "A",
+    "title": "Title ü"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "0cc76dead842723dbe63883fec98bb162a57e6d73a5ee588c46e779220cc38be",
+    "size": 530546
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Pop",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "8eb5ea36d92d8b85255cd78a67dc98428113d2b83920f267ed17a01eefd3ab88",
+    "size": 530546
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "bfee0dea1daa0023ebfbb7cfb8b3009c5155ce894b7b8874350901b17bb89ef8",
+    "size": 530546
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "4d5b77d1cf7fb0064a81f0772c64f98b367d597aed883f827043ece6eff140f9",
+    "size": 530546
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": "Album",
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "id3",
+   "get": {
+    "genre": "Pop",
+    "bpm": "128",
+    "initialkey": "Am",
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "ffmpeg.flac",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "4e1f7251f2480c2b4fa608b4a6630acdf9c50c63358058756792e92bae0ca012",
+    "size": 39285
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "ce24cd0bdf32eae5ee166dbbf0f16dae4f761649f47b351fd9a862c599f3c341",
+    "size": 39285
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "fdffe2144769b969cfe66a7dfadc0b75d52014fbc28469889bde50e040c9d883",
+    "size": 39285
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "ce24cd0bdf32eae5ee166dbbf0f16dae4f761649f47b351fd9a862c599f3c341",
+    "size": 39285
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mutagen.flac",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": "Mixed Case",
+    "album": null,
+    "tag_genre": "Techno"
+   },
+   "file_tags": {
+    "title": "Mixed Case",
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": "Techno",
+    "bpm": null,
+    "initialkey": "8A",
+    "artist": null,
+    "title": "Mixed Case"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "6a23db3e6bc51344478abf432c972a08c6f0a1fe522f9cf4e1fe75937193907e",
+    "size": 32475
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Techno",
+     "bpm": null,
+     "initialkey": "8A"
+    },
+    "result": "ok",
+    "sha256": "10de63a597775e650320f4d5a7f13105bbb3dfbec6823900893d5d9db8c26c9a",
+    "size": 32475
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "218f7884987bd98107b0e1e10be7e174be8765aa99a297a1c17f72a3617b0765",
+    "size": 32475
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "d08c9e2c5ffdda28100a22d8b050095452f99ba5e5e80f9f1692102511d426e7",
+    "size": 32475
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": "Techno"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": "Techno",
+    "bpm": null,
+    "initialkey": "8A",
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "no-vc.flac",
+  "reads": {
+   "read_tags": {},
+   "file_tags": {},
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "578ecd09795d68e5c5cc786525857a11f7b5171b6b3e47d0b5e866662f180889",
+    "size": 32180
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "a86a75d4aac374a4b9c1479cb6ed4a721b4bc07c4d6c5ae7e8bae8685c171e23",
+    "size": 32180
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "7ca8c6d592b11c1c9d9ebeffd4c7c297acead73629e0846851e98017791ccc07",
+    "size": 32180
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "a86a75d4aac374a4b9c1479cb6ed4a721b4bc07c4d6c5ae7e8bae8685c171e23",
+    "size": 32180
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "blocks.flac",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": "��X",
+    "album": null,
+    "tag_genre": "Trance"
+   },
+   "file_tags": {
+    "title": "��X",
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": "Trance",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": "��X"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "b691ed7e6eadce7f40ebfbdd985e01be8dbb97e4b8aac022a85c94bca84fc635",
+    "size": 32737
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Trance",
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "ffdae30de7a5ed7d00722d88ea8b641fe4de8940b98f151922fffcbc87ce0406",
+    "size": 32737
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "7b4fd21f06fa743486fca1d9b6703dbd9ce6d6c2f00bdd89c7c61af586517ca0",
+    "size": 32737
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "6ce9283370f26064c2e02c84b71a2f03685d7b30af9daffa10e5e01ef39c7eb8",
+    "size": 32737
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": "Trance"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": "Trance",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "id3-before.flac",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": "��X",
+    "album": null,
+    "tag_genre": "Trance"
+   },
+   "file_tags": {
+    "title": "��X",
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": "Trance",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": "��X"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "b7d54863259c309950c1b3b1a8d7dd3de082fa1a3934965add0c0b3df3e04996",
+    "size": 32830
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Trance",
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "289dbd15837bc461e9154c6c390d0e3fd75cd6a561841a498048d1db7379f762",
+    "size": 32830
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "412bae9747d07a3966e8889b00822dd0c5739c191b7f8bce10f1efc5e2bcffd5",
+    "size": 32830
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "25c8ee4865ec71321c90292d1a5538796212757222476a6d4ba1e78fa29dbc18",
+    "size": 32830
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": "Trance"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": "Trance",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mp4/aac.m4a",
+  "reads": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "bf51d7c7c5c9d688bbc52a81ac7d99b306269f6a194131d43387655698cf1aa6",
+    "size": 32219
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "4acfe4ad9e28e617bbe222b9ed554178dd8b7322842cd3fee825ae683331bd89",
+    "size": 32219
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "1079d06d6eb39d7b5eef5b93b2e874caa98e479c4811bcf974f96b0872c2d56a",
+    "size": 32219
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "4acfe4ad9e28e617bbe222b9ed554178dd8b7322842cd3fee825ae683331bd89",
+    "size": 32219
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mp4/faststart.m4a",
+  "reads": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "398e4cec9ddc5d112f48feebc4d836288ed3919e5cdaaebefaeec1681557a996",
+    "size": 32248
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "692117373fcc6a60dd0a376d8f1eaa1f6c8de181f4bfa37e36fa79890c85da0a",
+    "size": 32248
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "be2ca09860ba435ee6ffc44ba54718bdae6c46b63c0106d35a32450d1fc18a60",
+    "size": 32248
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "692117373fcc6a60dd0a376d8f1eaa1f6c8de181f4bfa37e36fa79890c85da0a",
+    "size": 32248
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mp4/alac.m4a",
+  "reads": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "50cc5afde263eb437ae2ba458f604d4ec1158ff85db80bcef05c653049a4acd9",
+    "size": 36052
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "06bb6dda6965617b716031427d934a1051ecdb5f1e1cc330be9ad7d384fef27d",
+    "size": 36052
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "48e1f0596428fd92c51130f1a461ccbd8016c2a6a0c15aa1b19741ea9cff65b9",
+    "size": 36052
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "06bb6dda6965617b716031427d934a1051ecdb5f1e1cc330be9ad7d384fef27d",
+    "size": 36052
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mp4/he.m4a",
+  "reads": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "137e1e1f494477b9443409d22e22eafaae255e15a27578f275acd5999e0c24f9",
+    "size": 12324
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "2e9fab20a816ce21cae0010895b3ae02e8fac80c1df3ab09a89b334d3b65c9e9",
+    "size": 12324
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "c8ddcf6e876301f10dc7fc5091f28218422c5e91679a1a3e39794d50b5da3bea",
+    "size": 12324
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "2e9fab20a816ce21cae0010895b3ae02e8fac80c1df3ab09a89b334d3b65c9e9",
+    "size": 12324
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mp4/frag.mp4",
+  "reads": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 0.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "0b0c9749b1036f06bf70f34294673693e736a8bc41b30e1e72c3f5fef3da1e7d",
+    "size": 32706
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "b9d5faf26111cf442b594cc7bc9d5d34fec026080dafdc1aa41f1ebbb835dc09",
+    "size": 32706
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "903dea7671f31cefa82e68af170ee61235619e37ea1e30c4537153b7090e5664",
+    "size": 32706
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "b9d5faf26111cf442b594cc7bc9d5d34fec026080dafdc1aa41f1ebbb835dc09",
+    "size": 32706
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 0.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mp4/ac3.mp4",
+  "reads": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.020136054421769,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "f64af04af6e1d1c38899784e60f44433b6e41961cb2a2c7972ede70666eae611",
+    "size": 50617
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "381a1e0c9c7b81c08c03c1b63a26f2f6b6185bd447bbc2d89988b2aa57f88142",
+    "size": 50617
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "85b800f48f5b4c83d89fa54b644b170b88ed596633d728120596915efa203512",
+    "size": 50617
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "381a1e0c9c7b81c08c03c1b63a26f2f6b6185bd447bbc2d89988b2aa57f88142",
+    "size": 50617
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.020136054421769,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mp4/mono-8k.m4a",
+  "reads": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.176,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "6c2a7e13eb5ea1a033ce16d93745683fb917c4d6ffaaa5a873848ca90e69ee0e",
+    "size": 11895
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "0a89662e5b308b4c942926cdfe5833a58e071f1b2468be723ba409eef98561c5",
+    "size": 11895
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "ff9d04a40e9641adbf64a0edf98aac1da6b1acefa3c143a1034e7fec68bea0a9",
+    "size": 11895
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "0a89662e5b308b4c942926cdfe5833a58e071f1b2468be723ba409eef98561c5",
+    "size": 11895
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.176,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mp4/chapters.m4a",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": "Chaptered",
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": "Chaptered",
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": "Chaptered"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "fc50e435c57b6698059bcb6418ef6c56fa84a98cb8cedc35eff85fb3b472fc88",
+    "size": 20300
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "275da463baeaf77c85ba7e25e5c9235621a2541665e79efc3c84f52faac69cae",
+    "size": 20300
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "a8e5e8980aa1d5e638c2c01000642e8bef789e4636718f727e7e9cd02696ed1e",
+    "size": 20300
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "aa3a578f274621a984ce9aaf378480d1f96561e314201e45c5452bfb7eb13806",
+    "size": 20300
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mp4/two-tracks.stem.mp4",
+  "reads": {
+   "read_tags": {
+    "artist": "Stem Artist",
+    "title": "Stem Title",
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": "Stem Title",
+    "artist": "Stem Artist",
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": "Stem Artist",
+    "title": "Stem Title"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "b6c3898a5e97a83641319594fb7d7f96df16ba132589c33427f8e48b1948ba06",
+    "size": 38752
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "f7cbdab85368554dc310fe20fa25bd89aefb602c9ccec29addd01b76de8c092b",
+    "size": 38752
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "3cc4a67d47066556b57f792d490b3d79852276494352a433031d02d095911527",
+    "size": 38752
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "73b911047e94620a80b68c68806b097dd60ef75eb20860157fcdd57d6720f15a",
+    "size": 38752
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mp4/no-udta.m4a",
+  "reads": {
+   "read_tags": {},
+   "file_tags": {},
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "b78c1300da9474cc49596fb03ae9608635ef4cf10141e0329d71bee1eff9e0dd",
+    "size": 32281
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "d47d7158b951c6fd44ce5c8e25e1fa0e9376907b3997ccd43f2e1d081f97c2dd",
+    "size": 32281
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "eb5b39f6622df1283a3da3c1e9cc8bfaa43cd7fbbb386f85419169be04ceb893",
+    "size": 32281
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "d47d7158b951c6fd44ce5c8e25e1fa0e9376907b3997ccd43f2e1d081f97c2dd",
+    "size": 32281
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mp4/no-meta.m4a",
+  "reads": {
+   "read_tags": {},
+   "file_tags": {},
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "bc5b9fc5fec71cb310ee4ffaa53e754f0734162e1d6166e8553f1b1520f45adc",
+    "size": 32272
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "e8c820de6ea572656bad853051d0be9ac73987b1f944437e33f4f901867aebf4",
+    "size": 32272
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "a35c4059c030f0b32ac0582e3a925e76412ec02fdd6403ccca07a74a6e917567",
+    "size": 32272
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "e8c820de6ea572656bad853051d0be9ac73987b1f944437e33f4f901867aebf4",
+    "size": 32272
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mp4/no-ilst.m4a",
+  "reads": {
+   "read_tags": {},
+   "file_tags": {},
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "75f198465c27a13c6cde19cdb65e30efe4fe53aaa1716ffdb618496d086d1ce0",
+    "size": 32272
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "53bed302bb1a33721c8928d7a3cb2b383782f379df14dbfd3abfc759b848ebb9",
+    "size": 32272
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "cc69938dfa4459a946f872e9944b71a5572c4fb0167cb849de25bf45fc907a95",
+    "size": 32272
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "53bed302bb1a33721c8928d7a3cb2b383782f379df14dbfd3abfc759b848ebb9",
+    "size": 32272
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mp4/no-free.m4a",
+  "reads": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "bf51d7c7c5c9d688bbc52a81ac7d99b306269f6a194131d43387655698cf1aa6",
+    "size": 32219
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "4acfe4ad9e28e617bbe222b9ed554178dd8b7322842cd3fee825ae683331bd89",
+    "size": 32219
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "1079d06d6eb39d7b5eef5b93b2e874caa98e479c4811bcf974f96b0872c2d56a",
+    "size": 32219
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "4acfe4ad9e28e617bbe222b9ed554178dd8b7322842cd3fee825ae683331bd89",
+    "size": 32219
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mp4/no-soun.m4a",
+  "reads": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "5e08f711ca7dbbc8d592cf9231a1e3877f4a3b394a28185e975d8129c6556db7",
+    "size": 32219
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "1ef12314f45bf8572f6189a31e0cf14cbb5c4d9a7881e2ce7cbd38f1e5624b48",
+    "size": 32219
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "72df4d81c0c9c6cb34eea9f33f70ba92ef6c08aa62e44aeccaec822f7c818666",
+    "size": 32219
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "1ef12314f45bf8572f6189a31e0cf14cbb5c4d9a7881e2ce7cbd38f1e5624b48",
+    "size": 32219
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mp4/rich-aac.m4a",
+  "reads": {
+   "read_tags": {
+    "artist": "Artist 'quoted'",
+    "title": "Title ü",
+    "album": "Album\u0007bell",
+    "tag_genre": "Techno"
+   },
+   "file_tags": {
+    "title": "Title ü",
+    "artist": "Artist 'quoted'",
+    "album": "Album\u0007bell",
+    "comment": "Hype!​"
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": "Techno",
+    "bpm": "128",
+    "initialkey": "8A",
+    "artist": "Artist 'quoted'",
+    "title": "Title ü"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "5045bc3679c1e4cb448f3fba9af715c16c9cc274920cd468ff6d2cd9d5bb306f",
+    "size": 36137
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Techno",
+     "bpm": "128",
+     "initialkey": "8A"
+    },
+    "result": "ok",
+    "sha256": "7d570220cb9d8a3ccfbe78c71db40f5598fd336c8f189bd0f923312e9b328799",
+    "size": 36137
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "b2a94b2e8a875f3dfcfd58ca6b7af5b5a6a09533c2eacfefa98873c178290214",
+    "size": 36137
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "b2050282c949061d9869d42ad9a902790ed5ccd1ae95689cc9d1f526f64b6641",
+    "size": 36137
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": "Album\u0007bell",
+    "tag_genre": "Techno"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": "Album\u0007bell",
+    "comment": "Hype!​"
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": "Techno",
+    "bpm": "128",
+    "initialkey": "8A",
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mp4/rich-faststart.m4a",
+  "reads": {
+   "read_tags": {
+    "artist": "Artist 'quoted'",
+    "title": "Title ü",
+    "album": "Album\u0007bell",
+    "tag_genre": "Techno"
+   },
+   "file_tags": {
+    "title": "Title ü",
+    "artist": "Artist 'quoted'",
+    "album": "Album\u0007bell",
+    "comment": "Hype!​"
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": "Techno",
+    "bpm": "128",
+    "initialkey": "8A",
+    "artist": "Artist 'quoted'",
+    "title": "Title ü"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "61b3466d82e59fadd791b16d748a45bbdb8e88d4f51ad727b0f1b8a9fa33376d",
+    "size": 36166
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Techno",
+     "bpm": "128",
+     "initialkey": "8A"
+    },
+    "result": "ok",
+    "sha256": "4fecfc892781373461f4d12dcce4ed8f3cab49b10f75c42158bad98d55c22dfb",
+    "size": 36166
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "2a2b0dbfa52ab5627b5d8900a396638371572ee05b9b49f6f3b30ec234078beb",
+    "size": 36166
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "a269b7f5938cb40ebc916eaefe50b41e5926ea8d50733833e1903c85ae294006",
+    "size": 36166
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": "Album\u0007bell",
+    "tag_genre": "Techno"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": "Album\u0007bell",
+    "comment": "Hype!​"
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": "Techno",
+    "bpm": "128",
+    "initialkey": "8A",
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mp4/rich-alac.m4a",
+  "reads": {
+   "read_tags": {
+    "artist": "Artist 'quoted'",
+    "title": "Title ü",
+    "album": "Album\u0007bell",
+    "tag_genre": "Techno"
+   },
+   "file_tags": {
+    "title": "Title ü",
+    "artist": "Artist 'quoted'",
+    "album": "Album\u0007bell",
+    "comment": "Hype!​"
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": "Techno",
+    "bpm": "128",
+    "initialkey": "8A",
+    "artist": "Artist 'quoted'",
+    "title": "Title ü"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "764df5a6d1052fe67aca65b71c9cd3e4a9140797e266abcc8ab4307fba559a59",
+    "size": 39970
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Techno",
+     "bpm": "128",
+     "initialkey": "8A"
+    },
+    "result": "ok",
+    "sha256": "a072bc7bfd12ac622c479bdf54fd171778d246aac7959394a7c4705363b55745",
+    "size": 39970
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "123c78c80cd60ea35004801eec6393b819b03258807e77634eb1cba4e4f7dc25",
+    "size": 39970
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "7173605e070dfbd3144c16ff3b0f686cd6b55a446e13cc85d7013aa7bd13a0fc",
+    "size": 39970
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": "Album\u0007bell",
+    "tag_genre": "Techno"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": "Album\u0007bell",
+    "comment": "Hype!​"
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": "Techno",
+    "bpm": "128",
+    "initialkey": "8A",
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mp4/rich-frag.mp4",
+  "reads": {
+   "read_tags": {
+    "artist": "Artist 'quoted'",
+    "title": "Title ü",
+    "album": "Album\u0007bell",
+    "tag_genre": "Techno"
+   },
+   "file_tags": {
+    "title": "Title ü",
+    "artist": "Artist 'quoted'",
+    "album": "Album\u0007bell",
+    "comment": "Hype!​"
+   },
+   "length": 0.0,
+   "mode": "easy",
+   "get": {
+    "genre": "Techno",
+    "bpm": "128",
+    "initialkey": "8A",
+    "artist": "Artist 'quoted'",
+    "title": "Title ü"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "c6c5816902d54db7ba395b888f5ac83f83d31c06d040e87902b6c29fa614411a",
+    "size": 36624
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Techno",
+     "bpm": "128",
+     "initialkey": "8A"
+    },
+    "result": "ok",
+    "sha256": "60411fda9f5134eb8d7c82bdf458e5514c06f074ae59cc42f4f357b0cfa55486",
+    "size": 36624
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "8f1caed72a1ea510cfa72814bd95133d7aef477317b11897b5711617f0052616",
+    "size": 36624
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "aa15d7d74faf3e39809b02260dda61f81c40eb49cf6daba1fa137a11980446f3",
+    "size": 36624
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": "Album\u0007bell",
+    "tag_genre": "Techno"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": "Album\u0007bell",
+    "comment": "Hype!​"
+   },
+   "length": 0.0,
+   "mode": "easy",
+   "get": {
+    "genre": "Techno",
+    "bpm": "128",
+    "initialkey": "8A",
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mp4/raw-atoms.m4a",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": "kept",
+    "album": null,
+    "tag_genre": "Rock"
+   },
+   "file_tags": {
+    "title": "kept",
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": "Rock",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": "kept"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "f783f0ce0923061df8839c44101703046fa8d9e7e5e9a4de6bc518531eeee21a",
+    "size": 32540
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Rock",
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "ec7243a41721d651f7db8d12f24c74074c954928fff419455118f62ce7b917ac",
+    "size": 32540
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "68dad5d0db604fd98010a2d4615013e750fc4233e49e8b7fd3df828bac9948cf",
+    "size": 32540
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "d087f7577e9527d79cf69394c531a8374a927f68ca3c463f8b7c2f6ceb7097bf",
+    "size": 32540
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": "Rock"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": "Rock",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mp4/gnre-edges.m4a",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": "Psybient"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": "Psybient",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "acba3c86e92a0b8c2bd1c06dda0a29b8f3fd87315619ec0a2f67aa15a332c53d",
+    "size": 32126
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Psybient",
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "ecb039e00b8d5771cfd7b9501c13d4a0ab8738f99cb92ab4d01d77d05466ac6f",
+    "size": 32126
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "921de05d6773f246e43d289b08c4af4b64d0f460a8e2c12acbbd89422fa5ec8f",
+    "size": 32126
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "ecb039e00b8d5771cfd7b9501c13d4a0ab8738f99cb92ab4d01d77d05466ac6f",
+    "size": 32126
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": "Psybient"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": "Psybient",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mp4/gnre-ok.m4a",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": "Own"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": "Own",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "d2e27b079cfeec628df433f31fa20a28054e9eaef708318a4672b00748439fd0",
+    "size": 32145
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Own",
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "c0de5fc3199690def4baf2db376080c6dd4ec3436b3471762c8ce11d42f978a4",
+    "size": 32145
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "41096e1673af191e1542359eb280f3c659fbaf8a3dc119bc25dc906f7d079316",
+    "size": 32145
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "c0de5fc3199690def4baf2db376080c6dd4ec3436b3471762c8ce11d42f978a4",
+    "size": 32145
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": "Own"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": "Own",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mp4/no-padding.m4a",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": "x",
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": "x",
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": "x"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "9e1676316c1f1401834a4186e38aeedca937f6069758fa735127018fbaec169c",
+    "size": 32244
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "ef2cc14eb7441d7f8f6bb3be2289e703627b1a06e9112b85ea7b70d11e33a557",
+    "size": 32244
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "8b8e941ad992e54192cffadf40130bb09260f34c1febf96ce96ffab6e00f7fdd",
+    "size": 32244
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "699a54bbc9b384e47a73557b9bf672ce9c7384e1ecc3bde00c286733a494f32e",
+    "size": 32244
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mp4/big-padding.m4a",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": "x",
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": "x",
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": "x"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "9e1676316c1f1401834a4186e38aeedca937f6069758fa735127018fbaec169c",
+    "size": 32244
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "ef2cc14eb7441d7f8f6bb3be2289e703627b1a06e9112b85ea7b70d11e33a557",
+    "size": 32244
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "8b8e941ad992e54192cffadf40130bb09260f34c1febf96ce96ffab6e00f7fdd",
+    "size": 32244
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "699a54bbc9b384e47a73557b9bf672ce9c7384e1ecc3bde00c286733a494f32e",
+    "size": 32244
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mp4/new-ilst-faststart.m4a",
+  "reads": {
+   "read_tags": {
+    "artist": "new",
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": "new",
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": "new",
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "20e554cee6ab9256b0b108a42fa7e395729834a7808db9967131fa704b8eeed5",
+    "size": 32163
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "c5f417216588643805e34b0ef4a80d722cc9bee5e01421ab2ae1fe7349ab94a2",
+    "size": 32163
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "88682b22d0a3193cf7d52f824719986018517dba6775d79787d9a7068f1c9151",
+    "size": 32163
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "d87f7d36b8a8c88214367cbf6bc53f3a7af9b2f6a34faf0b4d0b1f24dac51fd3",
+    "size": 32163
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mp4/new-no-meta.m4a",
+  "reads": {
+   "read_tags": {
+    "artist": "new",
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": "new",
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": "new",
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "62069dea0c362ddda732270a85b7fc371f0c3de79fc8849fcc3a707118022eba",
+    "size": 32154
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "b793d9edcbb0718d244bb0bc8580be08803cd0c2bb7d6455e14bca47bed55c4a",
+    "size": 32154
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "5e2587fe00c52c78506cc7da376e8924db56d8400af6261ef0068f2cf1ac6791",
+    "size": 32154
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "7aa1d2a89b2f506896ef4ffc06ffeae501dcc475c77d02cc81bb9b1878cd68c8",
+    "size": 32154
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "mp4/new-no-ilst.m4a",
+  "reads": {
+   "read_tags": {
+    "artist": "new",
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": "new",
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": "new",
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "74454c656e3c41afa23c4e0286ae7b4ceb000b9d44b006933bfb43a9cfcc32cc",
+    "size": 32154
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "effd39cef9201994b7b3fb64707c18214df05228fdec5757efe6af943bbf0b45",
+    "size": 32154
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "5144751c9b870ddb54f9e19baeb3744bb7e6bf2eebc0672e5badc9f67be4bc2c",
+    "size": 32154
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "c53b0500262cc0fc537a270f9b9ea4f1e4fb6a4e52e1bdc0b3eaef11e5b3bc2f",
+    "size": 32154
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.043356009070295,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "ogg/vorbis.ogg",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "539e06f4ceff0128c13916cd5b756c235b83889b0629e67bf0109f8e8f80c7d5",
+    "size": 11834
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "297b75c60d81b05eb25bb3abb5d93452111d00db8dd7651fa0f564b4befcd3ad",
+    "size": 11834
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "f94fddefa770f7515a29a69e932b765bf178193b5a29482d240a3345e5598032",
+    "size": 11834
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "297b75c60d81b05eb25bb3abb5d93452111d00db8dd7651fa0f564b4befcd3ad",
+    "size": 11834
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "ogg/vorbis-long.ogg",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 30.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "aa6b0cdc1675096b26eaeac4c76332da28fa2ce3d26b48c2c0fe0df83642aaf2",
+    "size": 106976
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "1ad1c398ed47ff432314c1d94c78ff4003c07ec43bb4bce9913ce8ef46a67414",
+    "size": 106976
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "0567ae8baea18fe9b59486597273625ef6f93fd7832fcb6d2e8127e0024f4c14",
+    "size": 106976
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "1ad1c398ed47ff432314c1d94c78ff4003c07ec43bb4bce9913ce8ef46a67414",
+    "size": 106976
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 30.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "ogg/opus.opus",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "3dc79fec55cf6b874a406c9c22355e478acabc10db3b50b112fc1dc00bf3329b",
+    "size": 28980
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "a36b6697d028ab14e8bb1d888856de8eb5da85d83729d9c064c182f35cceedad",
+    "size": 28980
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "7cb4fccf79112b14965286cbd12576a5af67e076fe8cd226fedac1fd8cd5a6f6",
+    "size": 28980
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "a36b6697d028ab14e8bb1d888856de8eb5da85d83729d9c064c182f35cceedad",
+    "size": 28980
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "ogg/opus-in.ogg",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "76fefd63fa0213c7c817e341ba72d7a85080b17a44caac4e86ecf7c5b9703b1c",
+    "size": 28980
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "2acdc4147ec9800ba1791275668970cc832ad9a32d2e1e3646dddf8ccaa4c5f2",
+    "size": 28980
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "ac03ecc9207ff9f8416477fb01ea83e764e6955b9cad6783b50cad133ab02649",
+    "size": 28980
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "2acdc4147ec9800ba1791275668970cc832ad9a32d2e1e3646dddf8ccaa4c5f2",
+    "size": 28980
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "ogg/opus-mono.opus",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "658947d5e52babf860007332783bffb57aad0a55e5d37803390080bc5a9026a2",
+    "size": 9510
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "232eb796b836620d483ea664b1eb654e5e2bdd1f900401a48ce2500d20d42d6a",
+    "size": 9510
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "9520734a1236b62af225997bab336cebc2d5432cde4db1b1c60c665a8a31e88c",
+    "size": 9510
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "232eb796b836620d483ea664b1eb654e5e2bdd1f900401a48ce2500d20d42d6a",
+    "size": 9510
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "ogg/big-vorbis.ogg",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": "Mixed Case ü",
+    "album": null,
+    "tag_genre": "Techno"
+   },
+   "file_tags": {
+    "title": "Mixed Case ü",
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": "Techno",
+    "bpm": null,
+    "initialkey": "8A",
+    "artist": null,
+    "title": "Mixed Case ü"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "e2390cc73420ca10473470e73f8df7ab5ce5eabc3555a96d72e238d9c1d5623e",
+    "size": 39540
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Techno",
+     "bpm": null,
+     "initialkey": "8A"
+    },
+    "result": "ok",
+    "sha256": "dc48b16940724cf37a5d4583b1b76f7d4ad54ef49ad9c3fda0411a820d27d9a5",
+    "size": 39540
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "b75b252af435001e81314f71130c2d3ea9be11ee44dc6789af6a90d59799bde0",
+    "size": 39540
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "fec819543582b08801e8e1ebb4648e54e9ab2726141dc3f2b2ce0984a6674c0e",
+    "size": 39540
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": "Techno"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": "Techno",
+    "bpm": null,
+    "initialkey": "8A",
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "ogg/shrunk-vorbis.ogg",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": "Mixed Case ü",
+    "album": null,
+    "tag_genre": "Techno"
+   },
+   "file_tags": {
+    "title": "Mixed Case ü",
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": "Techno",
+    "bpm": null,
+    "initialkey": "8A",
+    "artist": null,
+    "title": "Mixed Case ü"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "320b32994a7ae102c5c0e87154ab2cde9b1bbb0b7d90ecf3e94ab012fef41dc2",
+    "size": 11884
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Techno",
+     "bpm": null,
+     "initialkey": "8A"
+    },
+    "result": "ok",
+    "sha256": "d58ae4c3df30c16d369e4329ddd97a5096184bdde7d17487dba2cba6b52f0a8c",
+    "size": 11884
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "45c1ce72035af094cf8508d348bc9ce9b4dad61d5f8327c25788dc40123960e6",
+    "size": 11884
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "e3e56dd7228ac611f303aae19627e19f21b96b8736bbc71788c58ec4526888e9",
+    "size": 11884
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": "Techno"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": "Techno",
+    "bpm": null,
+    "initialkey": "8A",
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "ogg/no-padding-vorbis.ogg",
+  "reads": {
+   "read_tags": {
+    "artist": "a",
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": "a",
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": "a",
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "cdfdc42f7b07250717b45eea83c58019cb78946d02bcea4f337ead21093bf046",
+    "size": 11846
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "fb8cec4d87b6a61d7213a94dce7b4061bd05ac69a3439eab585278f0e6746598",
+    "size": 11846
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "e3df61a3c3698bb060ac888ea1fcefda403c97d3b01ed06d89d7ab8984e4f2b7",
+    "size": 11846
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "a61abe99536c368e12d2dc1cfd3010dca89407f673a4e8b3569c3d9832b72c90",
+    "size": 11846
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "ogg/big-vorbis-long.ogg",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": "Mixed Case ü",
+    "album": null,
+    "tag_genre": "Techno"
+   },
+   "file_tags": {
+    "title": "Mixed Case ü",
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 30.0,
+   "mode": "easy",
+   "get": {
+    "genre": "Techno",
+    "bpm": null,
+    "initialkey": "8A",
+    "artist": null,
+    "title": "Mixed Case ü"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "1c0b174ed9762b801fd9bd56c815bbd73f93c32d1f434def1ec6c9b184704350",
+    "size": 134682
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Techno",
+     "bpm": null,
+     "initialkey": "8A"
+    },
+    "result": "ok",
+    "sha256": "416a1d6d1d941769211c4b17804fa7ecc93e81666d9a591bf17b7742f9e7f344",
+    "size": 134682
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "18c0e9e9403e98fa383be46ca1e3083a01486c919d120bbc5756af53c2df02bd",
+    "size": 134682
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "79c286bd73b408541fb1604fbb2b99dc364810b60627a01252c3d7ff6c7f33de",
+    "size": 134682
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": "Techno"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 30.0,
+   "mode": "easy",
+   "get": {
+    "genre": "Techno",
+    "bpm": null,
+    "initialkey": "8A",
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "ogg/shrunk-vorbis-long.ogg",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": "Mixed Case ü",
+    "album": null,
+    "tag_genre": "Techno"
+   },
+   "file_tags": {
+    "title": "Mixed Case ü",
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 30.0,
+   "mode": "easy",
+   "get": {
+    "genre": "Techno",
+    "bpm": null,
+    "initialkey": "8A",
+    "artist": null,
+    "title": "Mixed Case ü"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "8e81402d771b53ee54dc739e0f81d133404e35a64b70193284ac96a495537709",
+    "size": 107026
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Techno",
+     "bpm": null,
+     "initialkey": "8A"
+    },
+    "result": "ok",
+    "sha256": "e047cf0189d8a175a884f3b327782028f1a9969dc80b03b67f8a123c2de9e424",
+    "size": 107026
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "17e8a058eca40a0ee8f8a50baa5df7b892515a51a72b34f023c397660955dfa7",
+    "size": 107026
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "e20b333b98e8502bc6adf34dfbc436f822eae528fabc7711c793fbec09bda81a",
+    "size": 107026
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": "Techno"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 30.0,
+   "mode": "easy",
+   "get": {
+    "genre": "Techno",
+    "bpm": null,
+    "initialkey": "8A",
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "ogg/no-padding-vorbis-long.ogg",
+  "reads": {
+   "read_tags": {
+    "artist": "a",
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": "a",
+    "album": null,
+    "comment": null
+   },
+   "length": 30.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": "a",
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "36ffed756c579d52ade220a63e4850015bb9203c68f2fd9ba452d08d80cf2193",
+    "size": 106988
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "df965a41e738728bf975990f6169ccff23390f44b82f9fa6bc0e8e1c6ad875e6",
+    "size": 106988
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "89773e02b9b5b5eb23676811f520a48e946f2b0944bf57a765c8d7c914e03a5a",
+    "size": 106988
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "2cf845603d76d93c71df613e71fa4b4f1ffa87864884643a724aa874fae4ab6a",
+    "size": 106988
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 30.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "ogg/big-opus.opus",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": "Mixed Case ü",
+    "album": null,
+    "tag_genre": "Techno"
+   },
+   "file_tags": {
+    "title": "Mixed Case ü",
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": "Techno",
+    "bpm": null,
+    "initialkey": "8A",
+    "artist": null,
+    "title": "Mixed Case ü"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "99356c78fe106ff4df39bf546ee6940f8d8d1f00d7f89b264685750e2f7d92f6",
+    "size": 56659
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Techno",
+     "bpm": null,
+     "initialkey": "8A"
+    },
+    "result": "ok",
+    "sha256": "7e738fe409265664a6c68577c8d2042d9d0b85398b55ad9cff309bc9f116799a",
+    "size": 56659
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "3f0cec4ca9550e8ac079ac77e79ca72f5cd38ae14dfa6f242ff96598f1c38029",
+    "size": 56659
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "0dbcb43e9fd4b9fca0053cf0a8ba483f5c07e519c88fffaeef9ca850a06f0ea2",
+    "size": 56659
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": "Techno"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": "Techno",
+    "bpm": null,
+    "initialkey": "8A",
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "ogg/shrunk-opus.opus",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": "Mixed Case ü",
+    "album": null,
+    "tag_genre": "Techno"
+   },
+   "file_tags": {
+    "title": "Mixed Case ü",
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": "Techno",
+    "bpm": null,
+    "initialkey": "8A",
+    "artist": null,
+    "title": "Mixed Case ü"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "5cba2525af6b63aefa0e69de99eaa456327814969ed8d641e6ea17e08c2dcf22",
+    "size": 29003
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Techno",
+     "bpm": null,
+     "initialkey": "8A"
+    },
+    "result": "ok",
+    "sha256": "2a6abc18c7f92e8f671937da39441ce55b4db72f376c7c19ca1ef40f7de06238",
+    "size": 29003
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "c943fb1b683aff923af29e0cf30530f25bd999abaeda1aaaf6ab72c66fceea35",
+    "size": 29003
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "1ef9d8e854c8196d895d49e509a986ce81160a793be7a0635ce4897cc9e5bb30",
+    "size": 29003
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": "Techno"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": "Techno",
+    "bpm": null,
+    "initialkey": "8A",
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "ogg/no-padding-opus.opus",
+  "reads": {
+   "read_tags": {
+    "artist": "a",
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": "a",
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": "a",
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "e136f9f1d1bbdf4be83ea28085bb7e62900f6f87b472a3e6b32b19449b5b32f6",
+    "size": 28992
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "491065d051719b8f8f9d4bdd37b1470cfd48d88654b0e72524e400fd0ee97d11",
+    "size": 28992
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "c0777cf78fa683bafae502ee086b49fe9463bf95924e5eb21d303ba34addca29",
+    "size": 28992
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "5eb62e2c2f76e9c7d0724d0dab87dbc6125a32358fb72bd85c284a6f9b87fe22",
+    "size": 28992
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "ogg/big-opus-in.ogg",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": "Mixed Case ü",
+    "album": null,
+    "tag_genre": "Techno"
+   },
+   "file_tags": {
+    "title": "Mixed Case ü",
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": "Techno",
+    "bpm": null,
+    "initialkey": "8A",
+    "artist": null,
+    "title": "Mixed Case ü"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "897eb62d6ba8b1acff69d3d02cb15b4a32578de22ea82ec258fedfabbeee90e8",
+    "size": 56659
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Techno",
+     "bpm": null,
+     "initialkey": "8A"
+    },
+    "result": "ok",
+    "sha256": "f60a3df440d644cd133793cbf3d4b8eaa3d8f9a2e501f484d8b59a0639367045",
+    "size": 56659
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "b65f426c58f4b8c21c015f10b29bceb0f7e65b174838296b8d35f207c47cc554",
+    "size": 56659
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "15d0b960d3132e587b6c744f86f8539b703d16bc281c6eb63fd9baff965087fc",
+    "size": 56659
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": "Techno"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": "Techno",
+    "bpm": null,
+    "initialkey": "8A",
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "ogg/shrunk-opus-in.ogg",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": "Mixed Case ü",
+    "album": null,
+    "tag_genre": "Techno"
+   },
+   "file_tags": {
+    "title": "Mixed Case ü",
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": "Techno",
+    "bpm": null,
+    "initialkey": "8A",
+    "artist": null,
+    "title": "Mixed Case ü"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "76af9f10a44758904fdca68348c9df2992f85e0b39046dc397ce334de918964e",
+    "size": 29003
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "Techno",
+     "bpm": null,
+     "initialkey": "8A"
+    },
+    "result": "ok",
+    "sha256": "aa8b42f24e4523488d1e83e5df8bee2f85b2ecb0ab634a4abd75a35ea0f4cee6",
+    "size": 29003
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "0b3cfb9324d14c1c53f203412341949d329317cc735a6a4b193802a0c72e2719",
+    "size": 29003
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "f0fc10be4bfef3e1fa021661ce5d273748c9ee467c1f1a8645f222e9ae3b8638",
+    "size": 29003
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": "Techno"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": "Techno",
+    "bpm": null,
+    "initialkey": "8A",
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "ogg/no-padding-opus-in.ogg",
+  "reads": {
+   "read_tags": {
+    "artist": "a",
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": "a",
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": "a",
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "535e8e68cfb05dc45219b1984c89b877e26b691293d87b7de7dc03a7e917de48",
+    "size": 28992
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "c70349bc3fa4cf91f0408e32b5869582e07c50b340b155e2cd63036d14116e76",
+    "size": 28992
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "5ac8b45959641a517a58a5a57bf53fba12a46644134a7e5bedf27a09c9a45290",
+    "size": 28992
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "17621fec2dc98e8258361a5cb2ecd25523c54c565eafa802d26d6581248ca953",
+    "size": 28992
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "ogg/pad-data.opus",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": "padded",
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": "padded",
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": "padded"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "52d8973019535b794900bf9f213f00fa547334e9b819492272cd7dd478c04141",
+    "size": 27958
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "2355c7bad98a22ac4de0e4b6b96e71bdb1b61413c642551804bca0e665998635",
+    "size": 27901
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "ea575f9537494ad6429b3f912d376b66eaed8cd7aeff55542c44fdbefaef4494",
+    "size": 27952
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "75435a0e98f540043d6ff9f02a0e3ca9f262d5f23e4a86f23824a3b7eb9a65c9",
+    "size": 27885
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "asf/plain.wma",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": "FF Title",
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": "FF Title",
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0420000000000003,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": "FF Title"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "02faa7cf25037bdbfe481cfb9699dfcf637d9161bce58328e692ed2e1ec32fbf",
+    "size": 37123
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "08b6a78c8be358a9dca4c00abe5633fa1bbefbea218e9ea98ddc65b332664606",
+    "size": 37123
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "60eb7deebda6294a38e9882dd719e9667a38627fe9da10e31cd633b94d54d4bd",
+    "size": 37123
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "9fd053ef29c66401bdc883975953aa305406834ee39eea12c62bd672a18d13dc",
+    "size": 37123
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0420000000000003,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "asf/rich.wma",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": "lower title",
+    "album": null,
+    "tag_genre": "lower genre"
+   },
+   "file_tags": {
+    "title": "lower title",
+    "artist": null,
+    "album": null,
+    "comment": "a comment"
+   },
+   "length": 2.0420000000000003,
+   "mode": "easy",
+   "get": {
+    "genre": "lower genre",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": "lower title"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "6dbec4f13c35c93f9d97ffcebcf00861369da93e2d53ff2d53b798310fe7c2ed",
+    "size": 107451
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": "lower genre",
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "763ce0f7d1bfecf133f271deeb2d2bdb3f79126056a2cc0fcf2f7613860bff7c",
+    "size": 107451
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "22932fc9d821eda0c2ce587e62260e95b14612a708bca66eb3c828a126b8540e",
+    "size": 107451
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "b863a74bb0a061de1166632d0cb6a6e22bf578ebdebd03118dded25bb8f4cca6",
+    "size": 107451
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": "lower genre"
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": "a comment"
+   },
+   "length": 2.0420000000000003,
+   "mode": "easy",
+   "get": {
+    "genre": "lower genre",
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "asf/empty.wma",
+  "reads": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0420000000000003,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "b9284b771200a408aa0982239843a59abf09c8deec105a9a121e6d166f62628c",
+    "size": 36953
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "001a47901b2e26fecfdc305438f845e5659a726a11a1df8f9710a29085841695",
+    "size": 36953
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "c24a0823cdb1c0015486ef0b4bacded27cc5d27bfa8ee9cecddad0b6fbea81e5",
+    "size": 36953
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "001a47901b2e26fecfdc305438f845e5659a726a11a1df8f9710a29085841695",
+    "size": 36953
+   }
+  ],
+  "after": {
+   "read_tags": {},
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0420000000000003,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "asf/big-padding.wma",
+  "reads": {
+   "read_tags": {
+    "artist": "x",
+    "title": "FF Title",
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": "FF Title",
+    "artist": "x",
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0420000000000003,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": "x",
+    "title": "FF Title"
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "9f6b18dfd8d70aa25719995c8d6cf6265ba76d0fa1f8ed1a514b1c0308e8bcd0",
+    "size": 37147
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "f38710298f6d242519829cbcc227756fd7da63b1080bd7161dcb6ef846c36af9",
+    "size": 37147
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "ae2e9b1a32586128252cfbd998b5fb4413015c482a640d9d49ff167a19ecc148",
+    "size": 37147
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "03e1493e8e38dde141c92db7c9add7945936343baf7843d50b06d7a072cd86de",
+    "size": 37147
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 2.0420000000000003,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "library/Café del Mar - Été (Extended Mix).flac",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 3.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "835713e35653b06d919b9fed099737757bfccd9a69f260035ad99fb18df83fc2",
+    "size": 46214
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "deab283cfefeea58c0e08eb7ea1691ca5113274f7d6ebf40f6b71e6be1d24992",
+    "size": 46214
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "44a24cf2e70188a2b4222698478710dc2b89a877fbcfa9e07e8a569a179217fb",
+    "size": 46214
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "deab283cfefeea58c0e08eb7ea1691ca5113274f7d6ebf40f6b71e6be1d24992",
+    "size": 46214
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 3.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "library/東京 Night - ナイト.flac",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 3.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "d873007548902aaed720dbb8d5d97e8ba25ecfd0c9ef5553f9a0622c6584fb22",
+    "size": 46533
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "6e29c8b5d9793609d683857bcd5cca039f7cbb51a4db4b6cd605510fd18b7e1b",
+    "size": 46533
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "2da4aa33fb0e1e6a1d79be0ec7a03b62ee95344d2af39eba051f5d7d035e7119",
+    "size": 46533
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "6e29c8b5d9793609d683857bcd5cca039f7cbb51a4db4b6cd605510fd18b7e1b",
+    "size": 46533
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 3.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ },
+ {
+  "file": "library/Plain Track.flac",
+  "reads": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 3.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  },
+  "steps": [
+   {
+    "step": "write",
+    "values": {
+     "genre": "Tech House; Minimal",
+     "bpm": "128",
+     "initialkey": "Am"
+    },
+    "result": "ok",
+    "sha256": "538625b9e1266c059e3660660b947cb6caf1e029f5f002288f0bad3937e5df0b",
+    "size": 47429
+   },
+   {
+    "step": "untag",
+    "values": {
+     "genre": null,
+     "bpm": null,
+     "initialkey": null
+    },
+    "result": "ok",
+    "sha256": "43e193a8d4fedc4952505686682432a37c72818e177e8efefd88757a0a75c38f",
+    "size": 47429
+   },
+   {
+    "step": "names",
+    "values": {
+     "artist": "Ünïcødé Ärtist",
+     "title": "東京 Night (Extended Mix)"
+    },
+    "result": "ok",
+    "sha256": "7dc046062f50d2ff83efae7503709ec2253f73172494e83185d44242e86f7b8e",
+    "size": 47429
+   },
+   {
+    "step": "names removed",
+    "values": {
+     "artist": null,
+     "title": null
+    },
+    "result": "ok",
+    "sha256": "43e193a8d4fedc4952505686682432a37c72818e177e8efefd88757a0a75c38f",
+    "size": 47429
+   }
+  ],
+  "after": {
+   "read_tags": {
+    "artist": null,
+    "title": null,
+    "album": null,
+    "tag_genre": null
+   },
+   "file_tags": {
+    "title": null,
+    "artist": null,
+    "album": null,
+    "comment": null
+   },
+   "length": 3.0,
+   "mode": "easy",
+   "get": {
+    "genre": null,
+    "bpm": null,
+    "initialkey": null,
+    "artist": null,
+    "title": null
+   }
+  }
+ }
+]
