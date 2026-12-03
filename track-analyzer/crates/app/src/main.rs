@@ -119,37 +119,65 @@ fn fmt_g(v: &Json) -> Option<String> {
 }
 
 /// cli.pick_library: its note, and for hype/stats/export with a tempo view loaded (no --native) the view's BPM, which
-/// the command then reads as tempo.view_db switches it (None: a broken state file, Python's own error)
-fn library_note(cmd: &str, ns: &Namespace) -> Option<(String, Option<f64>)> {
-    let home = home();
-    let state = sub_path(&home, "tempo-loaded.json");
+/// the command then reads as tempo.view_db switches it. A state file that can't be read is an error, said as Python's
+/// traceback ended (fail.rs); a `bpm` there that isn't a finite number (Python went on with a view folder named after
+/// it, `at-1` for true, `at-inf`) is one too.
+fn library_note(cmd: &str, ns: &Namespace) -> Result<(String, Option<f64>), library::traktor::Error> {
+    note_in(&home(), VIEW_CMDS.contains(&cmd) && !truthy(ns, "native"))
+}
+
+/// library_note for the data folder `home`; `view`: a command that follows a loaded view.
+fn note_in(home: &str, view: bool) -> Result<(String, Option<f64>), library::traktor::Error> {
+    use library::traktor::Error;
+    let state = sub_path(home, "tempo-loaded.json");
     let bpm = match std::fs::read(&state) {
         Ok(b) => {
-            let t = String::from_utf8(b).ok()?;
-            match pyjson::loads(&t).ok()? {
+            let t = match String::from_utf8(b) {
+                Ok(t) => t,
+                Err(e) => {
+                    let off = e.utf8_error().valid_up_to();
+                    return Err(Error::Decode(e.into_bytes(), off));
+                }
+            };
+            match fail::loads(&t)? {
                 Json::Object(o) => o.into_iter().find(|(k, _)| k == "bpm").map(|(_, v)| v).unwrap_or(Json::Null),
-                _ => return None,
+                v => return Err(Error::Py(format!("AttributeError: '{}' object has no attribute 'get'", py_type(&v)))),
             }
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Json::Null,
-        Err(_) => return None,
+        Err(e) => return Err(Error::Py(format!("{}: {}", web::io_type(&e), native::clips::os_text(&e, &state, None)))),
     };
-    if VIEW_CMDS.contains(&cmd) && bpm.truthy() && !truthy(ns, "native") {
-        let (b, x) = match bpm {
-            Json::Int(i) => (fmt_g(&bpm)?, i as f64),
-            Json::Float(f) if f.is_finite() => (fmt_g(&bpm)?, f),
-            _ => return None, // f"at-{bpm:g}" of text, or a view folder named "at-inf": Python's
-        };
+    let x = match bpm {
+        _ if !bpm.truthy() => None,
+        Json::Int(i) => Some(i as f64),
+        Json::Float(f) if f.is_finite() => Some(f),
+        _ => return Err(Error::Py(format!("ValueError: {state} says a tempo view of {} BPM is loaded, which isn't a tempo: \
+                                           load the view again on the Tempo view tab", pyjson::dumps_utf8(&bpm)))),
+    };
+    let Some(x) = x else {
+        return Ok((format!("Library: normal, each track at its own tempo ({})", sub_path(home, "collection.db")), None));
+    };
+    let b = fmt_g(&bpm).unwrap_or_default();
+    if view {
         let note = format!("Library: {b} BPM tempo view, loaded in Traktor ({}). Add --native for each track at its own tempo",
-                           sub_path(&home, &format!("at-{b}")));
-        return Some((note, Some(x)));
+                           sub_path(home, &format!("at-{b}")));
+        return Ok((note, Some(x)));
     }
-    let mut note = format!("Library: normal, each track at its own tempo ({})", sub_path(&home, "collection.db"));
-    if bpm.truthy() {
-        let b = fmt_g(&bpm)?;
-        note += &format!("\n  Note: Traktor has the {b} BPM view loaded, so its Genre/Colour/Comment show {b} BPM values, not these");
+    Ok((format!("Library: normal, each track at its own tempo ({})\n  Note: Traktor has the {b} BPM view loaded, so its \
+                 Genre/Colour/Comment show {b} BPM values, not these", sub_path(home, "collection.db")), None))
+}
+
+/// type(v).__name__ of a JSON value as json.loads gives it.
+fn py_type(v: &Json) -> &'static str {
+    match v {
+        Json::Null => "NoneType",
+        Json::Bool(_) => "bool",
+        Json::Int(_) => "int",
+        Json::Float(_) => "float",
+        Json::Str(_) => "str",
+        Json::List(_) => "list",
+        Json::Object(_) => "dict",
     }
-    Some((note, None))
 }
 
 /// The checks cli.main makes before a command starts any work, in its order.
@@ -336,6 +364,10 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let cmd = text(&ns, "cmd").to_string();
+    if cmd.is_empty() {
+        print!("{}", ap.format_help()); // cli.main's ap.print_help(): no command given
+        return ExitCode::SUCCESS;
+    }
     #[cfg(windows)]
     if !cmd.is_empty() && cmd != "web" {
         host::lower_priority();
@@ -343,8 +375,8 @@ fn main() -> ExitCode {
     if let Next::Stop(msg) = checks(&cmd, &ns) {
         if VIEW_CMDS.contains(&cmd.as_str()) || NATIVE_CMDS.contains(&cmd.as_str()) {
             match library_note(&cmd, &ns) {
-                Some((n, _)) => eprintln!("{n}"),
-                None => return hand_off(&prog, &args),
+                Ok((n, _)) => eprintln!("{n}"),
+                Err(e) => return native::said_exit(&e).unwrap_or(ExitCode::from(1)),
             }
         }
         host::exit_message(&msg);
@@ -357,14 +389,15 @@ fn main() -> ExitCode {
     }
     if std::env::var("DJTA_NATIVE").map_or(true, |v| v != "0") {
         let with_note = VIEW_CMDS.contains(&cmd.as_str()) || NATIVE_CMDS.contains(&cmd.as_str());
-        let note = if with_note { library_note(&cmd, &ns) } else { None };
-        if !with_note || note.is_some() {
-            if let Some(bpm) = note.as_ref().and_then(|n| n.1) {
-                native::use_view(bpm);
-            }
-            if let Some(code) = native::run(&cmd, &ns, note.as_ref().map(|n| n.0.as_str())) {
-                return code;
-            }
+        let note = match with_note.then(|| library_note(&cmd, &ns)).transpose() {
+            Ok(n) => n,
+            Err(e) => return native::said_exit(&e).unwrap_or(ExitCode::from(1)),
+        };
+        if let Some(bpm) = note.as_ref().and_then(|n| n.1) {
+            native::use_view(bpm);
+        }
+        if let Some(code) = native::run(&cmd, &ns, note.as_ref().map(|n| n.0.as_str())) {
+            return code;
         }
     }
     hand_off(&prog, &args)
@@ -372,6 +405,8 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
+    use super::{note_in, sub_path};
+
     #[test]
     fn non_utf8_argument_refused_not_mangled() {
         use std::ffi::OsString;
@@ -383,6 +418,55 @@ mod tests {
         assert_eq!(super::text_args(ok.clone().into_iter()).unwrap(), ["scan", "/music/café.mp3"]);
         let got = super::text_args(ok.into_iter().chain([bad])).unwrap_err();
         assert!(got.contains('\u{FFFD}'), "{got}");
+    }
+
+    /// P4 of stage 15-9: a tempo-loaded.json that can't be read is said, never handed to Python.
+    #[test]
+    fn library_note_of_each_state_file() {
+        let dir = std::env::temp_dir().join(format!("djta-note-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let home = dir.to_string_lossy().into_owned();
+        let state = sub_path(&home, "tempo-loaded.json");
+        let db = sub_path(&home, "collection.db");
+        let said = |view: bool| match note_in(&home, view) {
+            Ok((n, b)) => format!("{n} | {b:?}"),
+            Err(e) => match crate::fail::said(&e) {
+                crate::fail::Said::Line(l) | crate::fail::Said::Exit(l) => l,
+                x => panic!("{x:?}"),
+            },
+        };
+        let normal = format!("Library: normal, each track at its own tempo ({db})");
+        assert_eq!(said(true), format!("{normal} | None")); // no file
+        let cases: &[(&[u8], &str)] = &[
+            (b"{}", "normal"),
+            (br#"{"bpm": 0}"#, "normal"),
+            (br#"{"bpm": null}"#, "normal"),
+            (b"\xff{}", "UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte"),
+            (b"", "json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)"),
+            (b"{\"bpm\": 145,}", "json.decoder.JSONDecodeError: Expecting property name enclosed in double quotes: line 1 column 13 (char 12)"),
+            (b"[145]", "AttributeError: 'list' object has no attribute 'get'"),
+            (b"null", "AttributeError: 'NoneType' object has no attribute 'get'"),
+        ];
+        for (bytes, want) in cases {
+            std::fs::write(&state, bytes).unwrap();
+            let want = if *want == "normal" { format!("{normal} | None") } else { want.to_string() };
+            assert_eq!(said(true), want, "{}", String::from_utf8_lossy(bytes));
+        }
+        for bad in [r#""145""#, "true", "Infinity", "NaN", "[1]", r#"{"a": 1}"#] {
+            std::fs::write(&state, format!(r#"{{"bpm": {bad}}}"#)).unwrap();
+            let l = said(false);
+            assert!(l.starts_with(&format!("ValueError: {state} says a tempo view of ")) && l.ends_with("on the Tempo view tab"), "{l}");
+        }
+        std::fs::write(&state, r#"{"bpm": 145.0}"#).unwrap();
+        let view = sub_path(&home, "at-145");
+        assert_eq!(said(true), format!("Library: 145 BPM tempo view, loaded in Traktor ({view}). Add --native for each track at its own tempo | Some(145.0)"));
+        assert_eq!(said(false), format!("{normal}\n  Note: Traktor has the 145 BPM view loaded, so its Genre/Colour/Comment show 145 BPM values, not these | None"));
+        std::fs::remove_file(&state).unwrap();
+        std::fs::create_dir(&state).unwrap(); // a folder where the file goes: open()'s error
+        let r = crate::argparse::py_repr(&state);
+        assert!(said(true) == format!("IsADirectoryError: [Errno 21] Is a directory: {r}") || cfg!(windows), "{}", said(true));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

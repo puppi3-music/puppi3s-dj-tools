@@ -89,14 +89,19 @@ pub fn run(cmd: &str, ns: &Namespace, note: Option<&str>) -> Option<ExitCode> {
     }
     match r {
         Ok(Done::Code(c)) => Some(c),
-        Err(e) => match crate::fail::said(&e) {
-            Said::Gap => None,
-            Said::Exit(msg) | Said::Line(msg) => {
-                host::exit_message(&msg);
-                Some(ExitCode::from(1))
-            }
-            Said::Interrupted => host::exit_interrupted(),
-        },
+        Err(e) => said_exit(&e),
+    }
+}
+
+/// An error said (fail.rs) and the exit code 1, or None for a class C case (the hand-off).
+pub fn said_exit(e: &Error) -> Option<ExitCode> {
+    match crate::fail::said(e) {
+        Said::Gap => None,
+        Said::Exit(msg) | Said::Line(msg) => {
+            host::exit_message(&msg);
+            Some(ExitCode::from(1))
+        }
+        Said::Interrupted => host::exit_interrupted(),
     }
 }
 
@@ -2136,7 +2141,7 @@ mod colors;
 mod genretrain;
 
 #[path = "clips.rs"]
-mod clips;
+pub(crate) mod clips;
 
 #[path = "webread.rs"]
 pub(crate) mod webread;

@@ -76,7 +76,7 @@ pub(super) fn strerror(no: i32) -> String {
 }
 
 /// str(OSError(...)) as open/rename/unlink raise it: "[Errno 2] No such file or directory: 'p'" (-> 'q').
-pub(super) fn os_text(e: &std::io::Error, path: &str, path2: Option<&str>) -> String {
+pub(crate) fn os_text(e: &std::io::Error, path: &str, path2: Option<&str>) -> String {
     match e.raw_os_error() {
         Some(no) => {
             let mut s = format!("[Errno {no}] {}: {}", strerror(no), py_repr(path));
