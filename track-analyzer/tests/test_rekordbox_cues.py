@@ -145,7 +145,7 @@ def test_copies_hot_cues_from_traktor_into_free_slots(rb, monkeypatch):
 def test_write_cues_steps_over_a_cue_with_no_time(rb, tmp_path, monkeypatch, python):
     """A djmdCue row with InMsec NULL on a planned track: write_cues used to raise (None + shift) while looking for
     the cue to move (docs/notes/bugs.md). Both sides: pyrekordbox, and crates/library's session."""
-    db = make_master_db(tmp_path / "nul", [Path(rb["path"])], bpm=12000, cues=[
+    db = make_master_db(tmp_path / "notime", [Path(rb["path"])], bpm=12000, cues=[
         {"ContentID": "1", "InMsec": None, "OutMsec": -1, "Kind": 1, "Comment": "no time"},
         {"ContentID": "1", "InMsec": 2500, "OutMsec": -1, "Kind": 1, "Comment": "Drop"},
     ])

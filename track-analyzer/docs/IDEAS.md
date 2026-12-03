@@ -22,8 +22,6 @@ Step-by-step recipes are in [GUIDE.html](GUIDE.html#tasks) (`open docs/GUIDE.htm
 | Colour new tracks in Traktor in one step | `colors apply` | ✅ |
 | Find tracks by hype (1–10), filter by colour/BPM/key, underrated "gems" | `hype` | ✅ |
 | Hype score in Traktor's Comment | `hype --traktor` | ✅ |
-| Ask a local LLM (LM Studio / Open WebUI) about the collection | `serve` (MCP) | ✅ |
-| Mix suggestions: compatible key + BPM | via the LLM tools | ✅ |
 | Set planner: an arc of colour and hype with keys that mix, written as a Traktor playlist | `set` | ✅ |
 | Warm-up / peak / closing crates from colour and hype, as Traktor playlists | `crates` | ✅ |
 | Timeline of a DJ mix (genre per 2 min) | `analyze` on a file over 12 min | ✅ |
@@ -104,7 +102,7 @@ Step-by-step recipes are in [GUIDE.html](GUIDE.html#tasks) (`open docs/GUIDE.htm
 
 ### Platforms
 - ✅ **Windows.** Runs natively on Windows 10/11 x64, Traktor and Lexicon included (2026-11-02). Essentia is gone on every platform: decoding is current FFmpeg (PyAV), the signal processing is Rust, the models run on TensorFlow 2.15, all checked against Essentia track by track. The tests run on Windows and Linux on every push. Details: [WINDOWS.md](WINDOWS.md).
-- 💡 **Docker on Apple Silicon without emulation.** The image is amd64-only because Essentia had no Linux arm64 build. Essentia is replaced now, so a native arm64 image is possible: TensorFlow 2.15 has arm64 Linux wheels, and the Rust module would need a Linux arm64 build too, which would skip the emulation on Apple Silicon Macs.
+- 💡 **The Docker test image on Apple Silicon without emulation.** The image is amd64-only because Essentia had no Linux arm64 build. Essentia is replaced now, so a native arm64 image is possible: TensorFlow 2.15 has arm64 Linux wheels, and the Rust module would need a Linux arm64 build too, which would skip the emulation on Apple Silicon Macs.
 
 ## Findings from testing
 

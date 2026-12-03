@@ -1,0 +1,31 @@
+# One wheel build of the Rust module (dsp-wheels.yml): every Python version on this runner, for one target.
+name: Build a track-analyzer-dsp wheel
+description: maturin builds the wheels for one target and keeps them as the artifact <prefix><target>
+inputs:
+  target:
+    description: Rust target, e.g. x86_64-unknown-linux-gnu
+    required: true
+  artifact-prefix:
+    description: The artifact's name before the target
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: |
+          3.10
+          3.11
+          3.12
+    - uses: PyO3/maturin-action@v1
+      env:
+        MACOSX_DEPLOYMENT_TARGET: "11.0"
+      with:
+        working-directory: track-analyzer/dsp
+        target: ${{ inputs.target }}
+        manylinux: "2_28"
+        args: --release --out dist --find-interpreter
+    - uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-prefix }}${{ inputs.target }}
+        path: track-analyzer/dsp/dist/*.whl

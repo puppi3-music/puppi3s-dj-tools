@@ -5,6 +5,21 @@ module's builds, which installs download by themselves.
 
 ## Unreleased
 
+**Faster** (docs/SPEED.md, measured on a test collection of about 490 tracks against 1.5.0, same results on every
+track)
+- Everything from the first scan to a mix's tracklist in half the time: 1 h 29 min → 44 min.
+- Cue suggestions 17× faster (26 min → 1.5 min), keys 5×, a recorded mix with its tracklist 4.7×, the colour scale
+  2.5×, the beat-grid check 1.6×, the first scan 1.2×.
+
+**Removed**
+- The Docker image for running the app (compose's `app` service and `data-docker/`): use the launcher on Linux
+  too. The Docker test environment (`docker compose run --rm test`) stays. An old `data-docker/` folder is left
+  alone; its database and models can be moved to `data/`.
+- The MCP server for local LLMs (`serve`, and running the app with no command; that now prints the help). The `mcp`
+  package and its dependencies are gone from the install; the web page's Starlette and uvicorn are named directly.
+- Intel Macs: the app needs a Mac with Apple silicon (M1 or later). On an Intel Mac the launcher says so; keep
+  using 1.5 there.
+
 **Added**
 - Tracks tab: a file without artist or title tags (say, imported while Traktor's tag writing is off) shows your DJ
   app's name for it, marked as such, instead of its file name. **Write Traktor's names into N files…** (and the new
@@ -13,6 +28,8 @@ module's builds, which installs download by themselves.
 - `clips describe` and the mix's **Your editor's clips** card: clips someone else cut from the finished video are
   found in the recording by their sound. Each gets its video time, the track playing, LUFS, rise and energy, plus its
   own genre, moods and BPM; **Copy for posts** copies them as text. A clip that isn't found can be placed by hand.
+- `analyze --chapters`: the JSON also gets `soundcloud`, the same chapter lines counted from the audio's start (no
+  `--offset`), for an audio upload of the mix.
 - Tracks tab: right-click the column headers to show, hide and (by dragging a header) reorder columns. The new optional columns are the DJ app's own fields (Traktor: release, label, remixer, producer, mix, catalog no., comment, comment 2, rating, plays, last played, date added, release date, bitrate, size; Rekordbox: the same core fields plus composer, original artist, lyricist and sample rate) and the file name, folder, file type and loudness range. Every column sorts.
 - Tracks tab: a tempo view scanned before you added tracks says how many of your normal library's tracks it's
   missing, with buttons to show the normal library or scan the new tracks on Setup.
@@ -29,6 +46,8 @@ module's builds, which installs download by themselves.
 - Tracks tab: the key filter is now called **Key unsure: ours and Traktor's don't agree**.
 
 **Fixed**
+- A model download that stalled (the server stops sending) hung the models step for good. It now stops after 30 s
+  with less than 1 KB/s and tries again.
 - Writing Hype to Traktor skipped tracks whose file tags differ from Traktor's entry even when Traktor wrote the
   entry after the file last changed (a title renamed in Traktor, a key tagger's comment Traktor never took in).
   Those tags aren't waiting for Traktor to read them, so the entry is now marked up to date and gets its Hype.

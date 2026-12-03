@@ -241,3 +241,217 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
   Python).** `model_files._fetch`'s urllib fallback renamed whatever arrived to the model's name, and every later
   run took the truncated file as there ("ok"). Its size must now match Content-Length (and not be 0). Test:
   `tests/test_smalls_rust.py::test_cut_short_download_is_not_kept`.
+- **`-h` listed the hidden `clips-describe` as "==SUPPRESS==" (fixed 2026-11, stage 14-1; both sides).** cli.py
+  added it with `help=argparse.SUPPRESS`, and argparse 3.11 prints a subcommand's help marker literally. It's now
+  added without `help=`, so -h leaves it out of the list (it stays in the `{...}` choices; it's typed as
+  `clips describe`). The Rust CLI's spec is generated from cli.py's parser, so it has the fix too. Tests:
+  `tests/test_cli.py::test_hidden_clips_describe_is_not_listed_as_suppress`, crates/app's
+  `hidden_clips_describe_is_not_listed`.
+- **The `Library:` line printed twice (Rust CLI, stage 14-2).** A command the binary starts natively prints
+  pick_library's `Library: …` note first; when it then hands the run to Python (a case it doesn't cover), Python's
+  pick_library printed it again. The binary now sets DJTA_NOTE_SAID=1 for that hand-off and cli.pick_library skips
+  the line (still switching to a tempo view where it would), popping the variable so nothing it starts inherits it.
+  Test: `tests/test_cli.py::test_library_note_said_once_when_rust_hands_over`.
+- **`hype` raised KeyError on a hand hype for a track gone from the library (fixed 2026-11, stage 14-2; both
+  sides).** hype.compute put every hand-set hype from the manual table over the scores, also for a path no longer in
+  `tracks` (moved or deleted after `edit --hype`), and find then looked that path up in the library's rows. Only
+  paths still in the library take their hand value now. Test:
+  `tests/test_traktor_write.py::test_hype_hand_value_for_a_gone_track`.
+- **`crates --limit` below 0 showed the wrong tracks and count (fixed 2026-11, stage 14-2; both sides).**
+  crates_text sliced `tracks[:limit]`, so `--limit -3` showed all but the last 3 and then said "… and count+3
+  more". A negative limit shows none now, and the "… and N more" line counts the tracks not shown. Test:
+  `tests/test_traktor_write.py::test_crates_text_negative_limit_shows_none`.
+- **`tempo report --limit` below 0 showed all but the last tracks (fixed 2026-11, stage 14-2; both sides).** report
+  sliced every list with `[:limit]` (and `most_common(limit)`), so `--limit -2` listed everything except the last 2
+  genre changes and turns. A negative limit shows none now, as `crates --limit`. Test:
+  `tests/test_tempo_lexicon_rs.py::test_report_negative_limit_shows_none`.
+- **`sync --undo` stopped at a crates step that wrote (fixed 2026-11, stage 14-2; both sides).** The crates step
+  backs up with setplan's prefix (`collection.nml.before-set-…`), but the undo restored traktor's newest
+  `before-track-analyzer-` backup, so it put back the wrong file and stopped with "Undo stopped: restored …,
+  expected the sync's …". A crates step restores setplan's backup now (traktor.undo takes the prefix). Test:
+  `tests/test_sync.py::test_undo_puts_back_the_crates`.
+- **The sync's text called a cues or grids step that ran "skipped" (fixed 2026-11, stage 14-2; both sides).**
+  Those steps list the tracks they left alone under `skipped`, and sync.text took any `skipped` key as the step
+  being skipped: "cues: skipped ([])", or "grids: skipped (['… beat grid changed …'])" after a grid write. Only a
+  str `skipped` (the step's SystemExit) is a skip now, as the page already read it. Test:
+  `tests/test_sync.py::test_text_tells_a_step_that_ran_from_a_skipped_one`.
+- **A copy with --nml (or --db) checked the free hot-cue slots of the chosen library (fixed 2026-11, stage 14-2;
+  both sides).** cues.other_app_plans read the chosen app's cues with `grids(ungridded=True)`, which ignores the
+  `--nml` / `--db` given: `sync --copy --nml other.nml` put Rekordbox's cues into slots measured on the Setup
+  tab's collection, so a cue could land on a slot that's taken in the one written (or one free there was left
+  out). The plans now read the library given. Test:
+  `tests/test_sync.py::test_copy_cues_count_the_free_slots_of_the_collection_given`.
+- **A sync's samples or copy step said "already in" when the library wasn't found (fixed 2026-11, stage 14-2; both
+  sides).** sync._samples, _copy_tracks and _copy_samples reworded every SystemExit from sync_tracks as "every …
+  is already in …", so a collection.nml or master.db gone (or any other reason sync_tracks stopped) read as
+  nothing to add. Only trackfiles.NothingToSync (nothing to add or relink) is reworded now; the rest says what it
+  is. Test: `tests/test_sync.py::test_samples_and_copy_say_when_the_library_is_gone`.
+- **Rekordbox backups sorted by name (fixed 2026-11, stage 14-2; both sides).** Writes within one second get
+  `<stamp>`, `<stamp>-2`, … and _backups / the prune sorted by name, which puts `-10` before `-2`: from ten writes
+  in a second on, undo restored the wrong backup ("changed since" or "Undo stopped") and the prune deleted newer
+  ones. They sort by stamp, then n (rekordbox._backup_order, rbwrite::backup_order). Test:
+  `tests/test_sync.py::test_rekordbox_backups_in_time_order`.
+- **`set` / `crates --playlist` read Traktor's playlists with Rekordbox chosen (fixed 2026-11, stage 14-2; both
+  sides).** setplan.playlist_paths always parsed Traktor's collection.nml, so in Rekordbox mode the filter used a
+  stale Traktor playlist of that name, or stopped with "Traktor collection not found" when there was none. It reads
+  Rekordbox's playlists now (rekordbox.playlists: any folder but this app's own, empty ones left out; the name in
+  any case). Test: `tests/test_rekordbox_sets.py::test_playlist_filter_reads_rekordbox`.
+- **`keys --show` with a negative number crashed (2026-11-30, stage 14-3a-1, fixed on both sides).** Since stage
+  13-6 the report goes through Rust, whose `show` is unsigned: `keys --show -2` stopped with "OverflowError: can't
+  convert negative int to unsigned" after the backfill had run (the older Python slice `least[:-2]` would have
+  hidden the two most confident instead). A negative `--show` now lists no tracks, in keys.report and in the
+  binary. Test: `tests/test_edits_rust.py::test_report_negative_show_lists_none`.
+- **`cues show` on a file that can't be decoded crashed with a traceback (2026-11-30, stage 14-3a-3, fixed on both
+  sides).** `show` measures a track's bars when they aren't cached; an undecodable file raised out of it (an MP3:
+  "ValueError: can't open …", while `cues scan` lists the same file as an error line), and a junk .flac, which FFmpeg
+  opens and finds no audio in (no samples, rate 0), died in `_on_traktor_time` with "ZeroDivisionError: float
+  division by zero". No audio decoded is now "ValueError: can't open <path>: no audio in it" (cues._spectra,
+  WaveSource, cues.rs traktor_time), and `show` answers "Couldn't listen to <file>: <error>" (SystemExit) instead
+  of a traceback. Test: `tests/test_cues_show.py::test_show_unreadable_file`; the binary in check_native's `cues`
+  group (`cues show` on a junk .flac).
+- **`colors train` saved each disagreement's gap as a numpy float (2026-11-30, stage 14-3b-2, fixed on both
+  sides).** `round(abs(float(ps) - a), 2)` with `a` from the numpy array of your colours is an np.float64, so the
+  bundle (my_colors.json) tagged every gap `{"__np__": "<f8", "value": …}` while the position beside it was a plain
+  number. Both read the same, but the file depended on numpy's types. The gap is a plain float now
+  (colors._disagreements); the binary writes it as one. Test:
+  `tests/test_model_switches.py::test_disagreements_are_plain_numbers`; the binary in check_native's `colortrain`
+  group (each train's bundle compared).
+- **`colors explain` placed History plays by the history file's collection order, not by when they were played
+  (2026-11-30, stage 14-3b-3, fixed on both sides).** "Where in a set" read each Traktor History file's COLLECTION
+  entries and sorted them by EXTENDEDDATA's start, but those entries never carry EXTENDEDDATA (0 of 2459 on the test
+  collection): every session fell back to the order Traktor lists the tracks in, each track once, previews counted.
+  On the test collection that showed 56% of Magenta plays in a set's first third; read by play time it is 35%. The
+  plays now come from the HISTORY playlist's entries by their start (date, then time), public plays only, a track
+  repeated back to back once, as setplan's learned arc reads them (colors._history_colours,
+  colorexplain::history_colours). Test: `tests/test_colour_explain.py::test_history_plays_in_play_order` (the binary's
+  unit test reads the same file); the binary in check_native's `colexplain` group.
+- **The `native` gate's `tags` group untagged the real library (fixed 2026-11-30, a gate bug, not the app's).**
+  Its mini-library copies of data/ kept collection.db's `original_tags` rows with the real files' paths, so the
+  group's `untag` (no folder: every saved row) put the pre-tool genre/BPM/key back into the real files on every run
+  (412 files, same size, new mtime; the morning's "412 files rewritten" was this). `_home` now keeps only the copied
+  tracks' rows, under their copies' paths, and every gate run compares the real library's files (size and mtime)
+  before and after and fails if one changed (`_real_files`). Any new gate copying collection.db: map or drop every
+  path-holding table, not just `tracks`.
+- **`analyze --out` into a folder that doesn't exist crashed** (fixed 2026-11-30, both sides): the `.part` file was
+  written before anything made the folder, so a new folder ended in a FileNotFoundError traceback after the whole
+  analysis. The folder is made first now, as scan's `--csv` does (`tests/test_cli.py::test_analyze_out_makes_its_folder`;
+  the Rust side: the `native` gate's `analyze` group).
+- **`analyze --tracklist` crashed after the whole analysis when one track played** (fixed 2026-11-30, both sides):
+  `standalone.find` gives None for a tracklist of under 2 tracks heard, and `_standalone_steps` called `.get` on it
+  (AttributeError). None is kept as the result's `standalone` (as before) and the timestamps step skips it
+  (`tests/test_cli.py::test_one_track_mix_keeps_going`; the Rust side: the `native` gate's `mix` group).
+- **A bad `analyze --offset` stopped the run only after the analysis** (fixed 2026-11-30, both sides): `--offset` was
+  read after an hour-long mix had been analysed, so a typo threw the work away. It is read before anything is decoded
+  now, for any file (`tests/test_cli.py::test_bad_offset_stops_first`; the Rust side: the `mix` gate group).
+- **Demucs gave different stems for the same loop on every run** (fixed 2026-12-01, stage 8b, both sides): the loop
+  parts and `analyze --standalone-separate` called `apply_model(..., shifts=1)`, and Demucs then moves the input by a
+  random 0-0.5 s (unseeded `random.randint`) before separating, so a loop's per-beat levels, and at the edges its
+  label, could change between runs. One shift averages nothing, so it is `shifts=0` now, in one helper both callers
+  use (`cues.demucs_stems`); the cached `parts` rows stay (they are within that run-to-run spread). Test:
+  `tests/test_demucs.py::test_same_stems_every_run`; the Rust side (ONNX) has no random shift.
+- Rust rewrite stage 14-3c-3c: `rekordbox.histories` set each play's length before leaving out the rows without a
+  start time (`created_at`), so a play whose next row had none got 0 seconds (and the play before a last row without
+  one never got its 420 s): `analyze --tracklist` with Rekordbox chosen never placed it. The plays without a start are
+  left out first now, on both sides (`library::mixes::rb_histories`). Test:
+  `tests/test_rekordbox_sets.py::test_history_play_before_a_row_without_a_time`.
+- Rust rewrite stage 14-3c-3c: `rekordbox.key_camelot` told minor from major by `group(3).lower() in ("m", "min",
+  "minor")`, but the pattern matches with re.I, which also takes "İ" and "ı" for "i", and "İ".lower() is two
+  characters: a key name "Amİn" was read as A major (11B). It goes by which word matched now (`ma…` is major), on both
+  sides (`library::rekordbox::key_camelot`). Test: `tests/test_rekordbox_sets.py::test_key_camelot_folded_minor`.
+- Rust rewrite stage 14-3c-4: `train` let what the examples lack reach the terminal as a Python traceback: fewer than
+  2 genres, no example readable, too few scanned tracks besides them (mygenres.train's ValueError) and a folder that
+  isn't one (NotADirectoryError). cli.py's branch says the message and exits 1 now, as the binary does
+  (`genretrain.rs`). Test: `tests/test_mygenres.py::test_cli_says_what_the_examples_lack_without_a_traceback`.
+- Rust rewrite stage 14-3d: `clips describe` on a clip with no audio track (or a recording ffmpeg can't read) ended in
+  a Python traceback (clipdesc.decode's ValueError). decode raises `SoundError` now and main says
+  "clips describe: can't read the sound of …" and exits 1; crates/py's clipdesc_main and the binary (`clips.rs`) the
+  same. Test: `tests/test_clipdesc_main.py::test_a_clip_with_no_sound_is_a_message`; gate group `clips` (silent.mp4).
+- Rust rewrite stage 14-4b: the page's Undo after writing cues (`/api/cues/undo`, web.undo_write) always called
+  `traktor.undo()`, also with Rekordbox chosen: after a cue write into master.db it put back Traktor's collection.nml
+  from its last backup (or failed) and left master.db as written. It undoes the chosen app's library now, as
+  gridfix.undo_write does, on both sides (`webwrite.rs` app_undo). Test:
+  `tests/test_rekordbox_grids.py::test_page_undo_puts_back_rekordbox`; gate group `webwrite` (the Rekordbox part).
+- Rust rewrite stage 14-4d: a page job whose program couldn't be started (`jobs._launch`: Popen raising, e.g. brew
+  removed since the Setup tab looked) was recorded as running before the start was tried, so the job stayed
+  "running" with no process, every write route and job refused "Busy with: …" and only restarting the page freed it.
+  The process is started first now, on both sides (`webjobs.rs` launch). Test:
+  `tests/test_jobs.py::test_a_job_that_wont_start_leaves_the_page_free`.
+- Rust rewrite stage 14-4d (binary only): `analyze` on a file the decoder can't open reported
+  `RuntimeError: Audio(Other("can't open …"))`, a Rust debug string, where Python's `_av_decode` raises
+  `ValueError: can't open …` (and FileNotFoundError for a missing file); the page's job showed that string as the
+  error. `analyze.rs` maps the decoder's errors as crates/py's `audio_err` does. Gate group `webjobs` (two queued
+  mixes that aren't audio).
+- Rust rewrite stage 14-5 (binary only): `colors::read_traktor_colors` always read Traktor's collection.nml, where
+  Python's `colors.read_traktor_colors` reads Rekordbox's master.db when Rekordbox is chosen. With Rekordbox chosen
+  the page's guessed-colour marks (`/api/tracks`, `/api/colours/accept`'s `still_guessed`) were counted from
+  Traktor's colours. It reads the chosen app's now (`colors.rs` rb_colours). Gate group `webwrite` (the Rekordbox
+  part: /api/tracks, /api/colours/accept, /api/to-learn, /api/setup).
+- Rust rewrite stage 14-6d (both sides): an update writes each file through a temporary file and a rename, which
+  Windows refuses for a running program. Once the launcher runs the binary, a release changing
+  `bin/windows-x86_64/dj-track-analyzer.exe` would have failed halfway (and been put back) every time. `update._replace`
+  and `appcmds.rs` `replace` now move the running file aside to `<name>.old` and retry. Tests:
+  test_update.py `test_a_running_program_is_moved_aside_on_windows`, appcmds.rs `a_running_program_is_moved_aside`
+  (Windows only, run by CI).
+- Rust rewrite, the 2.0 benchmark (binary only): the Rust `cues` read and wrote cache.db's `bars` and `wave`
+  tables without making them first, where Python's `cues._bars_db()` runs `CREATE TABLE IF NOT EXISTS` for both
+  before every use (Rust made them only on the grids path). On a fresh data folder `cues scan` raised `no such
+  table: bars` and, like any error in a native command, went to Python whole, which hid it. Every bars/wave use
+  now goes through `grids::with_bars_db`. Found by scripts/bench.py, whose new side can't reach Python. Test:
+  tests/test_cues_scan_fresh.py (the binary with no Python on a fresh data folder).
+- Rust rewrite, the 2.0 benchmark (binary only): `media::resolve_audio` resolved the path with `canonicalize()`,
+  which is realpath(3): on macOS it spells each name as the disk stores it, so an accented file (stored decomposed)
+  came back decomposed. Python's `Path.resolve()` keeps the spelling given. The binary's scan and `analyze` saved
+  `emb`/`deep` under the decomposed path's key while collection.db holds the composed one, so every later lookup
+  missed: hype left those tracks out (12 of 492 with none, 19 more ranked one or more lower), and `colors train`
+  found deep-pass work and went to Python. It uses `pathpy::posix_realpath` (Python's realpath) now, outside
+  Windows. Stage 13's full-scan gate compared collection.db and the CSV, not cache.db, so it missed this. Test:
+  media.rs `resolve_audio_keeps_the_spelling_given` (macOS).
+- **Data of another shape crashed with a traceback** (fixed 2026-12-01, stage 15-3, Rust only): a settings.json,
+  collection.db, cache row, model file or request value of a type the app doesn't write made Python print a
+  traceback (often a TypeError or KeyError that says nothing useful). The binary now prints one line, Python's
+  exception type with what was wrong and where (`ValueError: a stored value of a type or shape this version doesn't
+  write (file:line)`), and exits 1; the page shows it as its error. Don't let a new reader `unwrap` or hand such a
+  value on: return `fail::bad_value()` (or `shape()`, `nan()`, `internal()`). Test: crates/app fail.rs `tests`.
+
+- **`cues train` crashed when your loops were under half a bar** (fixed 2026-12-02, stage 15-4a, Rust only): the
+  suggested loop length was the most common of your loops' lengths rounded to whole bars, so a 1/4-bar loop counted
+  as 0 bars and `loopability(F, 0)` raised IndexError. A loop under half a bar now counts as 1 bar. Test: cuetrain.rs
+  `loops_under_half_a_bar_count_as_one`.
+- **masterPlaylists6.xml saved in the locale's encoding on Windows** (fixed 2026-12-02, stage 15-4a, Rust only):
+  pyrekordbox writes the file with `open(path, "w")`, so on Windows a playlist name outside ASCII went out as cp1252
+  under an `encoding="utf-8"` declaration (or failed with UnicodeEncodeError), and Rekordbox and the next read saw
+  garbage. The binary saves UTF-8 on every system. Test: rbwrite.rs `playlist_xml_as_elementtree_reads_it` (the
+  reader and writer with non-ASCII text).
+- **A name that isn't UTF-8 (Linux) failed `scan` only after analysing it** (fixed 2026-12-02, stage 15-4b, Rust
+  only): Python carries such names as surrogates, analyses the file, then fails storing it in collection.db
+  (UnicodeEncodeError, a traceback, the files before it stored). The binary stops before the first analysis with
+  Python's error line and the file's name ("… (…/d\udce9/x.mp3: a name that isn't UTF-8; rename it to use it)").
+  The same message where Python fails later anyway (the Setup tab's newest Traktor backup, which the page's JSON
+  can't hold; `train`'s report in a UTF-8 locale whose stdout is strict, after the model was saved) and where the
+  binary doesn't carry the name (Traktor's own folder or a history file, a genre folder or playlist: these go on in
+  Python). Names Python skips (not audio, hidden, not matching) are skipped. Tests: pathpy.rs
+  `surrogateescape_like_python`, `link_target_not_utf8` (Linux), and the Linux gate (dsp/check_native_linux.py).
+- **The Setup tab's "undo the last sync" read its record in the locale's encoding on Windows** (fixed 2026-12-02,
+  stage 15-4c, Rust only): `jobs._sync_undoable` read `sync-last.json` / `copy-last.json` with `read_text()`, the
+  ANSI code page there, so a record holding a character whose UTF-8 bytes that code page lacks (cp1252 has no 0x81,
+  e.g. "Á") read as "nothing to undo". sync.py writes the record as ASCII, so only an edited record met it. The
+  binary reads it as UTF-8 everywhere. Test: jobs.rs `sync_record_read_as_utf8`.
+- **An answer to "Is Traktor closed?" that isn't UTF-8 gave a traceback** (fixed 2026-12-02, stage 15-4d, Rust
+  only): traktor.check_closed read the terminal's answer with `sys.stdin.readline()`, which raised
+  UnicodeDecodeError on bytes the locale's encoding can't decode. The binary takes it as a no (ConfirmClosed, as for
+  any other answer). Test: tk.rs `closed_answer_like_python`.
+- **Arguments that aren't UTF-8 (Rust binary)**: main.rs read argv with `to_string_lossy`, so a path argument with
+  bytes that aren't UTF-8 (Linux/macOS) or a lone UTF-16 surrogate (Windows) was silently turned into a different
+  path. The binary now stops with exit 2 and names the argument. Test: main.rs `non_utf8_argument_refused_not_mangled`.
+- **A tempo view's scan brought back the old tempo's analysis (Python, fixed in Rust only)**: with one worker,
+  `tempo scan` ran the analysis in its own process, where analysis.STRETCH held the view's *previous* source BPMs. A
+  file whose tags and Traktor BPM both changed missed its cache key, and the key recovery (stretched length over that
+  old ratio) matched the old stretch's cached row: the track kept the analysis at its old tempo. The binary's job
+  carries this run's ratio (view BPM / new source BPM). Test: tempscan.rs `recovery_ratio_is_this_runs_stretch`.
+- **`tempo scan` with no BPM anywhere (Python, fixed in Rust only)**: when no scanned track had a BPM (Traktor's, set
+  by hand or measured), the tempo-change line took min() of nothing and the scan stopped with ValueError. The binary
+  says "0 tracks, played at N BPM." and goes on. Test: tempscan.rs `tempo_line_like_python_and_without_tracks`.
+- **A stalled model download hung `setup` for good (Python, fixed in Rust only)**: `_fetch`'s curl had a connect
+  timeout but no stall limit, so a server that connected and then sent nothing (essentia.upf.edu, seen 2026-12-03)
+  left "Download the models" waiting forever. curl now drops a transfer slower than 1 KB/s for 30 s and its retries
+  resume the `.part`. Test: model_files.rs `curl_drops_a_stalled_download`; check_smalls.py's Python side adds the flags.

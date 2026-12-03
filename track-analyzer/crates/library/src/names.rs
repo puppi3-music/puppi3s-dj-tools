@@ -12,7 +12,7 @@ pub const FIELDS: [&str; 2] = ["artist", "title"];
 
 /// `Path(p).stem` (POSIX).
 pub fn stem(p: &str) -> Result<String> {
-    let name = pp::name(p, false)?;
+    let name = pp::name(p, pp::WIN)?;
     Ok(match name.rfind('.') {
         Some(i) if i > 0 && i < name.len() - 1 => name[..i].to_string(),
         _ => name,

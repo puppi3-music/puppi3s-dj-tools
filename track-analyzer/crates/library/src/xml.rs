@@ -1,6 +1,6 @@
 //! collection.nml as `xml.etree.ElementTree` sees it: the elements and their attributes as expat reports them
 //! (line ends made "\n", tabs and newlines in attribute values made spaces, the five entities and character
-//! references), and the well-formedness checks expat makes. What the app's NML never has is left to Python
+//! references), and the well-formedness checks expat makes. What the app's NML never has is a message
 //! (`Unsupported`): a DOCTYPE, an encoding other than UTF-8, non-ASCII or namespaced names.
 
 use std::fmt;
@@ -9,7 +9,7 @@ use std::fmt;
 pub enum XmlError {
     /// expat would raise ParseError (message close to expat's, not the same).
     Parse(String),
-    /// outside what this reader does: let Python's ElementTree answer.
+    /// outside what this reader does: a message saying so.
     Unsupported(String),
 }
 
@@ -99,9 +99,9 @@ impl<'a> P<'a> {
             if c.is_ascii_alphabetic() || c == b'_' || (!start && (c.is_ascii_digit() || c == b'.' || c == b'-')) {
                 self.i += 1;
             } else if c == b':' {
-                return Err(XmlError::Unsupported("a namespaced name".into()));
+                return Err(XmlError::Unsupported("XML with a namespaced name: this version doesn't read it".into()));
             } else if c >= 0x80 {
-                return Err(XmlError::Unsupported("a non-ASCII name".into()));
+                return Err(XmlError::Unsupported("XML with a non-ASCII element or attribute name: this version doesn't read it".into()));
             } else {
                 break;
             }
@@ -283,7 +283,7 @@ impl<'a> P<'a> {
                 }
                 let an = self.name()?;
                 if an == "xmlns" || an.starts_with("xmlns") && an.len() == 5 {
-                    return Err(XmlError::Unsupported("a namespace declaration".into()));
+                    return Err(XmlError::Unsupported("XML with a namespace declaration: this version doesn't read it".into()));
                 }
                 self.space();
                 if !self.starts("=") {
@@ -345,7 +345,7 @@ pub fn parse(bytes: &[u8]) -> Result<Doc, XmlError> {
     if b.starts_with(b"\xEF\xBB\xBF") {
         b = &b[3..];
     } else if b.starts_with(b"\xFE\xFF") || b.starts_with(b"\xFF\xFE") || b.starts_with(b"\0") || b.get(1) == Some(&0) {
-        return Err(XmlError::Unsupported("UTF-16".into()));
+        return Err(XmlError::Unsupported("XML in UTF-16: this version reads UTF-8 only".into()));
     }
     // the declared encoding first: a file in another one isn't UTF-8 either
     if b.starts_with(b"<?xml") {
@@ -354,7 +354,7 @@ pub fn parse(bytes: &[u8]) -> Result<Doc, XmlError> {
             let v = e.trim_start_matches([' ', '=', '\t', '\n', '\r']).trim_start_matches(['"', '\'']);
             let v = v.split(['"', '\'']).next().unwrap_or("").to_ascii_lowercase();
             if v != "utf-8" && v != "utf8" {
-                return Err(XmlError::Unsupported(format!("encoding {v}")));
+                return Err(XmlError::Unsupported(format!("XML in encoding {v}: this version reads UTF-8 only")));
             }
         }
     }
@@ -378,14 +378,14 @@ pub fn parse(bytes: &[u8]) -> Result<Doc, XmlError> {
         let Some(k) = s.find("?>") else { return p.err("unclosed token") };
         let decl = &s[5..k];
         if !decl.trim_start().starts_with("version") {
-            return Err(XmlError::Unsupported("an XML declaration without version first".into()));
+            return Err(XmlError::Unsupported("an XML declaration without version first: this version doesn't read it".into()));
         }
         p.chars_ok(decl)?;
         p.i = k + 2;
     }
     p.misc()?;
     if p.starts("<!DOCTYPE") {
-        return Err(XmlError::Unsupported("a DOCTYPE".into()));
+        return Err(XmlError::Unsupported("XML with a DOCTYPE: this version doesn't read it".into()));
     }
     if p.i >= p.b.len() {
         return p.err("no element found");

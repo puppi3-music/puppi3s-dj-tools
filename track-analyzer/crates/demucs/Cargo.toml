@@ -1,0 +1,16 @@
+# Demucs htdemucs (docs/RUST.md stage 8b, 14-3c-3b): the network's core as ONNX on ONNX Runtime (`ort`, fp32;
+# CoreML on macOS, the CPU elsewhere), with what HTDemucs.forward and apply_model do around it in Rust: _spec/_ispec,
+# the 7.8 s chunks with their triangle weights, and julius.resample_frac for files not at 44.1 kHz.
+[package]
+name = "demucs"
+version = "0.5.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[dependencies]
+realfft = "=3.5.0"
+ort = { version = "=2.0.0-rc.11", default-features = false, features = ["std", "download-binaries", "tls-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+ort = { version = "=2.0.0-rc.11", default-features = false, features = ["std", "download-binaries", "tls-native", "coreml"] }

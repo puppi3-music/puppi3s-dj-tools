@@ -7,6 +7,7 @@ use crate::pathpy::{self as pp, expanduser, path_str};
 use crate::py;
 use crate::traktor::{Error, Result};
 use std::cmp::Ordering;
+use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use store::pyjson::Json;
 use store::settings;
@@ -45,29 +46,9 @@ pub fn app(file: &Path) -> Result<String> {
     })
 }
 
-/// `repr(s)` of a str with only ASCII in it (others: Python's).
+/// `repr(s)` of a str (tags::util::py_repr_str: Python 3.11's printable table).
 pub(crate) fn repr(s: &str) -> Result<String> {
-    if !s.is_ascii() {
-        return Err(Error::Unsupported("repr of non-ASCII".into()));
-    }
-    let q = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
-    let mut out = String::from(q);
-    for c in s.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c == q => {
-                out.push('\\');
-                out.push(c);
-            }
-            c if (' '..='~').contains(&c) => out.push(c),
-            c => out.push_str(&format!("\\x{:02x}", c as u32)),
-        }
-    }
-    out.push(q);
-    Ok(out)
+    Ok(tags::util::py_repr_str(s))
 }
 
 /// `library.choose_app(name)`.
@@ -109,9 +90,12 @@ fn known_documents() -> Result<Option<String>> {
             while *out.add(n) != 0 {
                 n += 1;
             }
-            String::from_utf16(std::slice::from_raw_parts(out, n))
-                .map(Some)
-                .map_err(|_| Error::Unsupported("a Documents path with a lone surrogate".into()))
+            let w = std::slice::from_raw_parts(out, n);
+            // a lone surrogate: Python carries it on; the binary stops with the name (as 15-4b's Traktor folder)
+            String::from_utf16(w).map(Some).or_else(|_| {
+                use std::os::windows::ffi::OsStringExt;
+                pp::not_utf8(&OsString::from_wide(w))
+            })
         };
         CoTaskMemFree(out as *mut c_void);
         r
@@ -137,7 +121,7 @@ pub fn documents_dirs() -> Result<Vec<String>> {
         }
         for k in ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"] {
             if let Some(v) = std::env::var_os(k).filter(|v| !v.is_empty()) {
-                let v = v.into_string().map_err(|_| Error::Unsupported("an environment value that isn't UTF-8".into()))?;
+                let v = v.into_string().or_else(|v| pp::not_utf8(&v))?;
                 let p = pp::path_join(&v, "Documents", WIN)?;
                 dirs.push((p.clone(), p));
             }
@@ -147,55 +131,122 @@ pub fn documents_dirs() -> Result<Vec<String>> {
     Ok(dirs.into_iter().filter(|(k, _)| seen.insert(pp::normcase(k, WIN))).map(|(_, p)| p).collect())
 }
 
-/// glob's `_iterdir`: the names in `dir` (only folders with `dironly`), none on an error.
-fn list_dir(dir: &str, dironly: bool) -> Result<Vec<String>> {
-    let Ok(rd) = std::fs::read_dir(if dir.is_empty() { "." } else { dir }) else { return Ok(vec![]) };
+/// glob's `_iterdir`: the names in `dir` (only folders with `dironly`), none on an error. Names that aren't UTF-8
+/// are kept, as Python keeps them (surrogateescape).
+fn list_dir(dir: &OsStr, dironly: bool) -> Vec<OsString> {
+    let Ok(rd) = std::fs::read_dir(if dir.is_empty() { OsStr::new(".") } else { dir }) else { return vec![] };
     let mut out = Vec::new();
     for e in rd {
         let Ok(e) = e else { break };
-        let name = e.file_name().into_string().map_err(|_| Error::Unsupported("a file name that isn't UTF-8".into()))?;
         if !dironly || std::fs::metadata(e.path()).map(|m| m.is_dir()).unwrap_or(false) {
-            out.push(name);
+            out.push(e.file_name());
         }
     }
-    Ok(out)
+    out
 }
 
-/// fnmatch of the two patterns used here: "Traktor*" and "*.tsi" (case as `os.path.normcase` makes it).
+/// fnmatch with `*` (any run, none too) as the only wildcard: "Traktor*", "*.tsi", "history_*.nml" (case as
+/// `os.path.normcase` makes it).
 fn fnmatch(name: &str, pattern: &str) -> bool {
     let (n, p) = (pp::normcase(name, WIN), pp::normcase(pattern, WIN));
-    if let Some(pre) = p.strip_suffix('*') { n.starts_with(pre) } else if let Some(suf) = p.strip_prefix('*') { n.ends_with(suf) } else { n == p }
+    let parts: Vec<&str> = p.split('*').collect();
+    if parts.len() == 1 {
+        return n == p;
+    }
+    let (first, last) = (parts[0], parts[parts.len() - 1]);
+    if !n.starts_with(first) || n.len() < first.len() + last.len() || !n.ends_with(last) {
+        return false;
+    }
+    let mut rest = &n[first.len()..n.len() - last.len()];
+    for mid in &parts[1..parts.len() - 1] {
+        match rest.find(mid) {
+            Some(i) => rest = &rest[i + mid.len()..],
+            None => return false,
+        }
+    }
+    true
 }
 
-/// `glob.glob(os.path.join(glob.escape(dir), pattern))` for one level: a name ("Recordings") or "*.tsi".
-fn glob_one(dir: &str, pattern: &str, dironly: bool) -> Result<Vec<String>> {
+/// `glob.glob(os.path.join(glob.escape(dir), pattern))` for one level: a name ("Recordings") or "*.tsi". A name
+/// that isn't UTF-8 matches as Python's surrogates do (`*` takes them, a literal part never).
+fn glob_one_os(dir: &OsStr, pattern: &str, dironly: bool) -> Vec<OsString> {
     if !pattern.contains('*') {
-        let p = pp::os_join(dir, &[pattern], WIN);
-        return Ok(if pp::lexists(&p) { vec![p] } else { vec![] });
+        let p = pp::os_join_os(dir, OsStr::new(pattern));
+        return if std::fs::symlink_metadata(&p).is_ok() { vec![p] } else { vec![] };
     }
-    Ok(list_dir(dir, dironly)?
+    list_dir(dir, dironly)
         .into_iter()
-        .filter(|n| !n.starts_with('.') && fnmatch(n, pattern))
-        .map(|n| pp::os_join(dir, &[&n], WIN))
-        .collect())
+        .filter(|n| !n.as_encoded_bytes().starts_with(b".") && fnmatch(&n.to_string_lossy(), pattern))
+        .map(|n| pp::os_join_os(dir, &n))
+        .collect()
 }
 
-/// The escaped folder only matches itself on this OS (on Windows glob would match its names without case).
-fn literal_dir(d: &str) -> Result<()> {
-    if WIN && d.contains(['*', '?', '[']) {
-        return Err(Error::Unsupported("glob's case rules on an escaped Windows folder".into()));
+/// [`glob_one_os`] where the matches are used as text: one that isn't UTF-8 stops with [`pp::not_utf8`].
+fn glob_one(dir: &str, pattern: &str, dironly: bool) -> Result<Vec<String>> {
+    texts(glob_one_os(OsStr::new(dir), pattern, dironly))
+}
+
+fn texts(v: Vec<OsString>) -> Result<Vec<String>> {
+    v.into_iter().map(|p| p.into_string().or_else(|p| pp::not_utf8(&p))).collect()
+}
+
+/// The folders `glob.escape(d)` stands for as glob walks it: `d` itself, but on Windows each name in it with `*`,
+/// `?` or `[` is matched against its parent's folders (fnmatch through normcase: without case), so it comes back
+/// spelled as on the disk, or not at all. The names before the first such one stay as given.
+fn escaped_dirs(d: &str) -> Vec<String> {
+    if !WIN || !d.contains(['*', '?', '[']) {
+        return vec![d.to_owned()];
     }
-    Ok(())
+    let (drive, rest) = pp::nt_splitdrive(d);
+    let body = rest.trim_start_matches(['\\', '/']);
+    let mut dirs = vec![format!("{drive}{}", &rest[..rest.len() - body.len()])];
+    for seg in body.split(['\\', '/']).filter(|s| !s.is_empty()) {
+        if !seg.contains(['*', '?', '[']) {
+            dirs = dirs.iter().map(|d| pp::os_join(d, &[seg], WIN)).collect();
+            continue;
+        }
+        let want = pp::normcase(seg, WIN);
+        dirs = dirs.iter().flat_map(|d| {
+            list_dir(OsStr::new(d), true).into_iter()
+                .filter_map(|n| n.into_string().ok())
+                .filter(|n| pp::normcase(n, WIN) == want)
+                .map(|n| pp::os_join(d, &[&n], WIN))
+                .collect::<Vec<_>>()
+        }).collect();
+    }
+    dirs
 }
 
-/// `traktor.traktor_glob(rest)`: Native Instruments/Traktor*/<rest> in every Documents folder.
+/// `traktor.traktor_glob(rest)`: Native Instruments/Traktor*/<rest> in every Documents folder. A match that isn't
+/// UTF-8 (Traktor's folder, a history file) stops with [`pp::not_utf8`]: Python carries it on (user's choice, stage
+/// 15-4b); names that don't match are left out, as Python leaves them.
 pub fn traktor_glob(rest: &str) -> Result<Vec<String>> {
+    texts(traktor_glob_os(rest)?)
+}
+
+/// [`traktor_glob`] with the matches as OS names (a .tsi that isn't UTF-8 is read as Python reads it).
+fn traktor_glob_os(rest: &str) -> Result<Vec<OsString>> {
     let mut out = Vec::new();
-    for d in documents_dirs()? {
-        literal_dir(&d)?;
+    for d in documents_dirs()?.iter().flat_map(|d| escaped_dirs(d)) {
         let ni = pp::os_join(&d, &["Native Instruments"], WIN);
-        for t in glob_one(&ni, "Traktor*", true)? {
-            out.extend(glob_one(&t, rest, false)?);
+        for t in glob_one_os(OsStr::new(&ni), "Traktor*", true) {
+            // rest may span folders ("History/history_*.nml"): a literal folder is joined as glob does, a
+            // wildcard one listed (folders only), the last part matched
+            let parts: Vec<&str> = rest.split('/').collect();
+            let mut dirs = vec![t];
+            for (i, part) in parts.iter().enumerate() {
+                let last = i + 1 == parts.len();
+                let mut next = vec![];
+                for d in &dirs {
+                    if !last && !part.contains('*') {
+                        next.push(pp::os_join_os(d, OsStr::new(part)));
+                    } else {
+                        next.extend(glob_one_os(d, part, !last));
+                    }
+                }
+                dirs = next;
+            }
+            out.extend(dirs);
         }
     }
     Ok(out)
@@ -430,7 +481,7 @@ pub fn mac_path(value: &str) -> Result<Option<String>> {
     let other = format!("/Volumes/{volume}/{rest}");
     let vol = format!("/Volumes/{volume}");
     if pp::os_exists(&vol) {
-        let real = if WIN { return Err(Error::Unsupported("realpath on Windows".into())) } else { pp::posix_realpath(&vol)? };
+        let real = pp::realpath(&vol)?;
         return Ok(Some(if real == "/" { on_boot } else { other }));
     }
     Ok(Some(if volume == "Macintosh HD" { on_boot } else { other }))
@@ -479,27 +530,27 @@ fn whole_drive(d: &str) -> bool {
 /// `traktor.recording_dirs(nml, settings)`.
 pub fn recording_dirs(file: &Path, nml: Option<&str>, names: &[String]) -> Result<Vec<String>> {
     let mut dirs: Vec<String> = Vec::new();
-    let mut tsis: Vec<String> = Vec::new();
-    let add = |v: &mut Vec<String>, x: String| {
+    let mut tsis: Vec<OsString> = Vec::new();
+    fn add<T: PartialEq>(v: &mut Vec<T>, x: T) {
         if !v.contains(&x) {
             v.push(x);
         }
-    };
+    }
     for d in traktor_glob("Recordings")? {
         add(&mut dirs, d);
     }
-    for t in traktor_glob("*.tsi")? {
+    for t in traktor_glob_os("*.tsi")? {
         add(&mut tsis, t);
     }
     let given = nml.filter(|n| !n.is_empty()).map(|n| expanduser(n, WIN).and_then(|e| path_str(&e, WIN))).transpose()?;
     for c in [given, chosen_collection(file)?].into_iter().flatten() {
-        let parent = pp::parent(&c, WIN)?;
-        literal_dir(&parent)?;
-        for d in glob_one(&parent, "Recordings", false)? {
-            add(&mut dirs, d);
-        }
-        for t in glob_one(&parent, "*.tsi", false)? {
-            add(&mut tsis, t);
+        for parent in escaped_dirs(&pp::parent(&c, WIN)?) {
+            for d in glob_one(&parent, "Recordings", false)? {
+                add(&mut dirs, d);
+            }
+            for t in glob_one_os(OsStr::new(&parent), "*.tsi", false) {
+                add(&mut tsis, t);
+            }
         }
     }
     for tsi in &tsis {
@@ -528,7 +579,7 @@ pub fn default_dirs() -> Result<Vec<String>> {
     if WIN {
         return Ok(match std::env::var_os("APPDATA").filter(|v| !v.is_empty()) {
             Some(a) => {
-                let a = a.into_string().map_err(|_| Error::Unsupported("APPDATA isn't UTF-8".into()))?;
+                let a = a.into_string().or_else(|a| pp::not_utf8(&a))?;
                 vec![pp::path_join(&a, "Pioneer\\rekordbox", true)?]
             }
             None => vec![],
@@ -615,6 +666,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn fnmatch_takes_a_star_anywhere() {
+        // "history_*.nml" (a star between two literals) never matched, so analyze --tracklist found no history
+        assert!(fnmatch("history_2026y10m12d_17h00m00s.nml", "history_*.nml"));
+        assert!(fnmatch("history_.nml", "history_*.nml") && !fnmatch("history.nml", "history_*.nml"));
+        assert!(fnmatch("Traktor 4.5.0", "Traktor*") && fnmatch("a.tsi", "*.tsi") && fnmatch("abc", "a*b*c"));
+        assert!(!fnmatch("abx", "a*b*c") && !fnmatch("ab", "ab*b") && fnmatch("x", "x"));
+    }
+
+    #[test]
     fn versions_and_entries() {
         assert_eq!(folder_version("Traktor 4.5.0"), Some(vec!["4".into(), "5".into(), "0".into()]));
         assert_eq!(folder_version("Traktor Pro 3.10.1 copy"), Some(vec!["3".into(), "10".into(), "1".into()]));
@@ -632,5 +692,6 @@ mod tests {
         assert_eq!(mac_path("x").unwrap(), None);
         assert!(whole_drive("C:") && whole_drive("c:\\") && !whole_drive("C:\\x"));
         assert_eq!(repr("a'b").unwrap(), "\"a'b\"");
+        assert_eq!(repr("Café\u{200b}\u{378}").unwrap(), "'Café\\u200b\\u0378'"); // Python 3.11: printable é, Cf, unassigned
     }
 }

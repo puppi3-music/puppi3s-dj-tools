@@ -168,7 +168,15 @@ def _entry_paths(root: ET.Element) -> dict[str, list[str]]:
 
 
 def playlist_paths(name: str, nml: str | None = None) -> set[str]:
-    """Paths in the Traktor playlist called `name` (any folder)."""
+    """Paths in the DJ app's playlist called `name` (any folder): Traktor's, or with Rekordbox chosen Rekordbox's
+    (rekordbox.playlists: not this app's own folders, not empty playlists)."""
+    if _rekordbox():
+        from . import rekordbox
+
+        found = [p for p in rekordbox.playlists() if p["name"].lower() == name.lower()]
+        if not found:
+            raise SystemExit(f"No Rekordbox playlist called '{name}'")
+        return {f for p in found for f in p["files"]}
     root = ET.parse(traktor.find_collection(nml)).getroot()
     keys = _entry_paths(root)
     found = [n for n in root.iter("NODE") if n.get("TYPE") == "PLAYLIST" and n.get("NAME", "").lower() == name.lower()]
@@ -569,14 +577,15 @@ def crates_text(d: dict, limit: int = 15) -> str:
     for c in d["crates"]:
         out += ["", f"{c['crate']}: {c['count']} tracks ({c['rule']}; {c['order']})",
                 f"  {'colour':8} {'hype':>4} {'appr':>5}  {'key':>4} {'bpm':>4} {'stars':5}  track"]
-        for t in c["tracks"][:limit]:
+        shown = c["tracks"][:max(limit, 0)]  # a negative --limit shows none (it sliced from the end)
+        for t in shown:
             col = t["colour"] + ("" if t["colour_is_yours"] else "?")
             ap = f"{t['approachability']:.2f}" if t["approachability"] is not None else "-"
             stars = "★" * t["stars"] if t["stars"] else "-"
             name = f"{t['artist']} - {t['title']}" if t["artist"] else t["title"]
             out.append(f"  {col:8} {t['hype']:>4} {ap:>5}  {t['camelot'] or '-':>4} {t['bpm'] or '-':>4} {stars:5}  {name[:64]}")
-        if c["count"] > limit:
-            out.append(f"  … and {c['count'] - limit} more")
+        if c["count"] > len(shown):
+            out.append(f"  … and {c['count'] - len(shown)} more")
     out += ["", "appr = approachability (higher = easier to get into). colour ? = predicted, not set by you."]
     return "\n".join(out)
 

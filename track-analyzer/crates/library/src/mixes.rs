@@ -1140,7 +1140,7 @@ mod tests_12b1 {
 pub fn nfc_key(p: &str) -> String {
     let composed = crate::text::nfc(p);
     let key = if cfg!(target_os = "macos") || Path::new(&composed).exists() { composed } else { p.to_owned() };
-    if cfg!(windows) { key } else { crate::mixtools::posix_str(&key) }
+    crate::mixtools::path_key(&key)
 }
 
 /// tracklist._library on a database file opened read-only (no file = no rows): per path the genre, cnn_camelot and
@@ -1210,4 +1210,85 @@ pub fn views(home: &Path) -> Vec<f64> {
         }
         num.parse::<f64>().ok()
     }).collect()
+}
+
+/// rekordbox.histories over rekordbox::history_rows: (name as an f-string shows it, plays) per History playlist, the
+/// plays in TrackNo order with a start, each running to the next one's start (the last: 420 s), the playlists by
+/// their first start (none first). Err where Python raises, or a time `rbwrite::rb_local` doesn't take.
+pub fn rb_histories(rows: &[(crate::rekordbox::Val, crate::rekordbox::Val, Vec<crate::rekordbox::Row>)], windows: bool)
+    -> Result<Vec<(String, Vec<HPlay>)>, String> {
+    use crate::rekordbox::{self as rb, Val};
+    let text = |v: &Val| -> Result<Option<String>, String> {
+        match v {
+            Val::Null => Ok(None),
+            Val::Text(s) => Ok(Some(s.clone())),
+            _ => Err("a history value that isn't text".into()),
+        }
+    };
+    let mut out: Vec<(Option<i64>, String, Vec<HPlay>)> = vec![];
+    for (name, _date, songs) in rows {
+        let name = match name {
+            Val::Null => "None".to_string(),
+            Val::Text(s) => s.clone(),
+            Val::Int(i) => i.to_string(),
+            _ => return Err("a history name that isn't text".into()),
+        };
+        let mut keyed: Vec<(f64, &rb::Row)> = vec![];
+        for s in songs {
+            let f = |k: &str| s.iter().find(|(n, _)| *n == k).map(|(_, v)| v).unwrap_or(&Val::Null);
+            let no = match f("track_no") {
+                Val::Null => 0.0,
+                Val::Int(i) => *i as f64,
+                Val::Real(r) if !r.is_nan() => *r,
+                _ => return Err("a TrackNo that isn't a number".into()),
+            };
+            keyed.push((no, s));
+        }
+        keyed.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap()); // stable, as sorted()
+        let mut plays = vec![];
+        for (_, s) in keyed {
+            let f = |k: &str| s.iter().find(|(n, _)| *n == k).map(|(_, v)| v).unwrap_or(&Val::Null);
+            let start = match f("created") {
+                v if !v.truthy() => None,
+                Val::Text(t) => {
+                    let (c, us) = crate::rbwrite::rb_local(t).ok_or("a created_at not read here")?;
+                    let day = ordinal(c[0] as i128, c[1] as i128, c[2] as i128).ok_or("a created_at out of range")?;
+                    Some(day * DAY_US + ((c[3] * 60 + c[4]) * 60 + c[5]) * 1_000_000 + us)
+                }
+                _ => return Err("a created_at that isn't text".into()),
+            };
+            let Some(start) = start else { continue };
+            let bpm = match f("bpm") {
+                Val::Null => None,
+                Val::Int(b) => (*b != 0).then(|| *b as f64 / 100.0),
+                Val::Real(b) => (*b != 0.0).then(|| b / 100.0),
+                Val::Text(t) if t.is_empty() => None,
+                _ => return Err("a BPM that isn't a number".into()),
+            };
+            let key = match f("key") {
+                Val::Null => None,
+                Val::Text(k) => rb::key_camelot(Some(k)),
+                _ => return Err("a key name that isn't text".into()),
+            }
+            .map(|c| rb::camelot_pitch(&c).map(|(pc, minor)| (PITCH_NAMES[pc], if minor { "minor" } else { "major" })))
+            .map(|k| k.ok_or("a Camelot key without a pitch"))
+            .transpose()?;
+            let path = match f("path") {
+                v if !v.truthy() => None,
+                Val::Text(p) => Some(rb::norm_path(p, windows)),
+                _ => return Err("a path that isn't text".into()),
+            };
+            plays.push(HPlay { found: true, artist: text(f("artist"))?, title: text(f("title"))?, path, bpm, key,
+                               start, seconds: 0.0, deck: '?', public: true });
+        }
+        for i in 1..plays.len() {
+            plays[i - 1].seconds = 0f64.max((plays[i].start - plays[i - 1].start) as f64 / 1e6);
+        }
+        if let Some(last) = plays.last_mut() {
+            last.seconds = 420.0; // the last play: no next one to end it; a typical track's length
+        }
+        out.push((plays.first().map(|p| p.start), name, plays));
+    }
+    out.sort_by_key(|h| h.0.unwrap_or(i64::MIN)); // datetime.min for none
+    Ok(out.into_iter().map(|(_, n, p)| (n, p)).collect())
 }

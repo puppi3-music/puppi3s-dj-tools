@@ -263,7 +263,7 @@ pub fn query_term(genre: &str) -> String {
 }
 
 fn lower(s: &str) -> String {
-    s.to_lowercase()
+    crate::py::lower(s)
 }
 
 /// `smartlist_query(genre, all_genres)`.
@@ -285,7 +285,7 @@ pub fn smartlist_query(genre: &str, all: &[String]) -> String {
     q
 }
 
-fn uuid5_hex(name: &str) -> String {
+pub fn uuid5_hex(name: &str) -> String {
     let mut h = sha1_smol::Sha1::new();
     h.update(&UUID_NS);
     h.update(name.as_bytes());

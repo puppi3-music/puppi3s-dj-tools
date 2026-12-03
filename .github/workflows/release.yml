@@ -1,6 +1,8 @@
 # A release of the app: push a tag v<version> (matching `version` in track-analyzer/pyproject.toml and a
 # "## <version>" section in track-analyzer/CHANGELOG.md). The tests run first on Windows and Linux; then the release
-# gets that changelog section as its notes and a zip of the analyzer (launchers included), and becomes "Latest".
+# gets that changelog section as its notes and a zip of the analyzer (launchers and the Rust binaries in bin/<system>/ included), and becomes "Latest".
+# The macOS tests run alongside but don't hold the release up: GitHub's macOS runners can wait for a machine until
+# the job is cancelled. Their result shows on the release's run.
 name: release
 
 on:
@@ -13,9 +15,19 @@ permissions:
 jobs:
   tests:
     uses: ./.github/workflows/tests.yml
+    with:
+      os: '["windows-latest", "ubuntu-latest"]'
+
+  tests-macos:
+    uses: ./.github/workflows/tests.yml
+    with:
+      os: '["macos-latest"]'
+
+  app:
+    uses: ./.github/workflows/app.yml
 
   release:
-    needs: tests
+    needs: [tests, app]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,6 +42,17 @@ jobs:
           git archive --format=zip --prefix="puppi3s-track-analyzer-$v/" --add-file=LICENSE \
             -o "puppi3s-track-analyzer-$v.zip" "HEAD:track-analyzer"
           echo "V=$v" >> "$GITHUB_ENV"
+      # the Rust binaries with FFmpeg's libraries beside them (app.yml) in bin/<system>/
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: app-*
+          path: bin-in
+      - name: Binaries into the zip
+        run: |
+          mkdir -p "stage/puppi3s-track-analyzer-$V/bin"
+          for d in bin-in/app-*; do mv "$d" "stage/puppi3s-track-analyzer-$V/bin/${d#bin-in/app-}"; done
+          chmod +x stage/*/bin/*/dj-track-analyzer 2>/dev/null || true
+          (cd stage && zip -qr "../puppi3s-track-analyzer-$V.zip" .)
       - uses: softprops/action-gh-release@v2
         with:
           name: v${{ env.V }} · Puppi3's Track Analyzer  # version first: GitHub's sidebar cuts long titles off

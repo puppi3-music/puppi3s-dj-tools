@@ -1,10 +1,12 @@
 //! The model graphs on the TensorFlow 2.15 C library (docs/RUST.md stage 2): a frozen graph (`.pb`) imported with no
 //! name prefix into a session with default options, as `analysis._session` does on Python TensorFlow. Probes A and B
-//! showed that this gives the same bits as Python TF 2.15 on the same machine. The C API is called directly (about 20
-//! functions, no crate): it is all the analyzer needs.
+//! showed that this gives the same bits as Python TF 2.15 on the same machine. The C API is called directly (27
+//! functions, no crate): it is all the analyzer needs. The library isn't linked (docs/RUST.md stage 15-5a): `load`
+//! opens it at run time (dlopen, LoadLibrary), so a binary starts and does all but the analysis without it.
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
 #[repr(C)]
 struct Opaque([u8; 0]);
@@ -32,46 +34,172 @@ struct TfOutput {
 
 const TF_FLOAT: c_int = 1;
 
-#[link(name = "tensorflow")]
-unsafe extern "C" {
-    fn TF_Version() -> *const c_char;
-    fn TF_NewStatus() -> *mut TfStatus;
-    fn TF_DeleteStatus(s: *mut TfStatus);
-    fn TF_GetCode(s: *const TfStatus) -> c_int;
-    fn TF_Message(s: *const TfStatus) -> *const c_char;
-    fn TF_NewBufferFromString(proto: *const c_void, len: usize) -> *mut TfBuffer;
-    fn TF_DeleteBuffer(b: *mut TfBuffer);
-    fn TF_NewGraph() -> *mut TfGraph;
-    fn TF_DeleteGraph(g: *mut TfGraph);
-    fn TF_NewImportGraphDefOptions() -> *mut TfImportOptions;
-    fn TF_DeleteImportGraphDefOptions(o: *mut TfImportOptions);
-    fn TF_GraphImportGraphDef(g: *mut TfGraph, def: *const TfBuffer, o: *const TfImportOptions, s: *mut TfStatus);
-    fn TF_GraphOperationByName(g: *mut TfGraph, name: *const c_char) -> *mut TfOperation;
-    fn TF_OperationNumOutputs(op: *mut TfOperation) -> c_int;
-    fn TF_NewSessionOptions() -> *mut TfSessionOptions;
-    fn TF_DeleteSessionOptions(o: *mut TfSessionOptions);
-    fn TF_NewSession(g: *mut TfGraph, o: *const TfSessionOptions, s: *mut TfStatus) -> *mut TfSession;
-    fn TF_CloseSession(sess: *mut TfSession, s: *mut TfStatus);
-    fn TF_DeleteSession(sess: *mut TfSession, s: *mut TfStatus);
-    fn TF_SessionRun(
-        sess: *mut TfSession, run_options: *const TfBuffer,
-        inputs: *const TfOutput, input_values: *const *mut TfTensor, ninputs: c_int,
-        outputs: *const TfOutput, output_values: *mut *mut TfTensor, noutputs: c_int,
-        targets: *const *const TfOperation, ntargets: c_int, run_metadata: *mut TfBuffer, s: *mut TfStatus,
-    );
-    fn TF_AllocateTensor(dtype: c_int, dims: *const i64, ndims: c_int, len: usize) -> *mut TfTensor;
-    fn TF_DeleteTensor(t: *mut TfTensor);
-    fn TF_TensorType(t: *const TfTensor) -> c_int;
-    fn TF_NumDims(t: *const TfTensor) -> c_int;
-    fn TF_Dim(t: *const TfTensor, i: c_int) -> i64;
-    fn TF_TensorByteSize(t: *const TfTensor) -> usize;
-    fn TF_TensorData(t: *const TfTensor) -> *mut c_void;
+// The 27 functions of the C API the analyzer calls, looked up by name in the library `load` opens.
+macro_rules! api {
+    ($($name:ident: fn($($arg:ty),*) $(-> $ret:ty)?;)*) => {
+        #[allow(non_snake_case)]
+        struct Api { $($name: unsafe extern "C" fn($($arg),*) $(-> $ret)?,)* }
+
+        impl Api {
+            fn resolve(lib: &libloading::Library) -> Result<Api, String> {
+                // SAFETY: each symbol is the C API function of that name, with the signature of tensorflow/c/c_api.h
+                unsafe {
+                    Ok(Api { $($name: *lib.get(concat!(stringify!($name), "\0").as_bytes())
+                        .map_err(|e| format!("no {}: {e}", stringify!($name)))?,)* })
+                }
+            }
+        }
+    };
+}
+
+api! {
+    TF_Version: fn() -> *const c_char;
+    TF_NewStatus: fn() -> *mut TfStatus;
+    TF_DeleteStatus: fn(*mut TfStatus);
+    TF_GetCode: fn(*const TfStatus) -> c_int;
+    TF_Message: fn(*const TfStatus) -> *const c_char;
+    TF_NewBufferFromString: fn(*const c_void, usize) -> *mut TfBuffer;
+    TF_DeleteBuffer: fn(*mut TfBuffer);
+    TF_NewGraph: fn() -> *mut TfGraph;
+    TF_DeleteGraph: fn(*mut TfGraph);
+    TF_NewImportGraphDefOptions: fn() -> *mut TfImportOptions;
+    TF_DeleteImportGraphDefOptions: fn(*mut TfImportOptions);
+    TF_GraphImportGraphDef: fn(*mut TfGraph, *const TfBuffer, *const TfImportOptions, *mut TfStatus);
+    TF_GraphOperationByName: fn(*mut TfGraph, *const c_char) -> *mut TfOperation;
+    TF_OperationNumOutputs: fn(*mut TfOperation) -> c_int;
+    TF_NewSessionOptions: fn() -> *mut TfSessionOptions;
+    TF_DeleteSessionOptions: fn(*mut TfSessionOptions);
+    TF_NewSession: fn(*mut TfGraph, *const TfSessionOptions, *mut TfStatus) -> *mut TfSession;
+    TF_CloseSession: fn(*mut TfSession, *mut TfStatus);
+    TF_DeleteSession: fn(*mut TfSession, *mut TfStatus);
+    TF_SessionRun: fn(*mut TfSession, *const TfBuffer, *const TfOutput, *const *mut TfTensor, c_int,
+                      *const TfOutput, *mut *mut TfTensor, c_int, *const *const TfOperation, c_int, *mut TfBuffer,
+                      *mut TfStatus);
+    TF_AllocateTensor: fn(c_int, *const i64, c_int, usize) -> *mut TfTensor;
+    TF_DeleteTensor: fn(*mut TfTensor);
+    TF_TensorType: fn(*const TfTensor) -> c_int;
+    TF_NumDims: fn(*const TfTensor) -> c_int;
+    TF_Dim: fn(*const TfTensor, c_int) -> i64;
+    TF_TensorByteSize: fn(*const TfTensor) -> usize;
+    TF_TensorData: fn(*const TfTensor) -> *mut c_void;
+}
+
+/// The library file that exports the C API, as the pinned wheels ship it: tensorflow-macos's and tensorflow's
+/// libtensorflow_cc, tensorflow-intel's extension module (which imports python311.dll).
+pub const LIBRARY: &str = if cfg!(target_os = "macos") {
+    "libtensorflow_cc.2.dylib"
+} else if cfg!(windows) {
+    "_pywrap_tensorflow_internal.pyd"
+} else {
+    "libtensorflow_cc.so.2"
+};
+
+/// Where a tensorflow wheel installed in the virtual environment `venv` keeps LIBRARY, if it is there.
+pub fn venv_library(venv: &Path) -> Option<PathBuf> {
+    if cfg!(windows) {
+        return Some(venv.join("Lib/site-packages/tensorflow/python").join(LIBRARY)).filter(|p| p.is_file());
+    }
+    let mut libs: Vec<PathBuf> = std::fs::read_dir(venv.join("lib")).ok()?.flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("python"))
+        .map(|e| e.path().join("site-packages/tensorflow").join(LIBRARY))
+        .filter(|p| p.is_file()).collect();
+    libs.sort();
+    libs.pop()
+}
+
+struct Loaded {
+    api: Api,
+    path: PathBuf,
+    _lib: libloading::Library,
+}
+
+static LOADED: OnceLock<Loaded> = OnceLock::new();
+static LOADING: Mutex<()> = Mutex::new(());
+
+/// Opens the library at `path` (LIBRARY, with libtensorflow_framework beside it) for the rest of the process: it is
+/// never closed. Once one is loaded, later calls change nothing.
+pub fn load(path: &Path) -> Result<(), Error> {
+    let _one = LOADING.lock().unwrap_or_else(|e| e.into_inner());
+    if LOADED.get().is_some() {
+        return Ok(());
+    }
+    let fail = |e: String| Error::NotLoaded(format!("TensorFlow's library {}: {e}", path.display()));
+    if !path.is_file() {
+        return Err(fail("no such file".into()));
+    }
+    let lib = open(path).map_err(|e| fail(e.to_string()))?;
+    let api = Api::resolve(&lib).map_err(fail)?;
+    let _ = LOADED.set(Loaded { api, path: path.to_path_buf(), _lib: lib });
+    Ok(())
+}
+
+// SAFETY (both): loading runs the library's initialisers; the file is a TensorFlow build named by the caller
+#[cfg(unix)]
+fn open(path: &Path) -> Result<libloading::Library, libloading::Error> {
+    // RTLD_GLOBAL, as a linked library is loaded: Python TensorFlow imported after it (the py module's tests) binds
+    // its weak symbols to this copy, which macOS doesn't do with an RTLD_LOCAL one
+    use libloading::os::unix::{Library, RTLD_GLOBAL, RTLD_LAZY};
+    unsafe { Library::open(Some(path), RTLD_LAZY | RTLD_GLOBAL) }.map(Into::into)
+}
+
+#[cfg(windows)]
+fn open(path: &Path) -> Result<libloading::Library, libloading::Error> {
+    // its own folder first for the DLLs it imports, then the usual places. A DLL already loaded under the same name is
+    // used whatever folder it came from, so the ones it needs that aren't in either are loaded first by full path
+    // (stage 15-5d), and kept for the process:
+    // - the VC++ 2015-2022 runtime Google's tensorflow.dll imports, shipped beside the binary (bin/windows-x86_64/),
+    //   for computers without Microsoft's redistributable installed;
+    // - python311.dll for tensorflow-intel's .pyd in a virtual environment (a checkout's .venv): the folder its
+    //   pyvenv.cfg names as `home`.
+    use libloading::os::windows::{Library, LOAD_WITH_ALTERED_SEARCH_PATH};
+    let mut first: Vec<PathBuf> = vec![];
+    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
+        first.extend(VC_RUNTIME.iter().map(|n| dir.join(n)));
+    }
+    if path.file_name().is_some_and(|n| n == "_pywrap_tensorflow_internal.pyd") {
+        first.extend(venv_python_dll(path));
+    }
+    for p in first {
+        let name = p.file_name().unwrap_or_default();
+        if unsafe { Library::open_already_loaded(name) }.is_err() && p.is_file() {
+            if let Ok(l) = unsafe { Library::load_with_flags(&p, LOAD_WITH_ALTERED_SEARCH_PATH) } {
+                std::mem::forget(l);
+            }
+        }
+    }
+    unsafe { Library::load_with_flags(path, LOAD_WITH_ALTERED_SEARCH_PATH) }.map(Into::into)
+}
+
+/// The VC++ 2015-2022 runtime's DLLs that Google's Windows tensorflow.dll imports (read from its PE imports).
+pub const VC_RUNTIME: [&str; 3] = ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"];
+
+/// python311.dll in the folder the virtual environment's pyvenv.cfg names as `home`, for a .pyd at
+/// `<venv>/Lib/site-packages/tensorflow/python/`.
+pub fn venv_python_dll(pyd: &Path) -> Option<PathBuf> {
+    let venv = pyd.ancestors().nth(5)?;
+    let cfg = std::fs::read_to_string(venv.join("pyvenv.cfg")).ok()?;
+    let home = cfg.lines().find_map(|l| {
+        let (k, v) = l.split_once('=')?;
+        (k.trim() == "home").then(|| v.trim().to_string())
+    })?;
+    Some(Path::new(&home).join("python311.dll"))
+}
+
+/// The library `load` opened, if one is.
+pub fn loaded() -> Option<&'static Path> {
+    LOADED.get().map(|l| l.path.as_path())
+}
+
+fn api() -> Result<&'static Api, Error> {
+    LOADED.get().map(|l| &l.api).ok_or_else(|| Error::NotLoaded("TensorFlow's library isn't loaded".into()))
 }
 
 #[derive(Debug)]
 pub enum Error {
     /// the .pb file isn't there
     NotFound(String),
+    /// the TensorFlow library isn't loaded: none given, not there, or not one with the C API
+    NotLoaded(String),
     /// anything else: an unreadable graph, a name the graph doesn't have, a wrong input
     Other(String),
 }
@@ -79,38 +207,38 @@ pub enum Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Error::NotFound(s) | Error::Other(s) => f.write_str(s),
+            Error::NotFound(s) | Error::NotLoaded(s) | Error::Other(s) => f.write_str(s),
         }
     }
 }
 
 impl std::error::Error for Error {}
 
-/// The TensorFlow C library's version ("2.15.0").
-pub fn version() -> String {
-    unsafe { CStr::from_ptr(TF_Version()) }.to_string_lossy().into_owned()
+/// The loaded TensorFlow C library's version ("2.15.0").
+pub fn version() -> Result<String, Error> {
+    Ok(unsafe { CStr::from_ptr((api()?.TF_Version)()) }.to_string_lossy().into_owned())
 }
 
-struct Status(*mut TfStatus);
+struct Status(&'static Api, *mut TfStatus);
 
 impl Status {
-    fn new() -> Status {
-        Status(unsafe { TF_NewStatus() })
+    fn new(tf: &'static Api) -> Status {
+        Status(tf, unsafe { (tf.TF_NewStatus)() })
     }
 
     fn check(&self, what: &str) -> Result<(), Error> {
         unsafe {
-            if TF_GetCode(self.0) == 0 {
+            if (self.0.TF_GetCode)(self.1) == 0 {
                 return Ok(());
             }
-            Err(Error::Other(format!("{what}: {}", CStr::from_ptr(TF_Message(self.0)).to_string_lossy())))
+            Err(Error::Other(format!("{what}: {}", CStr::from_ptr((self.0.TF_Message)(self.1)).to_string_lossy())))
         }
     }
 }
 
 impl Drop for Status {
     fn drop(&mut self) {
-        unsafe { TF_DeleteStatus(self.0) }
+        unsafe { (self.0.TF_DeleteStatus)(self.1) }
     }
 }
 
@@ -123,6 +251,7 @@ pub struct Tensor {
 
 /// A frozen graph and its session.
 pub struct Session {
+    tf: &'static Api,
     graph: *mut TfGraph,
     sess: *mut TfSession,
 }
@@ -143,41 +272,43 @@ impl Session {
 
     /// A serialized GraphDef, imported with no name prefix, in a session with default options.
     pub fn from_graph_def(bytes: &[u8]) -> Result<Session, Error> {
+        let tf = api()?;
         unsafe {
-            let s = Status::new();
-            let graph = TF_NewGraph();
-            let buf = TF_NewBufferFromString(bytes.as_ptr().cast(), bytes.len());
-            let opts = TF_NewImportGraphDefOptions();
-            TF_GraphImportGraphDef(graph, buf, opts, s.0);
-            TF_DeleteImportGraphDefOptions(opts);
-            TF_DeleteBuffer(buf);
+            let s = Status::new(tf);
+            let graph = (tf.TF_NewGraph)();
+            let buf = (tf.TF_NewBufferFromString)(bytes.as_ptr().cast(), bytes.len());
+            let opts = (tf.TF_NewImportGraphDefOptions)();
+            (tf.TF_GraphImportGraphDef)(graph, buf, opts, s.1);
+            (tf.TF_DeleteImportGraphDefOptions)(opts);
+            (tf.TF_DeleteBuffer)(buf);
             if let Err(e) = s.check("not a graph TensorFlow can import") {
-                TF_DeleteGraph(graph);
+                (tf.TF_DeleteGraph)(graph);
                 return Err(e);
             }
-            let opts = TF_NewSessionOptions();
-            let sess = TF_NewSession(graph, opts, s.0);
-            TF_DeleteSessionOptions(opts);
+            let opts = (tf.TF_NewSessionOptions)();
+            let sess = (tf.TF_NewSession)(graph, opts, s.1);
+            (tf.TF_DeleteSessionOptions)(opts);
             if let Err(e) = s.check("session") {
-                TF_DeleteGraph(graph);
+                (tf.TF_DeleteGraph)(graph);
                 return Err(e);
             }
-            Ok(Session { graph, sess })
+            Ok(Session { tf, graph, sess })
         }
     }
 
     /// "name" or "name:index", as `analysis._tensor` reads it (index 0 when there is none).
     fn endpoint(&self, name: &str) -> Result<TfOutput, Error> {
+        let tf = self.tf;
         let (op, index) = match name.rsplit_once(':') {
             Some((op, i)) => (op, i.parse::<c_int>().map_err(|_| Error::Other(format!("bad tensor name {name:?}")))?),
             None => (name, 0),
         };
         let c = CString::new(op).map_err(|_| Error::Other(format!("bad tensor name {name:?}")))?;
-        let oper = unsafe { TF_GraphOperationByName(self.graph, c.as_ptr()) };
+        let oper = unsafe { (tf.TF_GraphOperationByName)(self.graph, c.as_ptr()) };
         if oper.is_null() {
             return Err(Error::Other(format!("the graph has no operation {op:?}")));
         }
-        if index < 0 || index >= unsafe { TF_OperationNumOutputs(oper) } {
+        if index < 0 || index >= unsafe { (tf.TF_OperationNumOutputs)(oper) } {
             return Err(Error::Other(format!("operation {op:?} has no output {index}")));
         }
         Ok(TfOutput { oper, index })
@@ -193,19 +324,20 @@ impl Session {
                 return Err(Error::Other(format!("feed {name}: shape {shape:?} doesn't hold {} values", data.len())));
             }
         }
+        let tf = self.tf;
         unsafe {
             let tensors: Vec<*mut TfTensor> = feeds.iter().map(|(_, shape, data)| {
-                let t = TF_AllocateTensor(TF_FLOAT, shape.as_ptr(), shape.len() as c_int, data.len() * 4);
-                std::ptr::copy_nonoverlapping(data.as_ptr(), TF_TensorData(t).cast::<f32>(), data.len());
+                let t = (tf.TF_AllocateTensor)(TF_FLOAT, shape.as_ptr(), shape.len() as c_int, data.len() * 4);
+                std::ptr::copy_nonoverlapping(data.as_ptr(), (tf.TF_TensorData)(t).cast::<f32>(), data.len());
                 t
             }).collect();
             let mut vals = vec![std::ptr::null_mut::<TfTensor>(); outs.len()];
-            let s = Status::new();
-            TF_SessionRun(self.sess, std::ptr::null(), ins.as_ptr(), tensors.as_ptr(), ins.len() as c_int,
+            let s = Status::new(tf);
+            (tf.TF_SessionRun)(self.sess, std::ptr::null(), ins.as_ptr(), tensors.as_ptr(), ins.len() as c_int,
                           outs.as_ptr(), vals.as_mut_ptr(), outs.len() as c_int, std::ptr::null(), 0,
-                          std::ptr::null_mut(), s.0);
+                          std::ptr::null_mut(), s.1);
             for t in tensors {
-                TF_DeleteTensor(t);
+                (tf.TF_DeleteTensor)(t);
             }
             let ran = s.check("run");
             let mut got = Vec::with_capacity(vals.len());
@@ -213,16 +345,16 @@ impl Session {
                 if v.is_null() {
                     continue;
                 }
-                if TF_TensorType(v) != TF_FLOAT {
-                    let dtype = TF_TensorType(v);
-                    TF_DeleteTensor(v);
+                if (tf.TF_TensorType)(v) != TF_FLOAT {
+                    let dtype = (tf.TF_TensorType)(v);
+                    (tf.TF_DeleteTensor)(v);
                     got.push(Err(Error::Other(format!("output {name} has TensorFlow type {dtype}, not float32"))));
                     continue;
                 }
-                let shape = (0..TF_NumDims(v)).map(|i| TF_Dim(v, i)).collect();
-                let n = TF_TensorByteSize(v) / 4;
-                let data = std::slice::from_raw_parts(TF_TensorData(v).cast::<f32>(), n).to_vec();
-                TF_DeleteTensor(v);
+                let shape = (0..(tf.TF_NumDims)(v)).map(|i| (tf.TF_Dim)(v, i)).collect();
+                let n = (tf.TF_TensorByteSize)(v) / 4;
+                let data = std::slice::from_raw_parts((tf.TF_TensorData)(v).cast::<f32>(), n).to_vec();
+                (tf.TF_DeleteTensor)(v);
                 got.push(Ok(Tensor { shape, data }));
             }
             ran?;
@@ -233,11 +365,12 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
+        let tf = self.tf;
         unsafe {
-            let s = Status::new();
-            TF_CloseSession(self.sess, s.0);
-            TF_DeleteSession(self.sess, s.0);
-            TF_DeleteGraph(self.graph);
+            let s = Status::new(tf);
+            (tf.TF_CloseSession)(self.sess, s.1);
+            (tf.TF_DeleteSession)(self.sess, s.1);
+            (tf.TF_DeleteGraph)(self.graph);
         }
     }
 }
@@ -245,6 +378,17 @@ impl Drop for Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn python_dll_from_pyvenv_cfg() {
+        let venv = std::env::temp_dir().join(format!("nets-venv-{}", std::process::id()));
+        let pyd = venv.join("Lib/site-packages/tensorflow/python/_pywrap_tensorflow_internal.pyd");
+        std::fs::create_dir_all(pyd.parent().unwrap()).unwrap();
+        assert_eq!(venv_python_dll(&pyd), None);
+        std::fs::write(venv.join("pyvenv.cfg"), "home = C:\\Py311 \ninclude-system-site-packages = false\n").unwrap();
+        assert_eq!(venv_python_dll(&pyd), Some(Path::new("C:\\Py311").join("python311.dll")));
+        std::fs::remove_dir_all(&venv).unwrap();
+    }
 
     // A GraphDef written out by hand (protobuf): x and y float32 placeholders, sq = Square(x), sum = AddV2(x, y).
     fn field(n: u32, bytes: &[u8]) -> Vec<u8> {
@@ -271,7 +415,16 @@ mod tests {
         field(1, &n)
     }
 
+    // the TensorFlow library: TRACK_ANALYZER_TENSORFLOW, else the checkout's .venv
+    fn tf() {
+        let lib = std::env::var_os("TRACK_ANALYZER_TENSORFLOW").map(PathBuf::from)
+            .or_else(|| venv_library(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.venv")))
+            .expect("no TensorFlow library: set TRACK_ANALYZER_TENSORFLOW or install the .venv");
+        load(&lib).unwrap();
+    }
+
     fn graph() -> Session {
+        tf();
         let mut g = node("x", "Placeholder", &[], "dtype");
         g.extend(node("y", "Placeholder", &[], "dtype"));
         g.extend(node("sq", "Square", &["x"], "T"));
@@ -281,7 +434,9 @@ mod tests {
 
     #[test]
     fn version_is_2_15() {
-        assert_eq!(version(), "2.15.0");
+        tf();
+        assert_eq!(version().unwrap(), "2.15.0");
+        assert!(loaded().unwrap().ends_with(LIBRARY));
     }
 
     #[test]
@@ -307,5 +462,8 @@ mod tests {
         assert!(msg(g.run(&[("x", &[2], &x)], &["sum"])).starts_with("run: ")); // y not fed
         assert!(Session::from_graph_def(b"not a graph").is_err());
         assert!(matches!(Session::load(Path::new("/no/such/model.pb")), Err(Error::NotFound(_))));
+        // once one is loaded, another path changes nothing
+        assert!(load(Path::new("/no/such/libtensorflow")).is_ok());
+        assert!(loaded().unwrap().ends_with(LIBRARY));
     }
 }

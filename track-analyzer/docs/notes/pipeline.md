@@ -37,5 +37,5 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
   is trimmed: identical to the old silence-dropping version on all 469 test tracks, whose silence was all at the end).
 - Files > 12 min are DJ mixes → timeline per 2-min segment (`--tracklist` adds a per-track check). Their BPM/key
   measurements run in `analysis.AudioPool` (spawn workers as `scan`, audio via a memory-mapped .npy, worker
-  stdout → stderr for MCP); output identical to serial, 121 → 71 s on a 65-min mix. `measure(jobs, meter)`
+  stdout → stderr, keeping stdout for the command's output); output identical to serial, 121 → 71 s on a 65-min mix. `measure(jobs, meter)`
   keeps a count line updated with \r (segments; the tracklist's tempo and key matching, by track), which the job bar shows as `live`.

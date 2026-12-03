@@ -18,8 +18,10 @@ concurrency:  # a newer push replaces a build still running
   cancel-in-progress: true
 
 jobs:
-  tests:
+  tests:  # Windows and Linux: the macOS tests run on the same push in tests.yml, without holding the build up
     uses: ./.github/workflows/tests.yml
+    with:
+      os: '["windows-latest", "ubuntu-latest"]'
 
   dev:
     needs: tests

@@ -271,7 +271,8 @@ def key_camelot(name: str | None) -> str | None:
         pc = PITCH.get(m.group(1).upper() + acc)
         if pc is None:
             return None
-        minor = (m.group(3) or "").lower() in ("m", "min", "minor")
+        # by which word matched: re.I matched "mİn", which .lower() made "mi̇n" (read as major: docs/notes/bugs.md)
+        minor = bool(m.group(3)) and m.group(3)[:2].lower() != "ma"
         return f"{CAMELOT_MINOR[pc]}A" if minor else f"{CAMELOT_MAJOR[pc]}B"
     return None
 
@@ -623,7 +624,7 @@ class _Ids:
     """splitmix64 from a seed: token_bytes(n) and uuid4() take as many 8-byte outputs (little endian) as they need."""
 
     def __init__(self, seed: int):
-        self.s = seed & (2**64 - 1)
+        self.s = self.seed = seed & (2**64 - 1)
 
     def _next(self) -> int:
         m = 2**64 - 1
@@ -645,11 +646,27 @@ class _Ids:
         return uuid.UUID(bytes=self.token_bytes(16), version=4)
 
 
+CLOCK_ENV = "TRACK_ANALYZER_REKORDBOX_CLOCK"  # "<epoch seconds>,<seed>": the native gate's clock for both sides
+_env_writes = [0]  # the writes this process made on that clock: the k-th is a second later, its seed k higher
+
+
+def _env_clock():
+    import datetime
+
+    e = os.environ.get(CLOCK_ENV)
+    if not e:
+        return None
+    secs, seed = (int(x) for x in e.split(","))
+    k = _env_writes[0]
+    _env_writes[0] += 1
+    return datetime.datetime.fromtimestamp(secs + k).replace(microsecond=123456), seed + k
+
+
 def write_clock():
     """(now, ids or None) for one write: now with no whole second (see _FIXED)."""
     import datetime
 
-    f = _FIXED.get()
+    f = _FIXED.get() or _env_clock()
     now, ids = (f[0], _Ids(f[1])) if f else (datetime.datetime.now(), None)
     return (now.replace(microsecond=1) if now.microsecond == 0 else now), ids
 
@@ -729,6 +746,13 @@ def _sha1(path: Path) -> str:
     return hashlib.sha1(path.read_bytes()).hexdigest()
 
 
+def _backup_order(b: Path) -> tuple:
+    """A backup's place in time: its stamp, then its "-n" (two writes within a second; a plain name sort put X-10
+    before X-2), ".restored" or not."""
+    m = re.fullmatch(r"(\d{8}-\d{6})(?:-(\d+))?(?:\.restored)?", b.name, flags=re.ASCII)
+    return (m[1], int(m[2] or 1), b.name) if m else (b.name, 0, b.name)
+
+
 def _backups(path: Path, python: bool = False) -> list[Path]:
     """Backups of this master.db, oldest first (undone ones left out)."""
     if (rs := _rs("backups", python, str(path), str(BACKUPS))) is not _NO:
@@ -737,7 +761,7 @@ def _backups(path: Path, python: bool = False) -> list[Path]:
         return []
     out = [b for b in BACKUPS.iterdir() if b.is_dir() and not b.name.endswith(".restored")
            and (b / SOURCE).is_file() and (b / SOURCE).read_text().strip() == str(path.resolve())]
-    return sorted(out, key=lambda b: b.name)
+    return sorted(out, key=_backup_order)
 
 
 def backup(path: Path, stamp: str | None = None, python: bool = False) -> Path:
@@ -755,7 +779,7 @@ def backup(path: Path, stamp: str | None = None, python: bool = False) -> Path:
         if (path.parent / name).is_file():
             shutil.copy2(path.parent / name, dest / name)
     (dest / SOURCE).write_text(str(path.resolve()))
-    for old in sorted((b for b in BACKUPS.iterdir() if b.is_dir()), key=lambda b: b.name)[:-KEEP_BACKUPS]:
+    for old in sorted((b for b in BACKUPS.iterdir() if b.is_dir()), key=_backup_order)[:-KEEP_BACKUPS]:
         shutil.rmtree(old)
     return dest
 
@@ -935,14 +959,13 @@ class _RsMaster:
         self.s.close()
 
 
-def _open_write(path: Path, now, python: bool = False):
+def _open_write(path: Path, now, ids=None, python: bool = False):
     """The database a write's change() edits: crates/library's session (_RsMaster), or pyrekordbox's."""
     import calendar
     import datetime
 
-    f = _FIXED.get()
     secs = calendar.timegm(now.astimezone(datetime.timezone.utc).timetuple())
-    rs = _rs("session", python, str(path), secs, now.microsecond, f[1] & (2**64 - 1) if f else None)
+    rs = _rs("session", python, str(path), secs, now.microsecond, ids.seed if ids is not None else None)
     if rs is not _NO:
         return _RsMaster(rs, path.parent, _local_date(now).isoformat())
     master = open_database(path)
@@ -968,7 +991,7 @@ def _write(db: str | None, dry_run: bool, change, stats: dict, what: str = "thes
     now, ids = write_clock()
     saved = None if dry_run else backup(path, now.strftime("%Y%m%d-%H%M%S"))  # before opening: master.db as on disk
     with _pyrekordbox_clock(now, ids):
-        master = _open_write(path, now, python=not rs)
+        master = _open_write(path, now, ids, python=not rs)
         master.registry.clear_buffer()  # pyrekordbox keeps it per class, not per database
         master.registry.enable_tracking()  # also per class: an error inside delete_playlist etc. leaves it off
         try:
@@ -1649,12 +1672,14 @@ def histories(db: str | None = None, python: bool = False) -> list[dict]:
                           "path": norm_path(c["path"]) if c["path"] else None,
                           "bpm": c["bpm"] / 100 if c["bpm"] else None, "key": _key_name(c["key"]),
                           "start": start, "seconds": 0.0, "deck": "?", "public": True})
+        # each play runs to the next one with a start (a row without one gave the play before it 0 s, so it was
+        # never placed: docs/notes/bugs.md)
+        plays = [p for p in plays if p["start"]]
         for a, b in zip(plays, plays[1:]):
-            if a["start"] and b["start"]:
-                a["seconds"] = max(0.0, (b["start"] - a["start"]).total_seconds())
-        if plays and plays[-1]["start"]:
+            a["seconds"] = max(0.0, (b["start"] - a["start"]).total_seconds())
+        if plays:
             plays[-1]["seconds"] = 420.0  # the last play: no next one to end it; a typical track's length
-        out.append({"name": name, "date": date, "plays": [p for p in plays if p["start"]]})
+        out.append({"name": name, "date": date, "plays": plays})
     return sorted(out, key=lambda h: h["plays"][0]["start"] if h["plays"] else datetime.min)
 
 
@@ -1805,7 +1830,7 @@ def sync_tracks(db: str | None = None, dry_run: bool = False, tracks: list[dict]
                if t["id"] not in live and t["path"]]
     p = trackfiles.plan(present, missing if relink else [], tracks)
     if not p["moves"] and not p["adds"]:
-        raise SystemExit("every analysed track is in Rekordbox and no moved files were found")
+        raise trackfiles.NothingToSync("every analysed track is in Rekordbox and no moved files were found")
     old = {t["id"]: t["path"] for t in rows["tracks"]}
     stats = trackfiles.stats(p, lambda k: old.get(k, k))
 

@@ -271,9 +271,9 @@ async function updateCard(force = false) {
         <div class="act"><button class="primary" data-after="${esc(x.key)}" ${b}>Run</button></div></div>`).join("")}</div>
       <div class="filters" style="margin-top:6px"><button id="up-seen">Done, hide this</button></div></div>` : "";
   const notes = (u.notes || []).map(n => `<details ${u.notes.length === 1 ? "open" : ""} style="margin-top:6px"><summary style="cursor:pointer"><b>What's new in ${esc(n.version)}</b></summary><div style="margin:4px 0 0 4px">${notesHtml(n.notes)}</div></details>`).join("");
-  const kind = u.kind === "git" ? " (a git clone: updates with git pull)" : u.kind === "container" ? " (Docker)"
+  const kind = u.kind === "git" ? " (a git clone: updates with git pull)"
     : u.commit ? ` (dev build ${u.commit.slice(0, 7)})` : "";
-  // Stable or Dev: only a release-zip install chooses (a clone follows main anyway, Docker is rebuilt)
+  // Stable or Dev: only a release-zip install chooses (a clone follows main anyway)
   const dev = u.channel === "dev";
   const chan = u.kind !== "zip" ? "" : `<div class="filters" style="margin-top:8px"><span class="small">Updates:</span>
       <div class="seg-toggle"><button data-chan="stable" class="${dev ? "" : "on"}">Stable</button><button data-chan="dev" class="${dev ? "on" : ""}">Dev</button></div>

@@ -56,7 +56,7 @@ gh pr create --base main --title "Version 1.2.0" --body "Version 1.2.0"
 
 (Add `track-analyzer/src/dj_track_analyzer/update.py` to the `git add` line if you changed `AFTER`.)
 
-Wait for the checks (Windows, Linux, Docker) to pass, then merge the pull request on GitHub.
+Wait for the checks (Windows, Linux, Docker) to pass (macOS runs too, but isn't required), then merge the pull request on GitHub.
 
 ## 3. Publish: push the tag
 
@@ -85,3 +85,8 @@ Fix the files in a new pull request, merge it, and push the tag again (step 3).
 
 The `dsp/` module has releases of its own (tags `dsp-v<version>`), which installs download by themselves. They're
 only needed after changing the Rust code: see `docs/notes/dsp.md`. App releases don't touch them.
+
+The release is published once the Linux and Windows wheels are built. The two Mac wheels (Apple Silicon, Intel) are
+added to it by the `release-mac` job when GitHub's macOS runners have built them, which can take a while. Point
+`pyproject.toml` at the new release only after the Mac wheels are there, or installs on a Mac can't find one. If a
+Mac runner never came, re-run the failed jobs on the tag's run.

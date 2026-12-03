@@ -50,7 +50,8 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
   to the module, and `analysis.decode`/`standalone.decode_stems` use them when they're there (`analysis.decoder()`
   says which), else PyAV. Release wheels are built without it until the FFmpeg build to ship is chosen. On a Mac,
   `sh scripts/dsp-rust-mac.sh` builds it (with the nets, below) into .venv on PyAV's own FFmpeg 8.1.2 dylibs (headers from the
-  `ffmpeg@8` bottle, install names pointed at `av/.dylibs`; `... test` runs `cargo test -p audio -p nets`); run things with
+  `ffmpeg@8` bottle, install names pointed at `av/.dylibs`; the binary gets its own copy of them beside it, stage 15-5c;
+  `... test` runs `cargo test -p audio -p nets`); run things with
   `.venv/bin/python`, since `uv run`/`uv sync` put the release wheel back. `check.py --steps decode` then checks it
   against Essentia and PyAV (bit for bit), `--stems DIR` every stem file against PyAV; `tests/test_decode.py`
   checks 17 formats/layouts, a damaged MP3 and a stem file. Every model graph goes through `analysis.Graph` (= TensorflowPredict:

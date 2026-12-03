@@ -70,7 +70,9 @@ def compute(con=None, progress=log) -> dict[str, int]:
     con.commit()
     collection.apply_manual(con)
     if collection._is_native(con):  # hype you set by hand wins, also in `hype --traktor`
-        hype.update({p: int(f["hype"]) for p, f in collection.manual().items() if "hype" in f})
+        # only tracks still in the library: a hand value left for a path that's gone has no row (find raised on it)
+        known = {r[0] for r in con.execute("SELECT path FROM tracks")}
+        hype.update({p: int(f["hype"]) for p, f in collection.manual().items() if "hype" in f and p in known})
     progress(f"Hype scored for {len(hype)} tracks")
     return hype
 

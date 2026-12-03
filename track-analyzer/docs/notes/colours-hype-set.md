@@ -3,7 +3,7 @@
 Detail moved out of CLAUDE.md so it loads only when needed. Code is the source of truth.
 
 - `colors.py`: `colors train|review|explain|apply`: learns a Traktor colour scale from already-coloured tracks.
-- Saved models are read through `ml.load` (docs/RUST.md stage 6): the `.json` beside each `.joblib` (written on first read, again when the joblib is newer), predicted in Rust (crates/ml). Training still writes joblib.
+- Saved models are `.json` (`ml.save`), predicted in Rust (crates/ml). A 1.x `.joblib` (or one newer than its `.json`) is turned into the `.json` beside it on first read and kept: `ml.load` in Python, `ml::joblib` in the binary (docs/RUST.md stage 15-2: a pickle reader for what joblib writes, the same JSON byte for byte).
 - Starter models (`src/dj_track_analyzer/starter/{colors,cues}.joblib`, built by `scripts/make_starter.py` from the
   developer's trained models with every track path and the collection path dropped, `starter: True`):
   `analysis.own_or_starter()` loads them in `color_model()` / `cues.model()` (both cached per path + mtime) until
@@ -13,9 +13,9 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
   [--track TEXT]` (+ `readme_shots.mjs`, headless Chrome) from the real library, with titles/artists/albums/paths
   swapped for made-up ones in the page's fetch answers and text. Retake after visible page changes; look at every PNG
   for leftover names before committing.
-- Docker (`Dockerfile`, `compose.yaml`; README "Docker"): linux/amd64 only (the dsp wheels and `[tool.uv] environments` cover Linux x86_64 only; on Apple
-  Silicon it runs emulated, TF included). Target `app` (web on 0.0.0.0, HOME=/home/dj so Traktor's folder mounts at
-  ~/Documents/Native Instruments, data /data, any uid) and `test` (+ models from stage `models`, which copies only
+- Docker test environment (`Dockerfile`, `compose.yaml`; the user image (target `app`, compose's `app` service,
+  `data-docker/`) was dropped in Rust stage 14-6e: the launchers run the app): linux/amd64 only (the dsp wheels and `[tool.uv] environments` cover Linux x86_64 only; on Apple
+  Silicon it runs emulated, TF included). Target `code` (HOME=/home/dj, data /data, any uid) and `test` (+ models from stage `models`, which copies only
   `model_files.py` (the model list + downloader, no package imports) so code changes reuse it; never published:
   licence; + `scripts/make_fixtures.py` library: 4 synthetic tracks 124-145 BPM, MP3/FLAC/WAV, NML with grid, 5 cues,
   a loop). `docker compose run --rm test` = `scripts/docker_smoke.py` (scan BPM/key exact, Traktor refusal, write +
@@ -66,7 +66,9 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
 - The page never shows the final model's guess for a track it learned from (it leans toward your colour): `web._unbiased_colours`
   swaps in the CV position (`colors.unbiased_positions`: bundle `cv.paths`, or older bundles' `labels` order when lengths and
   truths match) + the view's shift; `colour_unbiased` on /api/tracks. Approve / Recolour are disabled while a view is loaded.
-- `colors explain`: per-colour profile + playlists + History set position + artist consistency (read-only).
+- `colors explain`: per-colour profile + playlists + History set position + artist consistency (read-only). Set
+  position reads each History file's HISTORY playlist by play time, public plays only, back-to-back repeats once
+  (as `learned_arc`; until 2026-11-30 it used the file's collection order, see bugs.md).
 - Learn from what was set or accepted, whoever suggested it (user, 2026-10-26). `traktor.sync` (colour fills and
   `--overwrite-colors`, i.e. `traktor` and `colors apply`) records each colour it writes in NATIVE collection.db
   `color_guess` (`collection.add_guesses`); `collection.unchecked_guesses(traktor colours)` = those Traktor still has.

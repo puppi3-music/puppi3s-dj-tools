@@ -8,17 +8,13 @@ use crate::clips::{exit, join, oserr, run, say, te};
 use crate::glue::py_to_json;
 use library::mixes::{self as m, fmt_time, round_to};
 use library::mixtools::{self as t, np_mean};
-use library::py as pyrules;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
-use realfft::num_complex::Complex;
-use realfft::RealFftPlanner;
 use std::path::Path;
 use store::pyjson::{self, Json};
 
-const MATCH_SR: usize = 2000;
-const VIDEO_EXTS: [&str; 6] = [".avi", ".m4v", ".mkv", ".mov", ".mp4", ".webm"]; // sorted, as the message lists them
+use library::clipcore::{self as cc, Recording, MATCH_SR};
 
 fn get<'a>(o: &'a Json, k: &str) -> Option<&'a Json> {
     match o {
@@ -44,199 +40,22 @@ fn opt_f(x: Option<f64>) -> Json {
     x.map(Json::Float).unwrap_or(Json::Null)
 }
 
-/// Path(x).suffix (Python 3.11): from the last dot, unless the name starts or ends there.
-fn suffix(name: &str) -> &str {
-    match name.rfind('.') {
-        Some(i) if i > 0 && i < name.len() - 1 => &name[i..],
-        _ => "",
-    }
-}
-
 /// clip_files on paths Python has already expanded (`str(Path(item).expanduser())`).
 fn clip_files(items: &[String]) -> PyResult<Vec<String>> {
-    let mut out = vec![];
-    for p in items {
-        let path = Path::new(p);
-        if path.is_dir() {
-            let mut names = vec![];
-            for e in std::fs::read_dir(path).map_err(te)? {
-                let e = e.map_err(te)?;
-                let name = e.file_name().into_string().map_err(|_| te("a name that isn't UTF-8"))?;
-                // a folder named like a video isn't a clip (docs/notes/bugs.md); is_file follows links, as Python's
-                if VIDEO_EXTS.contains(&suffix(&name).to_lowercase().as_str()) && !name.starts_with('.')
-                    && e.path().is_file() {
-                    names.push(name);
-                }
-            }
-            names.sort();
-            out.extend(names.iter().map(|n| join(p, n)));
-        } else if path.is_file() {
-            out.push(p.clone());
-        } else {
-            return Err(exit(format!("No clip at {p}")));
-        }
-    }
-    if out.is_empty() {
-        return Err(exit(format!("No clips found (video files: {})", VIDEO_EXTS.join(", "))));
-    }
-    Ok(out)
-}
-
-/// Python's `f"{x:.3f}"`.
-fn f3(x: f64) -> String {
-    format!("{x:.3}")
+    cc::clip_files(items).map_err(|f| match f {
+        cc::Fail::Exit(m) => exit(m),
+        cc::Fail::Other(m) => te(m),
+    })
 }
 
 /// decode: the audio of a file as float32 at `sr`, interleaved when `channels` > 1.
 fn decode(py: Python<'_>, path: &str, name: &str, sr: usize, channels: usize, start: Option<f64>, length: Option<f64>)
           -> PyResult<Vec<f32>> {
     let ffmpeg: String = py.import("dj_track_analyzer.clipdesc")?.getattr("_ffmpeg")?.call0()?.extract()?;
-    let mut argv = vec![ffmpeg, "-v".into(), "error".into()];
-    if let Some(s) = start.filter(|s| *s != 0.0) {
-        argv.extend(["-ss".into(), f3(s)]);
-    }
-    argv.extend(["-i".into(), path.into()]);
-    if let Some(l) = length.filter(|l| *l != 0.0) {
-        argv.extend(["-t".into(), f3(l)]);
-    }
-    argv.extend(["-map", "0:a:0", "-ac"].map(String::from));
-    argv.extend([channels.to_string(), "-ar".into(), sr.to_string(), "-f".into(), "f32le".into(), "pipe:1".into()]);
+    let argv = cc::decode_argv(&ffmpeg, path, sr, channels, start, length);
     let done = run(py, &argv)?;
-    if done.code != Some(0) {
-        let err = String::from_utf8_lossy(&done.stderr);
-        let err: Vec<char> = pyrules::strip(&err).chars().collect();
-        let tail: String = err[err.len().saturating_sub(200)..].iter().collect();
-        return Err(PyValueError::new_err(format!("can't read the sound of {name}: {tail}")));
-    }
-    if done.stdout.len() % 4 != 0 {
-        return Err(PyValueError::new_err("buffer size must be a multiple of element size"));
-    }
-    let y: Vec<f32> = done.stdout.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
-    if channels > 1 && y.len() % channels != 0 {
-        return Err(PyValueError::new_err(format!("cannot reshape array of size {} into shape ({channels})", y.len())));
-    }
-    Ok(y)
-}
-
-/// numpy's pairwise sum of float32 (add.reduce on a contiguous 1-D array, float32 accumulators).
-fn pairwise32(a: &[f32]) -> f32 {
-    let n = a.len();
-    if n < 8 {
-        let mut r = -0.0f32;
-        for &x in a {
-            r += x;
-        }
-        r
-    } else if n <= 128 {
-        let mut r = [0f32; 8];
-        r.copy_from_slice(&a[..8]);
-        let mut i = 8;
-        while i < n - n % 8 {
-            for k in 0..8 {
-                r[k] += a[i + k];
-            }
-            i += 8;
-        }
-        let mut res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
-        for &x in &a[i..] {
-            res += x;
-        }
-        res
-    } else {
-        let mut n2 = n / 2;
-        n2 -= n2 % 8;
-        pairwise32(&a[..n2]) + pairwise32(&a[n2..])
-    }
-}
-
-/// A recording's sound (mono at MATCH_SR) to find clips in; its FFT kept for the next clip of the same size.
-pub struct Recording {
-    r: Vec<f64>,
-    cs: Vec<f64>,
-    cs2: Vec<f64>,
-    fft: Option<(usize, Vec<Complex<f64>>)>,
-}
-
-pub struct Match {
-    pub at: Option<f64>,
-    pub score: f64,
-    pub next: f64,
-}
-
-impl Recording {
-    pub fn new(y: &[f32]) -> Self {
-        let r: Vec<f64> = y.iter().map(|&x| x as f64).collect();
-        let (mut cs, mut cs2) = (Vec::with_capacity(r.len() + 1), Vec::with_capacity(r.len() + 1));
-        let (mut a, mut b) = (0.0f64, 0.0f64);
-        cs.push(0.0);
-        cs2.push(0.0);
-        for &x in &r {
-            a += x; // np.cumsum: one running sum, in order
-            b += x * x;
-            cs.push(a);
-            cs2.push(b);
-        }
-        Recording { r, cs, cs2, fft: None }
-    }
-
-    fn rfft(x: &[f64], n: usize) -> Vec<Complex<f64>> {
-        let plan = RealFftPlanner::<f64>::new().plan_fft_forward(n);
-        let mut buf = vec![0.0; n];
-        buf[..x.len()].copy_from_slice(x);
-        let mut out = plan.make_output_vec();
-        plan.process(&mut buf, &mut out).expect("rfft");
-        out
-    }
-
-    /// Recording.match: normalised cross-correlation at every offset, by FFT.
-    pub fn find(&mut self, clip: &[f32]) -> Match {
-        let (sr, mlen, rl) = (MATCH_SR, clip.len(), self.r.len());
-        let none = Match { at: None, score: 0.0, next: 0.0 };
-        if mlen < sr || rl < mlen {
-            return none;
-        }
-        let mean = (pairwise32(clip) as f64 / mlen as f64) as f32 as f64; // clip.mean(): float32
-        let c: Vec<f64> = clip.iter().map(|&x| x as f64 - mean).collect();
-        let c_norm = m::np_sum(&c.iter().map(|x| x * x).collect::<Vec<_>>()).sqrt();
-        if c_norm == 0.0 {
-            return none;
-        }
-        let n = (rl + mlen).next_power_of_two();
-        if self.fft.as_ref().is_none_or(|f| f.0 != n) {
-            self.fft = Some((n, Self::rfft(&self.r, n)));
-        }
-        let rf = &self.fft.as_ref().unwrap().1;
-        let cf = Self::rfft(&c, n);
-        let mut prod: Vec<Complex<f64>> = rf.iter().zip(&cf).map(|(a, b)| a * b.conj()).collect();
-        prod[0].im = 0.0;
-        let last = prod.len() - 1;
-        prod[last].im = 0.0;
-        let plan = RealFftPlanner::<f64>::new().plan_fft_inverse(n);
-        let mut corr = plan.make_output_vec();
-        plan.process(&mut prod, &mut corr).expect("irfft");
-        let k = rl - mlen + 1;
-        let mf = mlen as f64;
-        let mut score = Vec::with_capacity(k);
-        for i in 0..k {
-            let s = self.cs[i + mlen] - self.cs[i];
-            let s2 = self.cs2[i + mlen] - self.cs2[i];
-            let energy = (s2 - s * s / mf).max(0.0);
-            score.push(if energy < 1e-6 * mf { 0.0 } else { (corr[i] / n as f64) / (c_norm * energy.sqrt()) });
-        }
-        let mut best = 0;
-        for (i, &v) in score.iter().enumerate() {
-            if v > score[best] {
-                best = i;
-            }
-        }
-        let (lo, hi) = (best.saturating_sub(sr), (best + sr).min(k));
-        let nxt = score[..lo].iter().chain(&score[hi..]).copied().fold(None, |a: Option<f64>, x| Some(match a {
-            Some(b) if !(x > b) => b,
-            _ => x,
-        }));
-        Match { at: Some(best as f64 / sr as f64), score: round_to(score[best], 3),
-                next: round_to(nxt.unwrap_or(0.0).max(0.0), 3) }
-    }
+    // a sound ffmpeg can't read: main's SystemExit (SoundError in Python; docs/notes/bugs.md)
+    cc::decode_result(name, done.code, &done.stdout, &done.stderr, channels).map_err(|m| exit(format!("clips describe: {m}")))
 }
 
 /// per_second(loudness(y, 48000)[0]) on interleaved stereo at 48 kHz (the binding's ValueError on no sound).

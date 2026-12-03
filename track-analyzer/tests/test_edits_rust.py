@@ -41,6 +41,21 @@ def test_report_skips_odd_cnn_key(tmp_path, python):
 
 
 @sides
+def test_report_negative_show_lists_none(tmp_path, python):
+    """`keys --show -2` raised OverflowError in the Rust hook (the Python slice hid the last two instead)."""
+    import sqlite3
+
+    con = sqlite3.connect(tmp_path / "c.db")
+    con.row_factory = sqlite3.Row
+    con.execute("CREATE TABLE tracks (path, camelot, traktor_camelot, cnn_camelot, cnn_confidence)")
+    con.executemany("INSERT INTO tracks VALUES (?,?,?,?,?)",
+                    [(f"/{c}.flac", "8A", "8A", "8A", c / 10) for c in range(1, 5)])
+    with _side(python):
+        assert keys.report(con, -2)["least_confident"] == []
+        assert len(keys.report(con, 3)["least_confident"]) == 3
+
+
+@sides
 @pytest.mark.parametrize("field,value", [("colour", "²"), ("hype", "²"), ("key", "²A")])
 def test_superscript_digit_is_our_error(python, field, value):
     """"²".isdigit() let it through to int(), which raised its own ValueError text."""

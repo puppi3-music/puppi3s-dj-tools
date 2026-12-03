@@ -106,6 +106,10 @@ fn push_value(out: &mut String, v: &Json) {
 }
 
 fn push_value_as(out: &mut String, v: &Json, ascii: bool) {
+    push_value_sep(out, v, ascii, ", ", ": ")
+}
+
+fn push_value_sep(out: &mut String, v: &Json, ascii: bool, item_sep: &str, key_sep: &str) {
     let text = |out: &mut String, s: &str| if ascii { push_str_ascii(out, s) } else { push_str_utf8(out, s) };
     match v {
         Json::Null => out.push_str("null"),
@@ -125,9 +129,9 @@ fn push_value_as(out: &mut String, v: &Json, ascii: bool) {
             out.push('[');
             for (i, item) in items.iter().enumerate() {
                 if i > 0 {
-                    out.push_str(", ");
+                    out.push_str(item_sep);
                 }
-                push_value_as(out, item, ascii);
+                push_value_sep(out, item, ascii, item_sep, key_sep);
             }
             out.push(']');
         }
@@ -135,11 +139,11 @@ fn push_value_as(out: &mut String, v: &Json, ascii: bool) {
             out.push('{');
             for (i, (k, item)) in items.iter().enumerate() {
                 if i > 0 {
-                    out.push_str(", ");
+                    out.push_str(item_sep);
                 }
                 text(out, k);
-                out.push_str(": ");
-                push_value_as(out, item, ascii);
+                out.push_str(key_sep);
+                push_value_sep(out, item, ascii, item_sep, key_sep);
             }
             out.push('}');
         }
@@ -166,9 +170,13 @@ fn push_str_utf8(out: &mut String, s: &str) {
 }
 
 fn push_indented(out: &mut String, v: &Json, ascii: bool, depth: usize) {
+    push_indented_by(out, v, ascii, depth, 2)
+}
+
+fn push_indented_by(out: &mut String, v: &Json, ascii: bool, depth: usize, unit: usize) {
     let pad = |out: &mut String, d: usize| {
         out.push('\n');
-        out.push_str(&"  ".repeat(d));
+        out.push_str(&" ".repeat(d * unit));
     };
     let key = |out: &mut String, k: &str| if ascii { push_str_ascii(out, k) } else { push_str_utf8(out, k) };
     match v {
@@ -180,7 +188,7 @@ fn push_indented(out: &mut String, v: &Json, ascii: bool, depth: usize) {
                     out.push(',');
                 }
                 pad(out, depth + 1);
-                push_indented(out, item, ascii, depth + 1);
+                push_indented_by(out, item, ascii, depth + 1, unit);
             }
             pad(out, depth);
             out.push(']');
@@ -194,7 +202,7 @@ fn push_indented(out: &mut String, v: &Json, ascii: bool, depth: usize) {
                 pad(out, depth + 1);
                 key(out, k);
                 out.push_str(": ");
-                push_indented(out, item, ascii, depth + 1);
+                push_indented_by(out, item, ascii, depth + 1, unit);
             }
             pad(out, depth);
             out.push('}');
@@ -210,10 +218,31 @@ pub fn dumps_indent(v: &Json, ascii: bool) -> String {
     out
 }
 
+/// `json.dumps(v, indent=n, ensure_ascii=ascii)`.
+pub fn dumps_indent_n(v: &Json, ascii: bool, n: usize) -> String {
+    let mut out = String::new();
+    push_indented_by(&mut out, v, ascii, 0, n);
+    out
+}
+
 /// `json.dumps(v, ensure_ascii=False)`.
 pub fn dumps_utf8(v: &Json) -> String {
     let mut out = String::new();
     push_value_as(&mut out, v, false);
+    out
+}
+
+/// `json.dumps(v, separators=(",", ":"))` (ml.to_json).
+pub fn dumps_compact(v: &Json) -> String {
+    let mut out = String::new();
+    push_value_sep(&mut out, v, true, ",", ":");
+    out
+}
+
+/// Starlette's JSONResponse: `json.dumps(v, ensure_ascii=False, separators=(",", ":"))` (the web server).
+pub fn dumps_web(v: &Json) -> String {
+    let mut out = String::new();
+    push_value_sep(&mut out, v, false, ",", ":");
     out
 }
 

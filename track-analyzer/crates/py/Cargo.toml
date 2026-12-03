@@ -28,8 +28,8 @@ realfft = "=3.5.0"
 # the Rust decoder (crates/audio), linked to FFmpeg 8.1: scripts/dsp-rust-mac.sh builds it on a Mac. Off in the
 # release wheels until the FFmpeg build to ship is chosen (docs/RUST.md), so they decode with PyAV.
 ffmpeg = ["dep:audio"]
-# the model graphs on the TensorFlow 2.15 C library (crates/nets): scripts/dsp-rust-mac.sh builds it on a Mac, on the
-# tensorflow-macos wheel's library. Off in the release wheels until the libtensorflow to ship is chosen (docs/RUST.md),
+# the model graphs on the TensorFlow 2.15 C library (crates/nets): scripts/dsp-rust-mac.sh builds it on a Mac; it opens
+# the installed tensorflow package's library at run time. Off in the release wheels until the libtensorflow to ship is chosen (docs/RUST.md),
 # so they run the graphs on Python TensorFlow.
 tf = ["dep:nets"]
 # analyze_core (crates/analysis's pipeline, docs/RUST.md stage 4b): needs both of the above

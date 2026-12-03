@@ -69,6 +69,13 @@ def snapshot(app: Path) -> dict:
     return {p.relative_to(app).as_posix(): p.read_bytes() for p in app.rglob("*") if p.is_file()}
 
 
+def test_a_container_updates_like_any_other_install(tmp_path, monkeypatch):
+    """No user Docker image any more (RUST.md 14-6e): the test container is an unpacked copy like a zip's."""
+    from dj_track_analyzer import traktor
+    monkeypatch.setattr(traktor, "CONTAINER", True)
+    assert update.install_kind(tmp_path) == "zip"
+
+
 def test_versions_compare_as_numbers():
     assert update.version_key("v1.10.0") > update.version_key("1.9.3") > update.version_key("1.9")
     assert update.version_key("v1.1") == update.version_key("1.1.0")  # a short tag isn't "older" than its own version
@@ -82,6 +89,37 @@ def test_a_failed_write_leaves_no_temporary_file(tmp_path, monkeypatch):
     with pytest.raises(OSError):
         update._replace(tmp_path / "a.py", b"x", None)
     assert not list(tmp_path.iterdir())
+
+
+def test_a_running_program_is_moved_aside_on_windows(tmp_path, monkeypatch):
+    """Windows refuses to replace a running .exe (the page's own binary) but lets it be renamed (bugs.md)."""
+    exe = tmp_path / "bin" / "app.exe"
+    exe.parent.mkdir()
+    exe.write_bytes(b"old")
+    real = os.replace
+
+    def windows(src, dst):
+        if Path(dst) == exe and exe.exists():
+            raise PermissionError(13, "Access is denied", str(dst))
+        real(src, dst)
+    monkeypatch.setattr(update.sys, "platform", "win32")
+    monkeypatch.setattr(update.os, "replace", windows)
+    update._replace(exe, b"new", None)
+    assert exe.read_bytes() == b"new" and (tmp_path / "bin" / "app.exe.old").read_bytes() == b"old"
+
+
+def test_launchers_run_the_binary_with_its_own_ffmpeg():
+    # FFmpeg's libraries sit beside the binary (docs/RUST.md 15-5c): the .venv's PyAV folders on the library path
+    # would be found first by file name, so they stay off it; the binary finds TensorFlow itself (15-5d), so nothing
+    # goes on the library path or PATH for it
+    mac = (APP_ROOT / "Start Puppi3's Track Analyzer.command").read_text()
+    assert 'bin/$SYS/dj-track-analyzer' in mac and '"$APP" web $OPEN' in mac
+    assert "TRACK_ANALYZER_PYTHON=" in mac and "uv sync --inexact" in mac
+    assert "av/.dylibs" not in mac and "av.libs" not in mac and "LIBRARY_PATH" not in mac and "tensorflow" not in mac
+    assert "hw.optional.arm64" in mac  # Intel Macs stay on 1.5, told so
+    win = (APP_ROOT / "Start Puppi3's Track Analyzer.bat").read_text()
+    assert "bin\\windows-x86_64\\dj-track-analyzer.exe" in win and "%APP% web %OPEN%" in win
+    assert "TRACK_ANALYZER_PYTHON=" in win and "av.libs" not in win and "tensorflow" not in win
 
 
 def test_a_github_error_message_is_an_error(monkeypatch):

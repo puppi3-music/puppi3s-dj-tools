@@ -48,6 +48,11 @@ def known() -> list[dict]:
     return [dict(r) | {"path": nfc(r["path"])} for r in rows if os.path.isfile(r["path"])]
 
 
+
+class NothingToSync(SystemExit):
+    """sync_tracks found nothing to add or relink (not some other reason to stop, such as the library not found):
+    the sync's samples and copy steps say it their own way."""
+
 def plan(present: set[str], missing: list[tuple[object, str, int | None]], tracks: list[dict] | None = None,
          python: bool = False) -> dict:
     """present: NFC paths the DJ app lists that exist. missing: (the app's key, its file name, size in bytes or None)

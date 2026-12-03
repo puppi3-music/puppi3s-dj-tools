@@ -5,6 +5,7 @@ import json
 import os
 import re
 import string
+from pathlib import Path
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -164,6 +165,29 @@ def test_first_scan_scores_hype(library, fake_analysis, monkeypatch):
     assert len(calls) == 2
 
 
+def test_hype_hand_value_for_a_gone_track(library, monkeypatch):
+    """A hand hype left for a path no longer in the library is skipped (find raised KeyError on it)."""
+    import numpy as np
+    from dj_track_analyzer import analysis, hype
+
+    con = collection.db()
+    for i in range(25):
+        con.execute("INSERT INTO tracks (path, type, filename, lufs, mood_party, mood_aggressive, mood_relaxed) "
+                    "VALUES (?, 'track', ?, ?, ?, ?, ?)", (f"/m/{i}.mp3", f"{i}.mp3", -10 + i / 10, i / 25, i / 50, 1 - i / 25))
+    con.commit()
+    names = hype.RAVE + hype.DEEP
+    monkeypatch.setattr(analysis, "style_classes", lambda: [f"Electronic---{n}" for n in names])
+    monkeypatch.setattr(analysis, "cache_get", lambda p: (1.0, None, np.full(len(names), int(Path(p).stem) / 25, np.float32)))
+    monkeypatch.setattr(hype, "_traktor_info", lambda nml: {})
+    collection._manual_table(con)
+    con.executemany("INSERT INTO manual (path, field, value, was) VALUES (?, 'hype', ?, '[null]')",
+                    [("/m/0.mp3", "9"), ("/gone.mp3", "3")])
+    con.commit()
+    out = hype.find(limit=50)
+    assert out["scored"] == 25
+    assert {t["path"]: t["hype"] for t in out["tracks"]}["/m/0.mp3"] == 9
+
+
 def test_info_attr_with_raw_gt_in_comment():
     """A '>' inside an attribute value is legal XML; it must not cut the <INFO> tag short (duplicate GENRE)."""
     import xml.etree.ElementTree as ET
@@ -200,3 +224,18 @@ def test_switch_back_after_the_collection_moved(library, tmp_path):
     cli("tempo", "native")
     assert folder not in moved.read_text(encoding="utf-8")
     assert not (analysis.HOME / traktor.TEMPO_STATE).exists()
+
+
+def test_crates_text_negative_limit_shows_none():
+    """crates --limit -3 sliced from the end (all but 3 shown) and then said '… and count+3 more'."""
+    from dj_track_analyzer import setplan
+
+    t = {"colour": "Red", "colour_is_yours": True, "hype": 9, "approachability": 0.5, "camelot": "8A", "bpm": 126,
+         "stars": 4, "artist": "A", "title": "T", "path": "/x"}
+    d = {"pool": 5, "library": "each track at its own tempo", "in_a_crate": 5,
+         "crates": [{"crate": "Peak", "count": 5, "rule": "r", "order": "o", "tracks": [t] * 5}]}
+    neg = setplan.crates_text(d, -3)
+    assert "A - T" not in neg and "… and 5 more" in neg
+    two = setplan.crates_text(d, 2)
+    assert two.count("A - T") == 2 and "… and 3 more" in two
+    assert "more" not in setplan.crates_text(d, 9)

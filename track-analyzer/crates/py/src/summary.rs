@@ -84,8 +84,7 @@ fn cut(o: Option<Bound<'_, PyAny>>, n: usize) -> PyResult<String> {
 
 /// Path(p).name.
 fn name(p: &str) -> String {
-    let p = library::mixtools::posix_str(p);
-    if p == "." || p == "/" || p == "//" { String::new() } else { p.rsplit('/').next().unwrap_or("").to_owned() }
+    library::mixtools::path_name(p)
 }
 
 fn genres(g: Option<Bound<'_, PyAny>>) -> PyResult<String> {

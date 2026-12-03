@@ -134,6 +134,8 @@ def _on_traktor_time(p: Path, x: np.ndarray, sr: int) -> np.ndarray:
 def _spectra(p: Path) -> tuple[np.ndarray, np.ndarray, float, np.ndarray]:
     """10 ms frames: power in the 6 bands, 40 mel bands; the length in seconds; and the waveform overview."""
     stereo, sr, nch = analysis.decode(p)
+    if not sr or not len(stereo):  # FFmpeg opened it but found no audio (a junk .flac): no rate for Traktor's time
+        raise ValueError(f"can't open {p}: no audio in it")
     mono = analysis.mono_mix(stereo, nch)
     if sr != SR:
         mono = analysis.resample_medium(mono, sr, SR)
@@ -248,6 +250,8 @@ class WaveSource:
 
     def __init__(self, p: Path):
         stereo, sr, nch = analysis.decode(p)
+        if not sr or not len(stereo):  # FFmpeg opened it but found no audio (a junk .flac): no rate for Traktor's time
+            raise ValueError(f"can't open {p}: no audio in it")
         mono = analysis.mono_mix(stereo, nch)
         if sr != SR:
             mono = analysis.resample_medium(mono, sr, SR)
@@ -988,6 +992,27 @@ def _separator():
     return _sep["model"], _sep["device"], _sep["lock"]
 
 
+def demucs_stems(x: np.ndarray, sr: int, cancel=None):
+    """Demucs stems of stereo audio x (2, samples) at sr: (tensor (stems, 2, samples) at the model's rate, that rate).
+    As the demucs command does (normalized, overlap 0.25) but with no random shift (shifts=0): with shifts=1 Demucs
+    moves the input by a random 0-0.5 s on every run, so the same loop gave different stems each time."""
+    import julius
+    import torch
+    from demucs.apply import apply_model
+
+    model, dev, lock = _separator()
+    seg = torch.from_numpy(np.ascontiguousarray(x, np.float32))
+    if sr != model.samplerate:
+        seg = julius.resample_frac(seg, int(sr), model.samplerate)
+    ref = seg.mean(0)
+    mu, sd = ref.mean(), ref.std() + 1e-8
+    with lock, torch.no_grad():
+        analysis.check_cancel(cancel)  # given up while another track's separation had the model
+        st = apply_model(model, ((seg - mu) / sd)[None].to(dev), device=dev, shifts=0, split=True,
+                         overlap=0.25)[0].cpu() * sd + mu
+    return st, model.samplerate
+
+
 def _parts_key(p: Path, ms: float, len_ms: float) -> str:
     return hashlib.sha1(f"{p}|{ms:.0f}|{len_ms:.0f}|{PARTS_VERSION}".encode()).hexdigest()
 
@@ -1066,13 +1091,10 @@ def separate_parts(p: Path, todo: list[dict], bpm: float, cancel=None):
     so the web page runs it outside its library lock. cancel (threading.Event): stops before the next idea
     (analysis.Cancelled); the ones yielded so far can still be stored."""
     if todo:
-        import julius
-        import torch
-        from demucs.apply import apply_model
         from scipy.signal import butter, sosfilt
 
         analysis.check_cancel(cancel)
-        model, dev, lock = _separator()
+        model, _dev, _lock = _separator()
         stereo, sr, _nch = analysis.decode(p)
         x = np.ascontiguousarray(np.asarray(stereo, np.float32).T)
         off = traktor.audio_offset(p) / sr  # Traktor time = decoded time + off
@@ -1082,15 +1104,7 @@ def separate_parts(p: Path, todo: list[dict], bpm: float, cancel=None):
             a = l["ms"] / 1000 - off
             b = a + l["len_ms"] / 1000
             a0, b0 = max(0.0, a - 4), min(x.shape[1] / sr, b + 4)
-            seg = torch.from_numpy(x[:, int(a0 * sr):int(b0 * sr)].copy())
-            if sr != model.samplerate:
-                seg = julius.resample_frac(seg, int(sr), model.samplerate)
-            ref = seg.mean(0)
-            mu, sd = ref.mean(), ref.std() + 1e-8
-            with lock, torch.no_grad():  # as the demucs command does: normalized, shifts=1, overlap 0.25
-                analysis.check_cancel(cancel)  # given up while another track's separation had the model
-                st = apply_model(model, ((seg - mu) / sd)[None].to(dev), device=dev, shifts=1, split=True,
-                                 overlap=0.25)[0].cpu() * sd + mu
+            st, _ = demucs_stems(x[:, int(a0 * sr):int(b0 * sr)], sr, cancel)
             k0 = int((a - a0) * model.samplerate)
             st = st[:, :, k0:k0 + int((b - a) * model.samplerate)].mean(1).numpy()  # (stems, samples), mono
             mix = st.sum(0)
@@ -1323,7 +1337,10 @@ def show(text: str, nml: str | None = None) -> dict:
         raise SystemExit(f'"{text}" matches {len(hits)} tracks, e.g. {Path(hits[0]).name}; use more of the name.')
     p = hits[0]
     d = g[p]
-    s = suggest(p, d["bpm"], d["grid_ms"], measure_if_needed=True, own=d["cues"])
+    try:
+        s = suggest(p, d["bpm"], d["grid_ms"], measure_if_needed=True, own=d["cues"])
+    except (ValueError, OSError) as err:  # a file that can't be decoded: said plainly (as scan lists it), no traceback
+        raise SystemExit(f"Couldn't listen to {Path(p).name}: {type(err).__name__}: {err}") from None
     bar_s, first = s["bar_seconds"], s["first_bar_s"]
     yours = [{"time": _clock(c["ms"] / 1000), "bar": round((c["ms"] / 1000 - first) / bar_s, 2), "type": c["type"],
               **({"bars": c["bars"]} if c["bars"] else {}), "name": c["name"]} for c in d["cues"]]
@@ -1424,20 +1441,19 @@ def _cue_name(name: str | None) -> str:
     return "" if (name or "").strip().lower() == "n.n." else name or ""
 
 
-def other_app_plans() -> dict[str, dict]:
+def other_app_plans(nml: str | None = None) -> dict[str, dict]:
     """The hot cues (cue points and loops, slots 1-8) of the DJ app not chosen, as plans to copy into the chosen one
     (marked "restore"): only into a slot that's free there, at the same time, so nothing of yours moves. Tracks in
     both apps only, also one the chosen app hasn't gridded yet (a track a sync just added): cues are times on the
-    track, so they land on the same sound once it's analysed."""
-    from . import library
+    track, so they land on the same sound once it's analysed. nml: the chosen app's library (--nml / --db), whose
+    free slots count."""
+    from . import library, rekordbox
 
     try:
         if library.app() == "rekordbox":
-            src, dst = grids(str(traktor.find_collection(None))), grids(ungridded=True)
+            src, dst = grids(str(traktor.find_collection(None))), rekordbox.grids(nml, ungridded=True)
         else:
-            from . import rekordbox
-
-            src, dst = rekordbox.grids(None), grids(ungridded=True)
+            src, dst = rekordbox.grids(None), grids(str(traktor.find_collection(nml)), ungridded=True)
     except (SystemExit, OSError, ValueError) as err:
         raise SystemExit(f"Couldn't read the other app's cues: {err}") from None
     for p in PENDING_TRACKS:  # previewed as added: no cues and no grid there yet
@@ -1458,7 +1474,7 @@ def other_app_plans() -> dict[str, dict]:
     return out
 
 
-def todo_plans(restore: bool = False, other: bool = False) -> dict[str, dict]:
+def todo_plans(restore: bool = False, other: bool = False, nml: str | None = None) -> dict[str, dict]:
     """plans(); with restore, also the new cues of approvals already written (marked "restore"), so a sync puts back
     approved cues you deleted in the DJ app. Safe to repeat: resolve() skips a cue that's still there."""
     todo = {} if other == "only" else plans()  # "only": just the other app's cues (sync's own step)
@@ -1477,7 +1493,7 @@ def todo_plans(restore: bool = False, other: bool = False) -> dict[str, dict]:
                 if p not in todo and add:
                     todo[p] = {"grid": grid, "plan": {"add": add}, "at": at, "restore": True}
     if other:
-        for p, t in other_app_plans().items():
+        for p, t in other_app_plans(nml).items():
             if p not in todo:
                 todo[p] = t
             elif todo[p].get("restore"):  # approved cues first; the other app's fill slots still free
@@ -1704,7 +1720,7 @@ def _preview_pending(todo: dict, examples: list, stats: dict) -> None:
 def _apply_rekordbox(db: str | None, dry_run: bool, restore: bool = False, other: bool = False) -> dict:
     from . import rekordbox
 
-    todo = todo_plans(restore, other)
+    todo = todo_plans(restore, other, db)
     if not todo:
         raise SystemExit("Nothing to write: every approved cue is in place." if restore or other else
                          "Nothing approved yet: approve cues in the web page (uv run dj-track-analyzer web).")
@@ -1784,7 +1800,7 @@ def apply(nml: str | None = None, dry_run: bool = False, restore: bool = False, 
     path = traktor.find_collection(nml)
     traktor.refuse_if_tempo_view(path)
     traktor.check_closed(dry_run)
-    todo = todo_plans(restore, other)
+    todo = todo_plans(restore, other, nml)
     if not todo:
         raise SystemExit("Nothing to write: every approved cue is in place." if restore or other else
                          "Nothing approved yet: approve cues in the web page (uv run dj-track-analyzer web).")

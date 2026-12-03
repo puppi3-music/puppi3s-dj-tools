@@ -1,7 +1,8 @@
 """Generate crates/library's Python tables (docs/RUST.md stage 9) from the venv's Python:
 - pytables.rs: the code points of `str.isalnum` (re's `\\w` without "_"), `str.isspace` (re's `\\s`, `strip()`),
-  `str.isdecimal` with each digit's value (re's `\\d`, `int()`, `float()`), `str.isdigit` and `str.casefold`
-  (the code points it changes);
+  `str.isdecimal` with each digit's value (re's `\\d`, `int()`, `float()`), `str.isdigit`, `str.casefold` and
+  `str.lower` (the code points each changes; for lower's final-sigma rule, the characters it skips and the
+  cased ones it then looks for, read off CPython's own answers);
 - nfc.rs: unicodedata.normalize("NFC")'s tables (canonical combining classes, canonical decompositions, the
   primary composites; Hangul is algorithmic);
 - html5.rs: html.unescape's tables (html.entities.html5, _invalid_charrefs, _invalid_codepoints).
@@ -43,6 +44,10 @@ def rs_str(s):
                          for c in s) + '"'
 
 
+def _sigma(t):
+    return t.lower()[1] == "\u03c3"  # "AΣ…": Σ lowered to σ (not final)
+
+
 def main():
     dec = []  # (first, last, value of first): runs of consecutive digits
     for cp in range(0x110000):
@@ -59,7 +64,14 @@ def main():
             + ", ".join(f"(0x{a:x}, 0x{b:x}, {v})" for a, b, v in dec) + "];\n"
             + "pub const CASEFOLD: &[(u32, &str)] = &["
             + ", ".join(f"(0x{cp:x}, {rs_str(chr(cp).casefold())})" for cp in range(0x110000)
-                        if chr(cp).casefold() != chr(cp)) + "];\n")
+                        if chr(cp).casefold() != chr(cp)) + "];\n"
+            + "pub const LOWER: &[(u32, &str)] = &["
+            + ", ".join(f"(0x{cp:x}, {rs_str(chr(cp).lower())})" for cp in range(0x110000)
+                        if chr(cp).lower() != chr(cp)) + "];\n"
+            # read off CPython's own final-sigma rule (skip Case_Ignorable, then look for Cased): "AΣxB" keeps σ when
+            # x is skipped or cased, "AΣx" only when cased (and not skipped)
+            + table("CASE_IGNORABLE", ranges(lambda c: _sigma("A\u03a3" + c + "B") and not _sigma("A\u03a3" + c)))
+            + table("CASED", ranges(lambda c: _sigma("A\u03a3" + c))))
     (OUT / "pytables.rs").write_text(text)
 
     ents = sorted(html.entities.html5.items())

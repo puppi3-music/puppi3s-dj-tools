@@ -142,7 +142,6 @@ li > figure.shot { margin: 12px 0 4px; }
   <a class="sub" href="#my-genres">Your own genres</a>
   <a class="sub" href="#tempo">At your play tempo</a>
   <a class="sub" href="#mixes">Recorded mixes</a>
-  <a class="sub" href="#llm">Local LLM</a>
   <a class="sub" href="#update">Updating the app</a>
   <a href="#reading">Reading the page</a>
   <a href="#how">How it works</a>
@@ -430,7 +429,7 @@ li > figure.shot { margin: 12px 0 4px; }
   <li>Gather 20–50 typical example tracks per genre, for at least two genres. Keep them in one of these:<ul><li>a folder with one subfolder (or one playlist file) per genre; Finder aliases and Windows shortcuts aren't followed, so use copies or playlists</li><li>Traktor playlists, one per genre, named after it</li><li>the Genre field in Traktor</li></ul></li>
   <li>Setup tab, <b>Learn your genres</b>: under <b>Learn from</b>, pick one:<ul><li><b>A folder</b>: <b>Browse…</b> to it, or paste its path</li><li><b>Genre tags in a folder</b>: each file's own genre tag is its genre; subfolders are searched too</li><li><b>Traktor playlists</b>: tick the playlists to learn, each one a genre named after it; a track in two of them is left out</li><li><b>Traktor's Genre field</b>: tick the genres to learn; tracks with several genres are left out, and genres with a built-in name are marked because this app may have written them</li></ul>Then <b>Learn your genres</b>. It needs 30 scanned tracks first, because it also learns what the rest of your music sounds like. A track only gets one of your genres when it clearly sounds like it, and every other track keeps its built-in genre. So you don't have to train every genre you play.</li>
   <li>The step, now called <b>Your genres</b>, then shows how it did on your own tracks: how many examples it recognised, how many of your other tracks it would give one of your genres, and what it mixed up. Each track's panel shows <i>Your genre</i>.</li>
-  <li><b>Genres used</b> picks what your tracks get:<ul><li><b>Starter</b>: the built-in genres, until you pick another</li><li><b>Both</b>: your genre where one clearly fits, the built-in genre elsewhere</li><li><b>Mine only</b>: the closest of your genres on every track, even tracks that sound like none of them; best when your genres cover all your music</li></ul>Picking Both or Mine only first shows how many tracks would change, and lists them. <b>Switch to Both</b> (or <b>Switch to Mine only</b>) then uses your genres. The Tracks tab, mix suggestions, sets and the LLM show them at once. Your files and Traktor get them the next time you write genres (above), with a Smartlist per genre. <b>Starter</b> goes back straight away (in a terminal: <code>train --use starter|both|mine</code>). Genres you set by hand stay either way.</li>
+  <li><b>Genres used</b> picks what your tracks get:<ul><li><b>Starter</b>: the built-in genres, until you pick another</li><li><b>Both</b>: your genre where one clearly fits, the built-in genre elsewhere</li><li><b>Mine only</b>: the closest of your genres on every track, even tracks that sound like none of them; best when your genres cover all your music</li></ul>Picking Both or Mine only first shows how many tracks would change, and lists them. <b>Switch to Both</b> (or <b>Switch to Mine only</b>) then uses your genres. The Tracks tab, mix suggestions and sets show them at once. Your files and Traktor get them the next time you write genres (above), with a Smartlist per genre. <b>Starter</b> goes back straight away (in a terminal: <code>train --use starter|both|mine</code>). Genres you set by hand stay either way.</li>
 </ol>
 <p>Both and Mine only stay greyed out until there are 30 example tracks with at least 10 in each genre. Add examples to weak genres and press <b>Learn again</b>; only new tracks are listened to.</p>
 <div class="note"><p><b>Tested with Traktor Pro 4.5:</b> Traktor opens and saves a collection edited by this app, and the genre Smartlists show the right tracks. If something ever looks wrong, quit Traktor and press <b>Undo…</b> on the Setup tab's <b>Undo the last change to Traktor</b> row.</p></div>
@@ -480,17 +479,6 @@ li > figure.shot { margin: 12px 0 4px; }
 </ul>
 <p>Mixes analysed before November 2026 count in fully once analysed again. The same in a terminal: <code>uv run dj-track-analyzer mixes</code>.</p>
 
-<h3 id="llm">Asking a local LLM about my music</h3>
-<ol>
-  <li>Connect LM Studio or Open WebUI once (<a href="https://github.com/puppi3-music/puppi3s-dj-tools/blob/main/track-analyzer/README.md#8-ask-a-local-llm-lm-studio-open-webui">README section 8</a>).</li>
-  <li>In LM Studio's or Open WebUI's chat, ask things like:
-    <ul>
-      <li>"What could I play after <i>Insomnia</i>?"</li>
-      <li>"Pretty tracks around 124 BPM that mix with 8A"</li>
-      <li>"How many Red tracks do I have per genre?"</li>
-    </ul></li>
-</ol>
-
 <h3 id="update">Updating the app</h3>
 <ol>
   <li>When a new release is out, the <b>Setup</b> link gets a dot, and the card at the top of the Setup tab says <b>Version … is out</b>, with <b>What's new</b> under it.</li>
@@ -499,7 +487,7 @@ li > figure.shot { margin: 12px 0 4px; }
   <li>If the release needs something done once (work out the genres again, analyse everything again, new models), the card lists it under <b>After updating to version …</b>, each with a <b>Run</b> button. Press <b>Done, hide this</b> when you've done them.</li>
   <li>Something wrong with the new version? <b>Go back to …</b> on the same card installs the version you had (the app's files were backed up before the update).</li>
 </ol>
-<p class="small">The page asks GitHub for the newest release at most every 6 hours, and nothing else is sent; untick <b>check when the page opens</b> to turn that off.</p><p class="small"><b>Updates: Stable / Dev</b>: Stable installs only finished releases; Dev installs the newest work in progress (rebuilt after every change, may have bugs). Back on Stable you keep the dev build until the next release is out, nothing goes back. A clone is updated with <code>git pull</code> (only on <code>main</code> without changes of your own); in Docker, build the image again. <i>Updating from 1.0.1 on Windows:</i> after that one update, close the launcher's window and double-click <code>Start Puppi3's Track Analyzer.bat</code> again; later updates restart by themselves.</p>
+<p class="small">The page asks GitHub for the newest release at most every 6 hours, and nothing else is sent; untick <b>check when the page opens</b> to turn that off.</p><p class="small"><b>Updates: Stable / Dev</b>: Stable installs only finished releases; Dev installs the newest work in progress (rebuilt after every change, may have bugs). Back on Stable you keep the dev build until the next release is out, nothing goes back. A clone is updated with <code>git pull</code> (only on <code>main</code> without changes of your own). <i>Updating from 1.0.1 on Windows:</i> after that one update, close the launcher's window and double-click <code>Start Puppi3's Track Analyzer.bat</code> again; later updates restart by themselves.</p>
 
 <!-- ───────────────────────────── -->
 <h2 id="reading">Reading the page</h2>
@@ -592,7 +580,7 @@ li > figure.shot { margin: 12px 0 4px; }
 <thead><tr><th>File</th><th>What</th></tr></thead>
 <tbody>
 <tr><td><code>collection.csv</code></td><td>The spreadsheet</td></tr>
-<tr><td><code>collection.db</code></td><td>The scanned collection (what the CSV and LLM tools read), plus your approved cues, grid fixes and colours, colours kept always, hand edits and your files' original tags. Don't delete it</td></tr>
+<tr><td><code>collection.db</code></td><td>The scanned collection (what the CSV and the page read), plus your approved cues, grid fixes and colours, colours kept always, hand edits and your files' original tags. Don't delete it</td></tr>
 <tr><td><code>cache.db</code></td><td>Saved analysis per track, so nothing is analysed twice</td></tr>
 <tr><td><code>my_colors.json</code></td><td>Your trained colour model</td></tr>
 <tr><td><code>my_genres.json</code></td><td>Your own trained genres, if you used <code>train</code></td></tr>
@@ -903,7 +891,6 @@ li > figure.shot { margin: 12px 0 4px; }
 <tr><td><a href="commands/library.html#styles"><code>styles</code></a></td><td>Lists the 400 Discogs style names and checks dj_genres.json</td><td>Nothing</td></tr>
 <tr><td><a href="commands/app.html#update"><code>update</code></a></td><td>Installs the newest release, keeping your data folder (<code>--check</code>: only what's new; <code>--dry-run</code>; <code>--undo</code>: back to the version before). See <a href="#cli-update">Updating the app</a></td><td>The app's own files (backed up)</td></tr>
 <tr><td><a href="commands/genres.html#train"><code>train &lt;folder&gt;</code></a></td><td>Optional: teach your own genre names from example folders (the Setup tab's Learn your genres); <code>--by-tag</code> groups the folder's files by their own genre tags; <code>--traktor-playlist PLAYLIST</code> / <code>--traktor-genre GENRE</code> (repeat) learn from Traktor; <code>--use starter|both|mine</code> = Genres used</td><td>App files only</td></tr>
-<tr><td><a href="commands/app.html#serve"><code>serve</code></a></td><td>Runs the MCP server for LM Studio (<code>--http</code> for Open WebUI)</td><td>Nothing</td></tr>
 <tr><td><a href="commands/app.html#web"><code>web</code></a></td><td>Opens everything in a web page on this computer: collection, hype, colours, tempo view, saved mix analyses. Hold genres and colours, approve cues, save loops, and on the Setup tab run the other commands with buttons (writers preview first)</td><td>Only what you press: holds, cue approvals and samples; the Setup tab's writers change what their command changes</td></tr>
 <tr><td><a href="commands/cues-grids-sync.html#cues-train"><code>cues train</code></a> / <a href="commands/cues-grids-sync.html#cues-scan"><code>cues scan</code></a> / <a href="commands/cues-grids-sync.html#cues-show"><code>cues show</code></a></td><td>Learns where you put cues and loops; listens to your tracks bar by bar; suggestions for one track</td><td>App database and model file</td></tr>
 <tr><td><a href="commands/cues-grids-sync.html#cues-apply"><code>cues apply</code></a></td><td>Writes the cues and corrections you approved in the web page into free hot-cue slots</td><td class="changes">Traktor<br><small>undo: <code>traktor --undo</code></small></td></tr>
@@ -982,7 +969,7 @@ li > figure.shot { margin: 12px 0 4px; }
 <tr><td><code>--out &lt;file&gt;</code></td><td><code>tempo export</code>, <code>tempo nml</code></td><td>Write somewhere else than <code>at-&lt;bpm&gt;/</code></td></tr>
 <tr><td><code>--limit 30</code></td><td><code>tempo report</code></td><td>Tracks per list (default 15)</td></tr>
 <tr><td><code>--no-maest</code></td><td><code>setup</code></td><td>Skip the larger MAEST genre model (smaller download, slightly less accurate genres)</td></tr>
-<tr><td><code>--host 0.0.0.0</code> / <code>--port 8765</code></td><td><code>serve --http</code></td><td>Listen on your network (for Open WebUI in Docker or on another machine) / another port</td></tr>
+<tr><td><code>--host 127.0.0.1</code> / <code>--port 8766</code></td><td><code>web</code></td><td>The address and port the page listens on (these are the defaults)</td></tr>
 <tr><td><code>--export set.html</code></td><td><code>web</code></td><td>Save a read-only snapshot of the page as one file instead of opening it</td></tr>
 <tr><td><code>--logs &lt;folder&gt;</code> / <code>--no-open</code></td><td><code>web</code></td><td>Where the Mixes and Files tabs look for saved JSON (default <code>logs/</code>; repeat for several) / don't open the browser</td></tr>
 <tr><td><code>--json</code></td><td><code>colors explain</code>, <code>hype</code>, <code>set</code>, <code>crates</code>, <code>tempo report</code></td><td>Raw numbers instead of tables</td></tr>

@@ -9,4 +9,7 @@ publish = false
 # bundles, and predicted the way sklearn 1.9.1 predicts them. 6a: predicting; 6b: training.
 [dependencies]
 # dense eigendecomposition and SVD for RidgeCV and PCA (6b part 2); no rayon: one thread, the same bits every run
+# the 1.x .joblib bundles read and written as ml.save's JSON (stage 15-2)
+store = { path = "../store" }
+flate2 = "=1.1.11"
 faer = { version = "0.24.4", default-features = false, features = ["std", "linalg"] }

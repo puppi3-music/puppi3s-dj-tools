@@ -9,7 +9,7 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
 `gridcheck.js` (beat grid check), `deck.js` (deck player), `hype-colours-tempo.js`, `jobs-update.js`, `setup.js`,
 `mixes.js`, `files-init.js` (Files tab, `init()`). A new file needs an include line in index.html.
 
-- `web.py` + `web/index.html`: `web` command, Starlette/uvicorn (already deps of mcp) on 127.0.0.1:8766, one
+- `web.py` + `web/index.html`: `web` command, Starlette/uvicorn (direct deps) on 127.0.0.1:8766, one
   vanilla-JS page (no CDN). Reads through the CLI's own functions (`collection.summary/mix_suggestions`,
   `hype.find(rescore=False)`, `colors.review/kept`, `colors.explain(extract=False)`, `tempo.report/status`).
   `web.library()` swaps collection.DB + cache globals per request under a lock (tempo.view_db sets them) and
@@ -53,11 +53,12 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   `update` / `update_undo`, previewed in writeDialog). Zip installs: the newest `v…` release's zip (SHA-256 from the
   API's asset `digest`), only the app's files (`PROTECTED` data/, logs/, .venv, .git never), each written via a temp
   file + rename, files gone from src/ removed (nothing deleted elsewhere); old copies + update.json in
-  data/app-backups/ (last 3) first, a failure halfway restores them. Clones: `git pull --ff-only` on clean main,
+  data/app-backups/ (last 3) first, a failure halfway restores them. The gate (`dsp/check_native.py`, group `appcmds`) points `TRACK_ANALYZER_APP` at a
+  stand-in app folder and `TRACK_ANALYZER_RELEASES` at a release list whose zips are file:// URLs. Clones: `git pull --ff-only` on clean main,
   undo = `git reset --keep`; a pull that moves the app out of track-analyzer/ (no pyproject.toml left, one in
   the parent) → `_moved_to_root` moves the untracked files up (not .venv, caches deleted), no backup/undo, no
   restart (the old launcher is gone). `REPOS` = old name then puppi3s-track-analyzer, first answer wins
-  (sets `REPO`/`RELEASES_PAGE`); drop the old one once the rename has shipped. Docker: refused. `AFTER` {version: step keys} = steps a release needs afterwards
+  (sets `REPO`/`RELEASES_PAGE`); drop the old one once the rename has shipped. `AFTER` {version: step keys} = steps a release needs afterwards
   (add a line when a release changes the genre list, analysis or models); `pending_steps` vs setting
   `app_version_seen` (missing + a collection.db = 1.0.1) → the card's Run buttons. Restart: POST /api/restart →
   server exits `RESTART_CODE` 75 under a launcher (env `TRACK_ANALYZER_LAUNCHER`), whose loop runs `uv sync

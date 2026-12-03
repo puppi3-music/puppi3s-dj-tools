@@ -128,6 +128,8 @@ def test_recover_and_prune(tmp_path, use_db, monkeypatch):
         con.commit()
         for f in files[3:5]:  # a tag edit: new size and date, same audio
             f.write_bytes(f.read_bytes() + b"tag")
+            # the date fixed: the key has int(st_mtime), and the two sides' edits can fall in different seconds
+            os.utime(f, ns=(1_700_000_100 * 10**9, 1_700_000_100 * 10**9))
         got = [a.cache_get(f, python=python) is not None for f in files]
         for f in files[3:5]:
             f.write_bytes(f.read_bytes()[:-3])

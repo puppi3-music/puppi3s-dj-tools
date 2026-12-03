@@ -1,7 +1,7 @@
 //! Python 3.11's own rules where traktor.py leans on them: re's `\w`, `\s` and `\d` on str patterns, `str.strip()`,
-//! `str.isdigit()`, `int()` and `float()` of a str, `str` slicing with -1 (a `find` that failed), `os.path.splitext`.
+//! `str.isdigit()`, `str.lower()`, `int()` and `float()` of a str, `str` slicing with -1 (a `find` that failed), `os.path.splitext`.
 
-use crate::pytables::{ALNUM, DECIMAL, DIGIT, SPACE};
+use crate::pytables::{ALNUM, CASED, CASE_IGNORABLE, DECIMAL, DIGIT, LOWER, SPACE};
 
 fn in_ranges(t: &[(u32, u32)], c: char) -> bool {
     let c = c as u32;
@@ -49,6 +49,51 @@ pub fn decimal(c: char) -> Option<u32> {
 /// `s.isdigit()`.
 pub fn isdigit(s: &str) -> bool {
     !s.is_empty() && s.chars().all(|c| if c.is_ascii() { c.is_ascii_digit() } else { in_ranges(DIGIT, c) })
+}
+
+/// `s.lower()`: Python 3.11's table (Unicode 14), with CPython's final-sigma rule for Σ.
+pub fn lower(s: &str) -> String {
+    if s.is_ascii() {
+        return s.to_ascii_lowercase();
+    }
+    let c: Vec<char> = s.chars().collect();
+    let skip = |x: char| in_ranges(CASE_IGNORABLE, x);
+    let mut out = String::with_capacity(s.len());
+    for (i, &x) in c.iter().enumerate() {
+        if x == '\u{3a3}' {
+            let before = c[..i].iter().rev().find(|&&y| !skip(y));
+            let after = c[i + 1..].iter().find(|&&y| !skip(y));
+            let last = before.is_some_and(|&y| in_ranges(CASED, y)) && !after.is_some_and(|&y| in_ranges(CASED, y));
+            out.push(if last { '\u{3c2}' } else { '\u{3c3}' });
+            continue;
+        }
+        match LOWER.binary_search_by_key(&(x as u32), |e| e.0) {
+            Ok(k) => out.push_str(LOWER[k].1),
+            Err(_) => out.push(x),
+        }
+    }
+    out
+}
+
+/// `s.splitlines()`: Python's line boundaries (\r\n as one), no empty last line after a final break.
+pub fn splitlines(s: &str) -> Vec<&str> {
+    let mut out = vec![];
+    let mut start = 0;
+    let mut it = s.char_indices().peekable();
+    while let Some((i, c)) = it.next() {
+        if matches!(c, '\n' | '\r' | '\x0b' | '\x0c' | '\x1c' | '\x1d' | '\x1e' | '\u{85}' | '\u{2028}' | '\u{2029}') {
+            out.push(&s[start..i]);
+            start = i + c.len_utf8();
+            if c == '\r' && it.peek().is_some_and(|&(_, d)| d == '\n') {
+                it.next();
+                start += 1;
+            }
+        }
+    }
+    if start < s.len() {
+        out.push(&s[start..]);
+    }
+    out
 }
 
 /// `s.strip()`.
@@ -219,9 +264,66 @@ pub fn char_at(t: &str, bi: usize) -> usize {
     if t.is_ascii() { bi } else { t[..bi].chars().count() }
 }
 
+/// `b.decode("utf-8")`'s UnicodeDecodeError text for bytes that aren't UTF-8 ("'utf-8' codec can't decode byte 0xff
+/// in position 3: invalid start byte"), None for UTF-8. CPython's and Rust's decoders agree on what is valid and on
+/// the bad run's length (the maximal subpart), so the run is `error_len()` (None: the data ended).
+pub fn utf8_error(b: &[u8]) -> Option<String> {
+    let e = std::str::from_utf8(b).err()?;
+    let at = e.valid_up_to();
+    let end = at + e.error_len().unwrap_or(b.len() - at);
+    let reason = if e.error_len().is_none() {
+        "unexpected end of data"
+    } else if matches!(b[at], 0x80..=0xC1 | 0xF5..=0xFF) {
+        "invalid start byte"
+    } else {
+        "invalid continuation byte"
+    };
+    Some(if end - at == 1 {
+        format!("'utf-8' codec can't decode byte 0x{:02x} in position {at}: {reason}", b[at])
+    } else {
+        format!("'utf-8' codec can't decode bytes in position {at}-{}: {reason}", end - 1)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn utf8_errors_like_python() {
+        // each checked against Python 3.11's bytes.decode("utf-8")
+        let cases: [(&[u8], &str); 8] = [
+            (b"ab\xffc", "byte 0xff in position 2: invalid start byte"),
+            (b"ab\xc3", "byte 0xc3 in position 2: unexpected end of data"),
+            (b"\xe2\x82", "bytes in position 0-1: unexpected end of data"),
+            (b"\xe2\x82A", "bytes in position 0-1: invalid continuation byte"),
+            (b"x\xe0\x80\x80", "byte 0xe0 in position 1: invalid continuation byte"),
+            (b"\xed\xa0\x80", "byte 0xed in position 0: invalid continuation byte"),
+            (b"\xc0\xaf", "byte 0xc0 in position 0: invalid start byte"),
+            (b"\xf0\x9f\x98", "bytes in position 0-2: unexpected end of data"),
+        ];
+        for (b, want) in cases {
+            assert_eq!(utf8_error(b).unwrap(), format!("'utf-8' codec can't decode {want}"), "{b:?}");
+        }
+        assert_eq!(utf8_error("é".as_bytes()), None);
+    }
+
+    #[test]
+    fn splitlines_like_python() {
+        assert_eq!(splitlines("a\r\nb\rc\u{2028}d\x1c\n"), ["a", "b", "c", "d", ""]);
+        assert_eq!(splitlines(""), Vec::<&str>::new());
+        assert_eq!(splitlines("x\n"), ["x"]);
+    }
+
+    #[test]
+    fn lower_like_python() {
+        // expected values from Python 3.11's str.lower
+        for (t, want) in [("ΟΔΟΣ", "οδος"), ("ΟΔΟΣ ΚΑΙ", "οδος και"), ("Σ", "σ"), ("AΣ\u{301}", "aς\u{301}"),
+            ("AΣ\u{301}B", "aσ\u{301}b"), ("ΑΣ.", "ας."), ("İX", "i\u{307}x"), ("ẞ", "ß"), ("Ⓐ", "ⓐ"), ("GENRE", "genre"),
+            ("\u{1e900}", "\u{1e922}")] {
+            assert_eq!(lower(t), want, "{t}");
+        }
+    }
 
     #[test]
     fn numbers() {

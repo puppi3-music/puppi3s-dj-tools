@@ -261,3 +261,19 @@ def test_genres_train_job_passes_by_tag(tmp_path):
 
     assert jobs._genres_train({"folder": str(tmp_path), "by_tag": True})[-1] == "--by-tag"
     assert "--by-tag" not in jobs._genres_train({"folder": str(tmp_path)})
+
+
+def test_cli_says_what_the_examples_lack_without_a_traceback(setup, monkeypatch, capsys, tmp_path):
+    """`train` let mygenres.train's ValueError (too few genres, none readable, too few scanned tracks) and
+    NotADirectoryError reach the terminal as a traceback (docs/notes/bugs.md): now the message and exit 1."""
+    import sys
+
+    from dj_track_analyzer import cli
+
+    one = tmp_path / "one"
+    add_file(one / "Pop" / "a.mp3", sound("Pop"))
+    for folder, msg in ((one, "Need at least 2 genres"), (tmp_path / "nothere", "is not a folder")):
+        monkeypatch.setattr(sys, "argv", ["dj-track-analyzer", "train", str(folder)])
+        with pytest.raises(SystemExit) as e:
+            cli.main()
+        assert msg in str(e.value.code) and e.value.__cause__ is None and e.value.__suppress_context__

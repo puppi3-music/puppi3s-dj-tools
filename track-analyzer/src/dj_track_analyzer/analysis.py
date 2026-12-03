@@ -1,6 +1,6 @@
 """
 Core analysis for Puppi3's Track Analyzer: configuration, the models, the analysis cache, analyze_file()
-and custom genre training. The command line is in cli.py, the MCP server in mcp_server.py.
+and custom genre training. The command line is in cli.py.
 
 Runs entirely on your machine (the DSP in Rust, track_analyzer_dsp; the models on TensorFlow):
   * BPM (fast-tempo aware), key + Camelot, loudness, energy curve
@@ -2184,7 +2184,8 @@ def _standalone_steps(result: dict, mono44, tracklist, say, standalone: bool, se
 
         result["standalone"] = sa.find(result, mono44, separate_missing=separate, say=say, multi=multi, solo=solo,
                                       **({} if near_db is None else {"near_db": near_db}))
-        if any(result["standalone"].get(k) for k in ("picks", "shorts", "solo_picks", "solo_shorts")):  # SoundCloud timestamps for the full set the pieces link to
+        # find gives None for a report with under 2 tracks (its .get crashed after the whole analysis: bugs.md)
+        if any((result["standalone"] or {}).get(k) for k in ("picks", "shorts", "solo_picks", "solo_shorts")):  # SoundCloud timestamps for the full set the pieces link to
             from . import tracklist as tl
 
             result["standalone"]["timestamps"] = tl.chapters(result, 0)
@@ -2308,7 +2309,7 @@ def _audio_pool_init(npy: str, extra: dict[str, str] | None = None) -> None:
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # let the parent handle Ctrl-C
     if hasattr(signal, "SIGBREAK"):  # Windows: a stop from the page is a Ctrl-Break (jobs._interrupt)
         signal.signal(signal.SIGBREAK, signal.SIG_IGN)
-    os.dup2(2, 1)  # stray library output to stderr: stdout may be the MCP channel
+    os.dup2(2, 1)  # stray library output to stderr: stdout may carry a command's JSON
     dsp()
     _AUDIO["mono44"] = np.load(npy, mmap_mode="r")
     for name, path in (extra or {}).items():

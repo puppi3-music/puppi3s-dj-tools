@@ -13,11 +13,17 @@ fn exit(m: String) -> Error {
     Error::Py(format!("SystemExit: {m}"))
 }
 
-/// `Path(p).name`.
+/// `Path(p).name` on this system: the last name, "." parts left out; on Windows "\\" ends a name too and a drive
+/// ("C:", "\\\\server\\share") is never one. Always a slice of `p`.
 pub fn path_name(p: &str) -> &str {
     let seps: &[char] = if cfg!(windows) { &['/', '\\'] } else { &['/'] };
-    let t = p.trim_end_matches(seps);
-    t.rsplit(seps).next().unwrap_or("")
+    let last = p.split(seps).rfind(|c| !c.is_empty() && *c != ".").unwrap_or("");
+    if cfg!(windows) {
+        // pathlib's own drive rules; the name is the end of the last part ("C:x" names "x")
+        let n = crate::pathpy::name(p, true).unwrap_or_default();
+        return if last.ends_with(n.as_str()) { &last[last.len() - n.len()..] } else { "" };
+    }
+    last
 }
 
 /// `_set_info_attr(entry, name, value)`: (entry, old value).
@@ -167,22 +173,10 @@ pub fn set_genres(t: &str, changes: &[(String, Option<String>, String)]) -> Resu
 // ---------------------------------------------------------------------------------------------------------------
 
 /// `time.strftime("%Y%m%d-%H%M%S")` in local time.
-#[cfg(unix)]
-fn local_stamp() -> Result<String> {
-    unsafe {
-        let now = libc::time(std::ptr::null_mut());
-        let mut tm: libc::tm = std::mem::zeroed();
-        if libc::localtime_r(&now, &mut tm).is_null() {
-            return Err(Error::Unsupported("localtime".into()));
-        }
-        Ok(format!("{:04}{:02}{:02}-{:02}{:02}{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min,
-                   tm.tm_sec))
-    }
-}
-
-#[cfg(not(unix))]
-fn local_stamp() -> Result<String> {
-    Err(Error::Unsupported("local time on Windows".into()))
+pub fn local_stamp() -> Result<String> {
+    let Some(tm) = crate::localtime::local(crate::localtime::now()) else { return Err(Error::Unsupported("localtime".into())) };
+    let [y, mo, d, h, mi, s] = crate::localtime::fields(&tm);
+    Ok(format!("{y:04}{mo:02}{d:02}-{h:02}{mi:02}{s:02}"))
 }
 
 /// A free backup name: prefix + stamp, then "-2", "-3"... (two writes within the same second). A name undo freed
@@ -381,6 +375,15 @@ fn setting_span(t: &str, name: &str) -> Option<(usize, usize)> {
         }
     }
     None
+}
+
+/// `setting(collection, name)`: one value from Traktor Settings.tsi next to the collection (None if missing; the file
+/// read with errors="replace").
+pub fn setting(collection: &Path, name: &str) -> Option<String> {
+    let b = std::fs::read(collection.with_file_name("Traktor Settings.tsi")).ok()?;
+    let t = String::from_utf8_lossy(&b);
+    let (a, e) = setting_span(&t, name)?;
+    Some(crate::html::unescape(&t[a..e]))
 }
 
 /// `set_setting(collection, name, value, backup_tag)`: the old value, or None (nothing written).

@@ -26,6 +26,10 @@ if curl -fs -o /dev/null "${URL}api/libraries" 2>/dev/null; then
   exit 0
 fi
 
+# Intel Macs stay on 1.5 (docs/RUST.md Decisions): 2.0 has a binary for Apple silicon only (Rosetta's shell says 1 too)
+if [ "$(uname)" = Darwin ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" != 1 ]; then
+  fail "This version needs a Mac with Apple silicon (M1 or later). On an Intel Mac, keep using version 1.5: the newest 1.5 zip is on https://github.com/puppi3-music/puppi3s-dj-tools/releases"
+fi
 if [ "$(uname)" = Linux ] && [ "$(uname -m)" != x86_64 ]; then
   fail "On Linux the analyzer needs an x86_64 (Intel/AMD) computer: its audio library has no build for $(uname -m)."
 fi
@@ -40,6 +44,14 @@ fi
 # After an update the page stops with code 75 to be started again: install the new version's packages, start it.
 # (An update replaces this file with a new one; bash keeps reading this copy, and the loop is read whole anyway.)
 export TRACK_ANALYZER_LAUNCHER=1
+# The analyzer is the dj-track-analyzer binary: the release zip's bin/<system>/, or a checkout's own build, each with
+# FFmpeg's libraries beside it; it finds TensorFlow itself (the data folder's download, else a checkout's .venv), so
+# nothing goes on the library path. What it hasn't moved from Python yet runs in the .venv's Python. Without a binary,
+# the Python app runs as before.
+if [ "$(uname)" = Darwin ]; then SYS=macos-arm64; else SYS=linux-x86_64; fi
+APP="$PWD/bin/$SYS/dj-track-analyzer"
+[ -x "$APP" ] || APP="$PWD/target/release/dj-track-analyzer"
+[ "$(uname)" = Darwin ] && xattr -dr com.apple.quarantine bin 2>/dev/null
 OPEN=""
 while :; do
   echo "Getting Python and the analyzer ready (the first time takes a few minutes)…"
@@ -48,7 +60,12 @@ while :; do
   echo "Starting Puppi3's Track Analyzer. The page opens in your browser."
   echo "Keep this window open while you use it; close it (or press Ctrl-C) to stop."
   echo
-  uv run dj-track-analyzer web $OPEN
+  export TRACK_ANALYZER_PYTHON="$PWD/.venv/bin/python"
+  if [ ! -x "$APP" ]; then
+    uv run dj-track-analyzer web $OPEN
+  else
+    "$APP" web $OPEN
+  fi
   rc=$?
   [ "$rc" = 75 ] || exit "$rc"
   echo

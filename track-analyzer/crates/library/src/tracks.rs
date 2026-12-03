@@ -101,9 +101,9 @@ fn pkey_of(tag: &str) -> String {
     format!("{}{}{}", get(&a, "VOLUME").unwrap_or(""), get(&a, "DIR").unwrap_or(""), get(&a, "FILE").unwrap_or(""))
 }
 
-/// `os.path.splitext(os.path.basename(p))[0]` (POSIX).
+/// `os.path.splitext(os.path.basename(p))[0]`.
 fn stem(p: &str) -> &str {
-    let base = &p[p.rfind('/').map_or(0, |k| k + 1)..];
+    let base = crate::plans::basename(p);
     let ext = py::splitext_ext(base);
     &base[..base.len() - ext.len()]
 }

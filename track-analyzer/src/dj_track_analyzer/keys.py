@@ -146,6 +146,7 @@ def compare(pairs: list[tuple[int, int]]) -> dict:
 def report(con, show: int = 20) -> dict:
     from .traktor import _NO
 
+    show = max(0, show)  # --show -2 raised OverflowError in the Rust hook (a slice would have hidden the last two)
     if (rs := _rs("report", con, show)) is not _NO:
         return rs
     rows = [dict(r) for r in con.execute(

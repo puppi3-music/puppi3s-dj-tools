@@ -1,10 +1,12 @@
 # The model graphs (EffNet, its heads, MAEST) on the TensorFlow 2.15 C library, as `analysis.Graph` and `Head` run
-# them on Python TensorFlow 2.15, bit for bit (docs/RUST.md stage 2). It links libtensorflow (LIBTENSORFLOW: a
-# folder holding libtensorflow.dylib or .so): on a Mac, scripts/dsp-rust-mac.sh links it against the
-# tensorflow-macos wheel's own library (its libtensorflow_cc.2.dylib exports the C API).
+# them on Python TensorFlow 2.15, bit for bit (docs/RUST.md stage 2). The library is opened at run time, not linked
+# (stage 15-5a): `nets::load` takes its path (the pinned wheels' libtensorflow_cc, or tensorflow-intel's .pyd).
 [package]
 name = "nets"
 version = "0.5.0"
 edition = "2024"
 license = "AGPL-3.0-only"
 publish = false
+
+[dependencies]
+libloading = "0.8"

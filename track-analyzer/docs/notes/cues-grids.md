@@ -60,7 +60,10 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
   apart; kinds from kick_on and level. Loop parts (`loop_parts`, optional `stems` extra = Demucs htdemucs): each idea ±4 s
   separated (one model, a lock, mps/cuda/cpu), per-beat stem levels against the loop and the drum stem's 30-150 Hz
   kick cached in cache.db `parts` (PARTS_VERSION), so thresholds (PART_DB, PART_BG_DB, KICK_STEM_DB) change without
-  separating again; suggest() reads only the cache (`parts_pending`), the page then calls /api/cues/parts (~8 s). Demucs runs outside
+  separating again; suggest() reads only the cache (`parts_pending`), the page then calls /api/cues/parts (~8 s). In Rust
+  (`crates/app/src/parts.rs`): htdemucs as ONNX (crates/demucs), the model `models/htdemucs.onnx` fetched on first use from a
+  pinned release asset and checked by sha256 (`parts_available` = the file there with that sha256), loaded once per process;
+  levels as numpy gives them (float32 means, numpy's `round` = rint(x*10)/10, scipy's sections as doubles). Demucs runs outside
   web's `library()` lock (`cues.separate_parts`, each idea stored as it's done), so approving or opening another track
   doesn't wait for it. /api/cues/parts, /api/deck/stretch, /api/audio and /api/loop stop when the page drops the request
   (`until_gone` → a cancel Event → `analysis.Cancelled`; Rubber Band processes killed); the page aborts them on opening

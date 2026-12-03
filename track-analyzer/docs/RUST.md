@@ -4,15 +4,15 @@ The plan for moving everything that is still Python into Rust, and the log of ea
 The DSP (loudness, resampling, mel bands, key, BPM) is already Rust (`dsp/`, the `track_analyzer_dsp` wheel;
 history in [WINDOWS.md](WINDOWS.md)). What is left is about 21,000 lines of Python in 37 modules under
 `src/dj_track_analyzer/`, and the Python-only libraries they use: TensorFlow 2.15, scikit-learn, librosa,
-scipy, PyAV, mutagen, pyrekordbox, Starlette, the MCP SDK and Demucs (PyTorch).
+scipy, PyAV, mutagen, pyrekordbox, Starlette and Demucs (PyTorch).
 
 **Goal:** one Rust program per platform. No uv, no Python, no 400 MB install. The data folder, the web page,
-the CLI commands and options, and the MCP tools stay the same, and results are as good as or better than today's.
+and the CLI commands and options stay the same, and results are as good as or better than today's.
 
 ## Decisions (November 2026)
 - **Module by module**, the way the DSP was ported. Each Python module moves into Rust and is called through
   PyO3, so the app keeps working and the pytest suite stays the safety net. The last stage swaps the shell
-  (CLI, web server, MCP) for one Rust binary and removes Python.
+  (CLI, web server) for one Rust binary and removes Python.
 - **The neural nets run on the TensorFlow 2.15 C library**: bit-identical with what runs today, so no rescan.
   Google publishes it for Linux x86_64, Intel macOS and Windows
   (`storage.googleapis.com/tensorflow/libtensorflow/libtensorflow-cpu-<os>-2.15.0.*`). There is no build for
@@ -26,7 +26,38 @@ the CLI commands and options, and the MCP tools stay the same, and results are a
 - **Docker: test machine only** (user, 2026-11-29). The user image (README "Docker (Linux)", `docker compose up`,
   `data-docker/`, the update card's Docker case) is dropped in stage 14: Linux users get the native binary. The
   test container (real Essentia models, real data read-only, `docker compose run --rm test`) stays.
-
+- **Installers, unsigned** (user, 2026-12-01): a Windows `setup.exe`, a macOS `.dmg` and a Linux `.deb` next
+  to the portable zip, from stage 15b. No paid signing: the README and GUIDE show how to get past SmartScreen
+  ("More info → Run anyway") and Gatekeeper (right-click → Open, or System Settings → Privacy & Security → "Open
+  Anyway"). The data folder moves out of the app folder to a per-user one, since installed apps can't write
+  where they live.
+- **One repo for the app** (user, 2026-12-02): `puppi3s-dj-tools` is renamed `puppi3s-track-analyzer` and
+  `track-analyzer/` moves to the repo's root (part 15-9b). The binary keeps its name, `dj-track-analyzer`.
+- **Beat This! is not in 2.0.0** (user, 2026-12-02): it changes beats and needs a rescan, which 2.0's "no rescan"
+  promise rules out. Stage 8c stays a trial for a later release.
+- **No "Go back" from 2.0 to 1.x on the update card** (user, 2026-12-02): 1.x can't find the per-user data folder
+  (15b). The card and the GUIDE give the way back by hand instead: the 1.5.0 zip with the data folder copied into
+  its `data/`. 15-2's conversion keeps the `.joblib` files for this (models trained in 2.0 aren't seen by 1.x).
+- **TensorFlow comes from its original sources** (user, 2026-12-03, 15-5b): no archives of our own to upload. Each
+  system's file is pinned by its sha256 in `library::model_files` and fetched by `setup` (the Setup tab's models
+  step) into the data folder: macOS arm64 the tensorflow-macos wheel from PyPI (209 MB, Google publishes no C build
+  for it), Linux and Windows Google's C library builds of 2.15.0 (114 and 79 MB, against 402 and 200 MB for the
+  wheels' libraries). Linux's gives the wheel's emb and deep rows bit for bit (15-5b's probe). Windows' (no
+  python311.dll needed, unlike tensorflow-intel's .pyd) stays only if Windows CI shows the nets groups identical
+  (15-5d); else the .pyd with python311.dll from python.org's embeddable zip. Both need the VC++ runtime.
+- **Intel Macs stay on 1.x** (user, 2026-12-03, 15-5d): 2.0 has no `x86_64-apple-darwin` binary. ort 2.0.0-rc.11
+  has no ONNX Runtime build for it (stems would need Microsoft's dylib linked dynamically), TensorFlow ended Intel
+  Mac support after 2.15 and GitHub's Intel runners end in 2027. 1.5 keeps working there. The 1.x update cards
+  already shipped can't be changed, so 2.0 says it where it can: the launcher stops on a Mac without Apple silicon
+  (`hw.optional.arm64`, so Rosetta's shell counts as Apple silicon) with the way to 1.5's zip, and 15-10's shim
+  does the same for a 1.x launcher loop that updated into 2.0. README's system list follows in 15-11.
+- **The VC++ 2015-2022 runtime ships beside the Windows binary** (user, 2026-12-03, 15-5d): `msvcp140.dll`,
+  `vcruntime140.dll` and `vcruntime140_1.dll` from MSVC's redist folder go into `bin/windows-x86_64/` (Microsoft
+  allows this app-local copy). The binary finds its VCRUNTIME140 there by itself; `crates/nets` loads the three by
+  full path before TensorFlow, whose imports then use those already-loaded copies (tensorflow.dll lives in the data
+  folder, where Windows wouldn't look for them). 15b's installer needs nothing more.
+- **FFmpeg ships as PyAV's build, GPL-3.0 together with the app** (user confirmed 2026-12-03, 15-5d; see 15-5c and
+  the Stage 15 Decisions): no LGPL-only build.
 ## Layout
 A Cargo workspace at `track-analyzer/Cargo.toml`. `dsp/` stays where it is, so its docs, tools and `check.py`
 keep their paths. New crates go in `crates/`.
@@ -35,18 +66,19 @@ keep their paths. New crates go in `crates/`.
   keep working while Python is the shell. Each stage adds the bindings for what it ports, and the Python
   module it replaces becomes a thin wrapper. The wheel is still built from `dsp/pyproject.toml`
   (`manifest-path`).
-- Added per stage: `nets` (TF C API through the `tensorflow` crate; `ort` for Demucs), `audio` (decoding
+- Added per stage: `nets` (TF C API through the `tensorflow` crate), `demucs` (htdemucs's core as ONNX on `ort`, the STFT, chunking and resampling around it in Rust), `audio` (decoding
   with `ffmpeg-next`), `tags` (own code: mutagen's tag layouts byte for byte, which lofty can't give), `features` (librosa's CQT, STFT, HPSS and chroma, KeyCNN, the
   groove-genre window features; plain Rust, so in every build), `ml` (scaler, PCA, logistic
   and ridge regression with CV, KNN, isotonic, HistGradientBoosting, folds, rank statistics, NNLS, Butterworth
-  SOS filters; models saved as JSON), `store` (`cache.db`, `collection.db`, `settings.json` in the same schemas
+  SOS filters; models saved as JSON; `joblib.rs` turns a 1.x `.joblib` into that JSON), `store` (`cache.db`, `collection.db`, `settings.json` in the same schemas
   and files, so an existing data folder carries over with no rescan; see the stage 4 plan for its SQLite),
   `library` (Traktor NML byte for byte, Rekordbox master.db through SQLCipher plus ANLZ, Lexicon, sync,
   trackfiles), `analysis` (the analysis pipeline, then colours, hype, set plans, cues, grids, tempo, mixes,
   genres, names, keys, edit).
-- `crates/app` (last stage): the `dj-track-analyzer` binary. It has the `clap` CLI, `axum` on 127.0.0.1:8766
-  serving the unchanged `web/` folder and the same `/api/...` routes, the `rmcp` MCP server (stdio when no
-  command is given), jobs (threads and rayon instead of multiprocessing), and updates from release binaries.
+- `crates/app` (stage 14): the `dj-track-analyzer` binary. It has the CLI (its own port of Python 3.11's
+  argparse, not `clap`: same parsing, help text and error messages character for character; the commands and
+  options in `spec.rs`, generated by `scripts/gen_cli_spec.py` from cli.py's parser until stage 15), `axum` on 127.0.0.1:8766
+  serving the unchanged `web/` folder and the same `/api/...` routes, jobs (threads and rayon instead of multiprocessing), and updates from release binaries.
 
 ## Stages
 Each stage gets one session and one PR. Each stage:
@@ -74,17 +106,19 @@ Read `docs/notes/bugs.md` and the module's notes first.
 | 11 | Tempo and Lexicon | identical reports; Lexicon dry-run diff |
 | 12 | Mixes (clips, mix report, tracklist, clip descriptions, standalone) | identical tracklists, clips and picks on recorded mixes |
 | 13 | Scan, jobs and the small modules | a full scan gives the same `collection.db` and CSV |
-| 14 | The Rust shell: CLI, web, MCP, update, launchers, CI, tests ported; the user Docker image dropped | `doc_drift.py` finds no lost option; every route's JSON matches the Python server on the same data; same MCP tools |
-| 15 | Remove Python (`src/`, `pyproject.toml`, `uv.lock`, `crates/py`) and update the docs | fresh install on macOS arm64, Linux x86_64 (native binary; CI ubuntu and the test container) and Windows (CI); an existing data folder opens with no rescan |
+| 14 | The Rust shell: CLI, web, update, launchers, CI, tests ported; the user Docker image dropped | `doc_drift.py` finds no lost option; every route's JSON matches the Python server on the same data; no MCP server (dropped 2026-12-01) |
+| 15 | Remove Python (plan below; `src/`, `pyproject.toml`, `uv.lock`, `crates/py`) and update the docs | fresh install on macOS arm64, Linux x86_64 (native binary; CI ubuntu and the test container) and Windows (CI); an existing data folder opens with no rescan |
+| 15b | Installers (plan below): the per-user data folder with a move of the old `data/`, CI builds `setup.exe`, `.dmg` and `.deb` next to the zip, the update card per install kind, the README/GUIDE install and "unsigned" instructions | a fresh install and an update from the previous release on each of the three (CI for the builds, a real run on macOS arm64, Windows and Linux); an old in-app `data/` is moved and opens with no rescan; uninstall leaves the data folder |
 | 16 | **2.0.0**: usability and visual pass (list below), then the version bump PR (docs/RELEASING.md) | each change shown as screenshots (light, dark, phone width) before it counts as done |
 
 ### 2.0.0: easier to use
 The page and CLI stay exactly as they are until stage 14 has proven that the Rust shell gives the same answers.
 Only then does stage 16 change what users see, so a port bug can't hide behind a design change. Ideas are
 collected here as the stages go:
-- First start: one download, no installer window; the Setup tab walks through models, library and first scan.
-- Simpler by default, everything still there: a **Simple / Full** switch (stored in `settings.json`, so the page,
-  CLI and MCP agree; new data folders start on Simple). Simple shows the everyday path: scan, then genres, colours,
+- First start: one download (stage 15b's installer, or the portable zip); the Setup tab walks through models,
+  library and first scan.
+- Simpler by default, everything still there: a **Simple / Full** switch (stored in `settings.json`, so the page
+  and CLI agree; new data folders start on Simple). Simple shows the everyday path: scan, then genres, colours,
   hype and keys into the DJ app, then sync. Full is the page as it is today. Nothing is removed or turned off, and
   every feature stays reachable from the page.
   - Setup tab: "Get started" open; "Learn from your own work" and "Extra tools" folded under "More" in Simple.
@@ -135,6 +169,8 @@ collected here as the stages go:
   - A check of the check for each: a changed float, a reordered key and a changed JSON digit are all reported.
 
 ### Stage 8c: Beat This!
+Not in 2.0.0 (see Decisions): a trial for a later release.
+
 Beat This! comes from CPJKU (MIT code and weights). The final model is 78 MB and the small one 8 MB. It gives
 beats and downbeats from 22 kHz mono and needs no DBN.
 
@@ -204,6 +240,169 @@ rescan with 8 workers, each side in its own process on a copy of data/ (empty ca
 Python side's workers inside `python_only()` too; the answer, the log lines, collection.db and the CSV identical
 on 492 tracks (~30 min per side; clock values masked, progress lines compared as a set since workers finish in
 any order). Plant `fullscan` caught.
+
+### Stage 14: plan (November 2026)
+Agreed 2026-11-29. The shell is a new binary crate, `crates/app` (`dj-track-analyzer`), linking the crates
+directly (not through `crates/py`). Until a command's whole body is Rust, the binary hands it, with the same
+arguments, to the Python app (`TRACK_ANALYZER_PYTHON`, default the project's `.venv`), so every command works from
+14-1 on and each later part only replaces a hand-off.
+
+| Part | What moves to Rust | Hand-off to Python until then |
+|---|---|---|
+| 14-1 | the CLI surface: argparse's parsing, help text (usage wrapping, textwrap with its hyphen rules, `COLUMNS`), its error messages and exit codes, the checks `cli.main` makes before starting work (`--chapters`, `train`'s sources, `tag --fields`, `colors`' option pairs, `hold`, `edit`), with the `Library:` note before them | every command's body |
+| 14-2 | the host layer the crates' hooks need: `Sql` on rusqlite, `HOME` and settings, logging, the Traktor-running check; then the commands whose parts are all Rust (`styles`, `stats`, `export`, `hold`, `edit`, `names`, `tag`, `untag`, `regenre`, `mixes`, `traktor`, `hype`, `set`, `crates`, `tempo`, `sync`) | the analysis, training and job commands |
+| 14-3 | `scan`, `keys`, `colors`, `cues`, `grids`, `train`, `analyze`, `clips` (workers as processes of the binary) | |
+| 14-4 | `web` (every route's JSON equal to the Python server on the same data), jobs' subprocesses (split 14-4a..d below) | |
+| 14-5 | `update`, `setup`, `install` (`serve`, the MCP server, was dropped 2026-12-01: not needed) (done: log "Stage 14-5") | |
+| 14-6 | the Rekordbox hand-offs left by 14-5 (done: log "Stage 14-6a"); then launchers, CI, tests ported; the user Docker image dropped (split 14-6a..e below) | |
+
+Stage 14-6's split, agreed 2026-12-01:
+
+| Part | What |
+|---|---|
+| 14-6a | the last Rekordbox hand-offs (done) |
+| 14-6b | CI builds the binary (`cargo build --release -p app --features tf`) on macOS, Linux and Windows against the .venv's PyAV FFmpeg and TF 2.15 libraries, runs `cargo test -p app`, and puts it in the release zip; shipping our own libraries waits for stage 15 (done: log "Stage 14-6b") |
+| 14-6c | conftest's `cli()` and the 6 CLI-driving test files run the binary (done: log "Stage 14-6c") |
+| 14-6d | the launchers run the binary (keeping `uv sync` and the exit-75 loop); tests.yml's launcher steps (done: log "Stage 14-6d") |
+| 14-6e | the user Docker image dropped (compose's app service, data-docker/, the README section, the update card's Docker case); the test container stays (done: log "Stage 14-6e") |
+
+Gate for each part: `check.py --steps cli` (dsp/check_cli.py) runs both CLIs on the same arguments: every
+command's `--help` at several widths, parses (the parsed values dumped as JSON, `DJTA_PARSE_ONLY=1` on the Rust
+side), argparse's errors, and the pre-work checks; output and exit codes identical. `doc_drift.py` reads the
+options from both CLIs and must find no option one has and the other lacks (both until Python goes in stage 15).
+
+Stage 14-3's split, agreed 2026-11-30:
+
+| Part | What moves to Rust |
+|---|---|
+| 14-3a-1 | workers as processes of the binary (DJTA_WORKER=<kind>: jobs on stdin, a JSON line per result, any order, as `imap_unordered`), the binary built with the decoder (`ffmpeg` feature), `keys` |
+| 14-3a-2 | `grids check/show/apply` (scipy's butter + sosfiltfilt ported exactly, measure, classify, the cache, find_stem) |
+| 14-3a-3 | `cues switch/scan/show/apply` (the spectra, bars, wave, features, suggest with loop ideas, corrections, alternatives; `parts_available` = torch and demucs found in the venv's site-packages, no Python run) |
+| 14-3b | `cues train` and `colors` (every action: train with the deep pass, review with its questions, explain, apply, guessed, kept, switch), split 2026-11-30: |
+| 14-3b-1 | `cues train` (labels, the folds, picks and loop ideas scored, train_lengths, measure_switch with track_hash, the bundle as ml.save writes it) |
+| 14-3b-2 | colour prediction (color_inputs, color_features, color_position, predict_color, color_confidence, describe_position, refresh_predictions), `colors switch`, `guessed`, `review` (`--kept`, `--ask`, `--planned`), `train` |
+| 14-3b-3 | `colors explain` (done: log "Stage 14-3b-3") |
+| 14-3b-4 | `colors apply` (done: log "Stage 14-3b-4") |
+| 14-3c | `analyze`, `scan`, `train`, split 2026-11-30: |
+| 14-3c-1 | `analyze` for a track (the TensorFlow models in the binary: `tf` feature; done: log "Stage 14-3c-1/2") |
+| 14-3c-2 | `scan` (the scan loop's hooks, the `scan` worker kind; `colors apply` on the same host; done: log "Stage 14-3c-1/2") |
+| 14-3c-3 | a mix: `analyze --tracklist`, the mix steps after the timeline (tracklist prepare/check, standalone, chapters, highlights, summary), the scan worker's mix rows (done: log "Stage 14-3c-3"; Demucs and Rekordbox's history still Python's) |
+| 14-3c-3b | stage 8b: Demucs (htdemucs) as ONNX for `--standalone-separate` and cues' loop parts, so no Python is left there (user, 2026-11-30: a complete rewrite). Stage A: the export and its check; B1: `crates/demucs`; B2: the loop-parts measurements, the parts cache, the model download, the hand-off removed (both done: log "Stage 14-3c-3b") |
+| 14-3c-3c | `analyze --tracklist` and `scan` with Rekordbox chosen (Rekordbox's History playlists; the scan's Rekordbox reads) (done: log "Stage 14-3c-3c") |
+| 14-3c-4 | `train` (done: log "Stage 14-3c-4"; Rekordbox chosen with `--traktor-playlist`/`--traktor-genre` still Python's) |
+| 14-3d | `clips` and `clips describe` in the binary (their pure parts moved in stage 12; ffmpeg's argv, the movement, `Recording.match` shared with crates/py through `library::clipcore`; a clip's own analysis on the binary's analyze_file, `tf` feature) (log "Stage 14-3d") |
+
+Stage 14-4's split, agreed 2026-12-01 (`web` stayed handed to Python until 14-4d, the Rust server running with
+`DJTA_WEB=rust` and a route not ported yet answering 501; since 14-4d `web` is the binary's own):
+
+| Part | What moves to Rust |
+|---|---|
+| 14-4a | the server shell (axum on tokio, each handler on `spawn_blocking`, a cancel token set when the browser drops the request; the router, trusted hosts, the page and its included files, `/export` and `web --export`, `/api/doing` answered off the pool) and every read-only JSON route |
+| 14-4b | the write routes (holds, edits, colour marks, cue and grid approvals and writes, undo, settings, samples) (done: log "Stage 14-4b") |
+| 14-4c | the media routes (audio, mix audio, loops, the deck's stretch, the wave, loop parts, mix upload, standalone export) (done: log "Stage 14-4c") |
+| 14-4d | jobs' subprocesses and the update routes (the gate reads GitHub's answer from a local fixture file); `web` no longer handed off (done: log "Stage 14-4d") |
+
+Gate `webread` (dsp/check_native.py): both servers started at once on free ports, each on its own copy of a cut
+data/ and HOME; one JSON case list sent to both; status, content type and JSON compared (clock times, ports and
+temp paths masked), binary bodies by sha256. A route-coverage check (Starlette's `build_app().routes` against the
+binary's `web --routes`) fails on a route missing from Rust or a ported route without a case.
+
+The deep pass (MAEST, moods, instruments, extras) and `apply`'s scan need the TensorFlow models and analyze_file in the
+binary, which come with `scan`/`analyze`: until then `colors train` and `apply` run natively only when nothing is
+missing from the deep cache and the scan finds nothing new, and are otherwise handed to Python whole (agreed 2026-11-30).
+
+Each gets a gate group per command in dsp/check_native.py on a mini library of real tracks; full-collection runs
+only when asked for.
+
+### Stage 15: plan (December 2026)
+Agreed 2026-12-01. What still ties the binary to Python when stage 14 ends:
+- **Hand-offs:** 399 `hand_off()` points in crates/app, plus about 120 `Unsupported` errors in crates/library and
+  crates/tags that end in the same hand-off. Most are type or shape checks (a value that isn't the expected text, a
+  JSON of another form) where Python would raise. A few are old data formats. Known whole-command ones, on no
+  gate's path: `colors` with Rekordbox chosen (colors.rs, colorexplain.rs) and `train` with Rekordbox chosen and
+  Traktor sources (genretrain.rs); 15-1 lists them, 15-4 ports them.
+- **Old models:** 1.x saved trained models as `my_colors/my_cues/my_genres.joblib` (pickle), which only Python reads.
+- **Libraries:** FFmpeg and TensorFlow come from the .venv's PyAV and tensorflow wheels (TF on macOS: 570 MB, 128 MB
+  compressed); onnxruntime is linked statically by `ort`.
+- **Files under `src/`:** the binary reads `web/`, `starter/`, `groove_genre/` and `dj_genres.json` there
+  (`host::package()`); `spec.rs` is generated from cli.py.
+- **Tests and gates:** 58 of the 63 pytest files, 26 `dsp/check_*.py` gates and the skills' scripts import
+  `dj_track_analyzer`.
+- **1.x updates:** a 1.x page that updates to 2.0 stops with exit 75, and its launcher loop (or, without one,
+  web.py's `_start_again`) runs `uv sync --inexact` then `uv run dj-track-analyzer web` in the new folder.
+  With no Python package there, it fails ("Couldn't install the analyzer's Python packages").
+
+Decisions (2026-12-01):
+- **TensorFlow is downloaded on first use**, like the models: the libraries of the pinned wheels (the same bits the
+  gates ran on), one archive per system in a GitHub release asset with its sha256 in `model_files`, unpacked into
+  the data folder. `crates/nets` loads it with dlopen/LoadLibrary (`libloading`, the 27 C functions it uses)
+  instead of linking it, so the binary starts without it and the zip stays one small download for all systems.
+- **FFmpeg ships in the zip** next to each binary in `bin/<system>/` (rpath `@executable_path` / `$ORIGIN`, the
+  same folder on Windows), taken from the pinned PyAV wheels. Its licence is checked first (LGPL needs the notice
+  and a pointer to the source; a GPL build would need another source). Checked at 15-5c: FFmpeg reports
+  LGPL-3.0-or-later but links x264 and x265 (GPL-2.0-or-later). The app is AGPL-3.0 and already ships GPL code
+  (the FFTW port), so the wheels' files ship as they are, under GPL-3.0 together, with the licence texts and each
+  library's source in `licenses/ffmpeg/` (an LGPL-only build of our own was the alternative, not needed).
+- **1.x `.joblib` models are read in Rust:** a small pickle reader (the protocol subset joblib writes, its
+  `NumpyArrayWrapper` arrays, the classes in our bundles) turns each into the `.json` that `ml.save` writes, once,
+  so nothing has to be trained again and the picks stay the same.
+- **A compat shim for 1.x launcher loops:** the 2.0 zip keeps a stub `pyproject.toml` (no dependencies) and a
+  few-line `dj_track_analyzer/cli.py` that execs the binary with the same arguments. Only an old launcher or
+  `_start_again` reaches it; the new launchers run the binary directly. Removed in a later release.
+- **Tests:** port only the behaviour tests nothing in Rust covers (approved for 14-6), and turn a last full gate run
+  into golden files. Committed goldens come only from the made-up test library and synthetic files, never from a
+  real collection. Goldens from real-data copies stay local (gitignored) for the developer's own runs. Dropped
+  tests are listed in the log.
+- **Confirmed when 15-3 started (2026-12-01):** Python is deleted at the end of this stage, so a Python bug found
+  from 15-3 on (a traceback where the binary now gives a message) is fixed in Rust only, with a test and a bugs.md
+  line.
+- **Dev tools** may stay Python when they run on plain `python3` and don't import the app (`scripts/bench.py`,
+  `ref_index.py`). The ones that only make sense with the Python app go: `gen_cli_spec.py` (spec.rs becomes the
+  source), `export_models.py`, `convert_keynet.py` and `make_starter.py` (the starters stay as their JSON).
+
+| Part | What |
+|---|---|
+| 15-1 | Inventory. The whole pytest suite and every gate group's Rust side run with `TRACK_ANALYZER_PYTHON=/nonexistent DJTA_WHY=1`: each failure is a hand-off reached on a tested path. Every hand-off point listed with file:line and its class: A, old data (joblib, bundles from before the paths were stored, approvals from before `cue_written`, `ml._enc`'s `__dict__` counts, formats the version can't read); B, Python's own error; C, a case Rust doesn't do yet. Table in the log (done: log "Stage 15-1"; table in docs/RUST-handoffs.md) |
+| 15-2 | Class A: the joblib reader (`crates/ml`) and the other old formats. Gate: the Rust conversion equals `ml.save`'s JSON byte for byte on the starters' `.joblib`, copies of real models and synthetic bundles of each kind; the old-format cases equal Python's result. The `.joblib` files are kept after the conversion (see Decisions: the way back to 1.x) (done: log "Stage 15-2") |
+| 15-3 | Class B: each becomes a one-line message and exit 1 (CLI) or the JSON error the page shows (web), worded from Python's exception, without a traceback. Unit tests per kind (done: log "Stage 15-3") |
+| 15-4 | Class C: whatever 15-1 finds, each with a gate case against Python. After this, `hand_off()` is reached by nothing a test or gate runs (split 15-4a..: a edge rows + repr, b non-UTF-8 names, c Windows rows, d the real rows that don't analyse, e the colours' deep pass and scan done; f `tempo scan/refresh` and `--lexicon`) |
+| 15-5 | Libraries (split: a `crates/nets` on dlopen, done: log "Stage 15-5a"; b TF's download, done: log "Stage 15-5b"; c FFmpeg in `bin/<system>/`, done: log "Stage 15-5c"; d app-build.sh and CI without the .venv (`TRACK_ANALYZER_NO_VENV=1`), the Intel Mac choice, Windows' TF build checked on CI, and the VC++ 2015-2022 runtime on Windows: Google's tensorflow.dll imports MSVCP140, VCRUNTIME140 and VCRUNTIME140_1, the binary VCRUNTIME140; shipped beside them or installed by 15b's setup.exe): `crates/nets` on dlopen; TF downloaded from its original sources (Decisions) by `setup` (the Setup tab's models step), pinned in `model_files`; FFmpeg in `bin/<system>/`; app-build.sh and CI without the .venv; the Intel Mac choice settled here (see Decisions: an `x86_64-apple-darwin` build with these gates run on it, or Intel dropped with the 1.x update card saying so). Gate: the nets, decode and demucs groups identical with the downloaded TF and shipped FFmpeg, from a copy with no .venv (macOS here, the Linux container, Windows CI) |
+| 15-6 | Files out of `src/`: `web/`, `starter/` (JSON only), `groove_genre/`, `dj_genres.json` move to a folder beside `bin/` that `host::package()` finds in a zip and in a checkout; `spec.rs` becomes hand-edited (header says so). `web/js/mixes.js` has uncommitted changes: `git mv` keeps them, but ask before moving it |
+| 15-7 | Tests: map each pytest test to the Rust test or gate that covers it; port the rest as Rust unit tests or integration tests in `crates/app/tests/` on conftest's made-up library (its builder ported; a stand-in analysis behind a test-only switch, as `fake_analysis`). Split by test file when it starts |
+| 15-8 | Goldens: a last full run of every gate group with a fresh Python side (`NATIVE_FRESH=1`, a heavy run: ask first); the chosen groups' outputs on test data saved as golden files the Rust tests compare against (CLI help/parse/errors, NML writer lines, web JSON, tag bytes on synthetic files). The real-data ones go in a gitignored folder |
+| 15-9 | Remove Python: `src/` (but the shim), `uv.lock`, the real `pyproject.toml`, `crates/py`, `dsp/pyproject.toml`, `dsp-wheels.yml`, `tests/*.py`, the `dsp/check_*.py` gates and `*_side.py`, the scripts above; in crates/app `hand_off`, `TRACK_ANALYZER_PYTHON`, `DJTA_WHY`, `DJTA_NATIVE`, the `Unsupported` variants; launchers without uv; CI (tests.yml, app.yml, release.yml) on cargo only; the Docker test image on Rust; the skills' scripts on the binary or the Rust sources (`doc_drift.py` reads the binary's help) |
+| 15-9b | The repo becomes the app's own (`puppi3s-track-analyzer`). The rename on GitHub is the user's step, taken when this part starts: GitHub then redirects the old name's git, API and release-download URLs, but not its Pages site (the guide's address changes). `track-analyzer/*` moves to the root with `git mv` (the untracked `data/`, `logs/`, `target/` and `*.local.md` follow by hand; if the local `dj-tools` folder is renamed too, Claude Code's project memory, kept under a path made from the folder's, moves with it); the two `.claude/skills` merge (the root copy lacks `post-mix`); the root README and `site/index.html` give way to the app's; CI's path filters, `working-directory` lines and release.yml's `HEAD:track-analyzer` follow; the shim's stub `pyproject.toml` is committed at the root (15-10 needs it there). URLs to the new name: `REPOS` with it first (webjobs.rs), `DEMUCS_URL`, the page's source and "report it" links, README, GUIDE, RELEASING; the Demucs asset (`models-demucs-1`) is uploaded under it (TF has none: it comes from PyPI and Google). No repo may ever be created under the old name: that ends the redirect 1.x's update check and its uv index (`releases/expanded_assets/dsp-v0.5.0` in 1.x's pyproject.toml) rely on, checked with curl after the rename; the `dsp-v…` releases stay while 1.x is in use. Gate: every workflow green from the new paths, `cargo test`, the app running from a fresh clone |
+| 15-10 | The 1.x update path: the shim, and a check of what 1.x's `install_zip` does with files missing from the new zip. On an Intel Mac the shim stops with the launcher's message (Intel Macs stay on 1.5, Decisions) instead of failing to find a binary. Gate: a v1.5.0 zip install (temp folder, a copy of a data folder, its own HOME) updated from its page to the 2.0 candidate zip (release answer from a local fixture) ends with the binary serving the page, `scan` finding nothing new and the `.joblib` models converted (and kept); and a 1.x git clone updated from its page to the 2.0 candidate commit: its `data/`, `logs/` and own files follow the app to the root (`update._moved_to_root`, which looks for the root's `pyproject.toml`), and the page tells it to start from there: macOS here, the Linux container, Windows CI |
+| 15-11 | Docs (README's install without uv, the first-start download, GUIDE, docs/commands, CLAUDE.md's file table as crates, notes/*.md's `.py` references, THIRD-PARTY.md: TF Apache-2.0, FFmpeg's licence and source, ORT MIT, the Rust crates, WINDOWS.md, RELEASING.md, CHANGELOG, the update-docs skill), then the stage gate: a fresh install from the CI zip with no .venv and no uv on PATH on macOS arm64, Linux x86_64 (CI and the test container) and Windows (CI); an existing data folder opens with no rescan |
+
+15-1 to 15-4 come first, while Python can still be compared. 15-7 and 15-8 come before 15-9. 15-9b comes right after 15-9 (with `src/` gone there is less to move) and before 15-10, 15-11 and 15b, which would otherwise write the old paths and URLs into the update path, the docs and the installers. Uploading the release
+assets (Demucs' `models-demucs-1`, still waiting; TF needs none, see Decisions) is a step the user takes or approves.
+
+### Stage 15b: plan (December 2026)
+Agreed 2026-12-01; details settled when the stage starts.
+- **Data folder:** `home()` is `TRACK_ANALYZER_HOME`, else the per-user folder (`%LOCALAPPDATA%\Puppi3's Track
+  Analyzer` on Windows, `~/Library/Application Support/Puppi3's Track Analyzer` on macOS, `$XDG_DATA_HOME` or
+  `~/.local/share/puppi3s-track-analyzer` on Linux). No more fallback to the build machine's project folder
+  (today `CARGO_MANIFEST_DIR`, fixed at compile time). On first start an app-folder `data/` (zip or checkout) is
+  moved there once, with a note in the log; a git checkout keeps its own `data/` for development.
+- **Packages** (built in release.yml, attached next to the zip):
+  - Windows: Inno Setup, per-user into `%LOCALAPPDATA%\Programs` (no admin prompt), Start-menu entry, uninstaller.
+  - macOS: an `.app` (the binary and its TF/FFmpeg libraries in `Contents/`) in a `.dmg`, ad-hoc signed only.
+  - Linux: a `.deb` (`cargo-deb`), binary in `/usr/bin`, libraries in `/usr/lib/puppi3s-track-analyzer`, a
+    `.desktop` entry.
+  - The zip stays as the portable download and updates itself as today.
+- **Starting:** an installed copy has no launcher script. The binary itself opens the page in the browser, and on
+  an update restarts itself (or the installer restarts it) instead of the exit-75 loop.
+- **Updates:** `install_kind()` gains `win-installer`, `mac-app` and `deb` beside `git` and `zip`. The release
+  check, channels and `AFTER` steps are unchanged; what differs is the asset and the last step:
+  - `win-installer`: download `setup.exe`, check its sha256, run it with `/SILENT`, quit; it starts the app again.
+  - `mac-app`: download the `.dmg`, check it, swap the `.app` (old one kept in app-backups), start again. If
+    `/Applications` isn't writable, the card links the download instead.
+  - `deb`: the card links the new `.deb` with the `sudo apt install ./…deb` line; nothing is written under `/usr`.
+  - Going back: "Go back to …" isn't offered for a 1.x backup (see Decisions); the card shows the way back by hand.
+- **Unsigned:** downloads carry the quarantine flag on macOS and Mark-of-the-Web on Windows. The swap and the
+  silent setup must still work with them (to check early in the stage); the first-install instructions go in
+  the README, GUIDE and the release notes.
 
 ## Risks
 - The Apple Silicon build of libtensorflow. Probe B showed that the `tensorflow-macos` 2.15.0 wheel's own
@@ -607,7 +806,7 @@ any order). Plant `fullscan` caught.
     shape, tuples, numpy scalars, non-string keys all tagged), `RustModel` (sklearn's predict, predict_proba,
     classes_; NaN refused as sklearn's check_array refuses it, except for the trees), `load`: the `.json` beside the
     `.joblib`, written on first read and again when the joblib is newer; a bundle with anything else (the tests'
-    stand-ins) or python=True is joblib's. analysis._load_color, my_genre_bundle, cues._load and the MCP genre list
+    stand-ins) or python=True is joblib's. analysis._load_color, my_genre_bundle, cues._load and the old MCP genre list
     read through it, so the switches and training code are unchanged. Starter JSON shipped in `starter/` (written by
     make_starter.py from now on, checked for personal text); `scripts/export_models.py` is the one-off export.
   - One deliberate difference: kNN measures each distance directly. sklearn's brute search (|x|² + |y|² − 2x·y)
@@ -1447,3 +1646,1411 @@ any order). Plant `fullscan` caught.
   (new, existing, directory, under a file, read-only folder; the file bytes after): 429 of 429 identical. Plant
   `smalls`; a spy fails the step if any of the 6 Rust functions never answered. pytest: `tests/test_smalls_rust.py`.
   Still not run: stage 13's full-scan gate.
+- **Stage 14-1: the CLI (November 2026).** New binary crate crates/app (`dj-track-analyzer`): argparse.rs (Python
+  3.11.17's argparse as cli.py uses it: the O/A pattern parse, abbreviations and ambiguity, `--opt=value`, `--`,
+  nargs, int()/float() of the values, HelpFormatter with textwrap's hyphen breaks and `COLUMNS`, every error
+  message), spec.rs (written by scripts/gen_cli_spec.py from cli.py's parser), main.rs (cli.main's checks before
+  work with the `Library:` note, then the hand-off of every command body to the Python app through
+  `TRACK_ANALYZER_PYTHON` or the project's .venv; `DJTA_PARSE_ONLY=1` dumps the parsed values, `DJTA_DUMP_SPEC=1`
+  the options). Gate `--steps cli` (dsp/check_cli.py + cli_side.py): 155 help texts (every command at 80, 50, 140,
+  30 and 24 columns) and 4002 parses and errors built from cli.py's own parser, 203 checks in 7 data folders (no
+  view, loaded views 145, 145.5, 1e-7 and 0, a trailing slash, a path under ~), 5 hand-offs on the real data/:
+  4365 of 4365 identical. Plant `cli`; spy: the Rust runs get a Python that doesn't exist, so a hand-off fails.
+  doc_drift.py now also lists options one CLI has and the other lacks, or has with other choices, defaults or
+  help: none. Bug fixed on both sides: -h listed the hidden `clips-describe` as "==SUPPRESS==" (bugs.md).
+  pytest: `tests/test_cli.py`.
+- **Stage 14-2, first part: the host layer and six commands (November 2026).** crates/app host.rs: store's `Sql` on
+  rusqlite with Python sqlite3's transactions (an implicit BEGIN before INSERT/UPDATE/DELETE/REPLACE, rolled back
+  when dropped without a commit), HOME, the package folder, `log`. native.rs runs `styles` (with check_rules'
+  line), `stats`, `export`, `hold`, `tag` and `untag` itself (cache rows re-keyed after a tag write, as
+  `_rekey_rows`); `DJTA_NATIVE=0` hands every command to Python. A command goes to Python, before anything is
+  written or printed, whenever native.rs doesn't cover the case: a tempo view loaded (stats/export), a
+  collection.db from before the genre switch, the genre switch on "both"/"mine" (tag: needs the model), a crate
+  answering Unsupported, an SQL or file error before the first write. An error after a write is printed and fails
+  the command (Python would write twice). Known gap (fixed in the second part): if tag/untag's crate call hands off after the `Library:` note,
+  the note is printed twice. Gate `--steps native` (dsp/check_native.py): groups `collection` (17 commands on a
+  copy of data/) and `tags` (16 commands on a mini library of 8 copied tracks, cache rows seeded under the copies'
+  keys): stdout/stderr/exit code, every file byte for byte, every table (file times normalised), the cache rows
+  following the files: 79 of 79 identical. Plant `native`; spy: the Rust runs get a Python that doesn't exist.
+  `--steps cli` still 4365 of 4365. No bugs found on either side in this part. Left for 14-2: names, regenre,
+  edit, mixes, traktor, hype, set, crates, tempo, sync, and the Traktor-running check they need.
+- **Stage 14-2, second part: the Traktor glue and `names` (November 2026).** crates/app tk.rs: library.app(),
+  find_collection, `running_state` (pgrep -i -x "traktor.*", tasklist on Windows, None in a container),
+  `check_closed` (running: refused; can't tell: TRACK_ANALYZER_TRAKTOR_CLOSED=1 goes on, otherwise a hand-off so
+  Python asks in the terminal or raises ConfirmClosed), `refuse_if_tempo_view` (a view loaded in a moved
+  collection hands off: Python looks for its folder), `untested_note` and `_save` with its log lines. native.rs runs
+  `names` and `names --undo` on Traktor (Rekordbox hands off before the note): crates' names::plan and stamp_text,
+  colledit's new `set_tags` (names._set_tags), names-written.json at indent 1 (pyjson `dumps_indent_n`). The
+  `Library:` note said twice on a late hand-off is fixed: the binary sets DJTA_NOTE_SAID for Python, whose
+  pick_library then stays quiet (and pops it). Gate group `names` (22 commands: dry runs, writes, undo, Traktor
+  running via a pgrep stand-in on PATH, can't tell with the env answer, a tempo view loaded, a name changed since)
+  on the 8-track mini library with artist/title out of 5 copies and a copy of the Traktor collection pointed at
+  them; stamps and backup times normalised: 46 of 46. All `--steps native` 125 of 125, `--steps cli` 4365 of 4365.
+  Left for 14-2: edit, regenre, then mixes, hype, set, crates, tempo, traktor, sync.
+- **Stage 14-2, third part: `edit` (November 2026).** native.rs runs `edit` itself: the listing (manual() sorted),
+  `current` (SELECT * with mix_bpm/mix_camelot, by_hand, held), crates' edit::find_track and plan, the undo's
+  traktor_genre (read_track), what Traktor gets (file_genre for a cleared hand genre, the hand hype's `was` for a
+  cleared hype), traktor.set_track's glue (tempo-view refusal, check_closed "this edit", camelot_value/open_key,
+  tag_writing_on from Traktor Settings.tsi, write::set_track's pass, tk::save), the hype-only branches (no Hype in
+  Comment, a view loaded) and the database part in Python's order: set_hold and set_manual each with their own
+  feedback rows (Python's collection functions log them; the crate's leave it to the caller), accept_guesses,
+  log_feedback, and a cleared BPM's load_traktor_info (track_info + scanloop::traktor_info; no collection: its log
+  line). Hands off before writing on Rekordbox, a BPM range from the environment that isn't a number, an old
+  tracks table, no collection.db. Gate group `edit` (47 commands: list, show, bad values, dry runs, set, clear, set
+  + clear, hype only with and without a Hype in Comment, Traktor writing tags, a tempo view, Traktor running /
+  closed / unclear, --no-traktor, the collection moved away) on the names group's library and Traktor copy: 69 of
+  69. NATIVE_SHOW=1 now also prints a differing table's rows and a differing file's diff. All `--steps native` 194
+  of 194. No bug found in edit.py on the way. Left for 14-2: regenre, then mixes, hype, set, crates, tempo,
+  traktor, sync.
+- **Stage 14-2, fourth part: `regenre` (November 2026).** native.rs runs `regenre` itself: scanloop::regenre with
+  GenreHooks answered from a first pass that writes nothing: dj_rules (data/dj_genres.json, else the shipped one;
+  its "genres"), each track's cache hit (store::emb_get / maest_get on cache.db, made on first use as analysis._db
+  does), label_scores and dj_genre from crates/analysis (app now depends on analysis without `core`, and on ml),
+  and refresh_my_genres' predictions: my_genres.json read as ml.load does (ml::Model from the bundle's spec, its
+  classes, my_genres_not_ready's counts), predict_proba on the float32 embeddings, np.argsort's order reversed
+  (stable up to 16 classes), round(…, 3). Then refresh_my_genres' writes, apply_manual, export_csv's file and its
+  `Spreadsheet:` line, the JSON and say_if_nothing. Hands off before writing on: a my_genres.joblib (joblib
+  loads it), a bundle of another format or shape, a cache key to recover (Python measures the audio's length), a
+  model file missing (style_models raises), class lists of another length, a NaN score or embedding, more than 16
+  classes, an old tracks table. Gate group `regenre` (20 commands: the shipped and a user dj_genres.json, a model
+  trained on the copies' embeddings in `both` and `mine`, too few examples, a hand-set genre put back, a file gone,
+  the model removed) on the tags group's library: 39 of 39; all `--steps native` 233 (one rerun: an edit backup's
+  stamp fell on another second once; pytest's test_recover_and_prune failed once in the full run, passes alone).
+  No bug found in regenre on the way. Left for 14-2: mixes, hype, set, crates, tempo, traktor, sync.
+- **Stage 14-2, fifth part: `mixes` (November 2026).** native.rs runs `mixes` itself: the `--logs` folders as
+  Path(d).expanduser().resolve() (a folder that doesn't exist stays as its absolute path, as resolve() leaves it;
+  `~user` hands off), default logs/, then crates' mixtools::report with web.played_tracks as its callback (now in
+  native.rs: one read of collection.db's tracks, by path else lower artist + title with Python's per-character
+  lower, the last match per track number in first-seen order, nothing without collection.db), and mixtools::text
+  or the JSON. Any error from the report hands off (Python raises as it always did). Gate group `mixes` (11
+  commands: the project's logs/, as JSON, a missing folder, an empty one, a copy of 3 saved mixes with an older save
+  of one, a non-mix JSON and junk text, two folders, collection.db gone) on a copy of data/: 13 of 13. No bug found
+  in mixreport on the way (the gate's own diff print failed on an exit code; fixed). Found for the next part:
+  hype.compute (the score itself) was never ported, scanloop leaves it to a hook, so `hype` needs it in Rust
+  first. Left for 14-2: hype, set, crates, tempo, traktor, sync.
+- **Stage 14-2, sixth part: `hype` (November 2026).** hype.compute is in Rust now (crates/library `hype`): the
+  same SELECT, the <20 SystemExit before the style labels are read, the labels' RAVE/DEEP indexes (split_style),
+  each track's activations from cache.db (store's emb_get, the length for a moved key from crates/tags'
+  audio_length), the two sums in float32 from 0 (numpy's loop for so few values: 800 of 800 equal, the other order
+  610), scipy's rankdata with average ties, ceil(pct × 10) clamped to 1-10, the UPDATE writes, apply_manual and the
+  hand hype on top, in Python's dict order. The scan still scores through its Python hook (scanloop's `hype`).
+  native.rs runs `hype` itself: find (the filters, its sort, a negative --limit sliced as Python does, the BPM rule
+  with `%g`) and find_text; _traktor_info from the NML (crates/library's xml, ET.parse's "no info" for a missing or
+  broken file); `--traktor` with write_hype's checks taken first (a hand-off there writes nothing; a SystemExit
+  there comes after the scoring, as in Python), write::write_hype's pass, _save, the CSV and the undo line;
+  `--clean-comment2` without scoring. Rekordbox mode hands off before anything; a tempo view goes to Python already
+  (VIEW_CMDS). A hand-off after the scoring (an NML the reader can't take) is safe: Python scores the same
+  collection.db again to the same values. `DJTA_WHY=1` prints why a native command handed off. Gate group `hype`
+  (42 commands on the whole collection with its cache and a copy of the Traktor collection: every find filter,
+  --json, limits, --traktor dry run / write / again / --remove / --clean-comment2, Traktor running, tag writing
+  refused / dry run / --force, a tempo view, hand hypes, the collection missing, too few cache hits): 58 of 58; the
+  gate now compares every backup (several with one normalised name were one entry before). Bug found and fixed on
+  both sides: a hand hype for a path gone from the library made find raise KeyError (bugs.md). Left for 14-2: set,
+  crates, tempo, traktor, sync.
+- **Stage 14-2, seventh part: `set` (November 2026).** setplan.py's pure parts are in Rust (crates/library
+  `setplan`): the arcs, parse_arc (its regex by hand; non-ASCII arc or --bpm text hands off for re's Unicode digits
+  and spaces), targets (np.linspace as `i × step + start`, last = stop; np.interp's formula, checked unfused against
+  numpy on 20000 cases), _artist, transition_costs, bpm_bounds, the beam search, build's rows and means (numpy's
+  pairwise mean), text, and the playlist edit (_playlist_node with the uuid5, _folder_children, _with_playlist on
+  traktor's node_span / swap / remove / insert). The beam's `np.argpartition(v, 24)` is numpy 1.26's introselect
+  ported step for step (median of 3, unguarded partition, the kth = last branch that takes the *last* of equal
+  maxima), so tied costs keep the same tracks: 3000 of 3000 tie-heavy arrays equal to numpy (sizes 25-500); the
+  median-of-medians fallback hands off (never reached on these sizes). numpy 2.x on x86 with AVX-512 uses another
+  argselect, so a Linux box there could break ties differently from Python's own older numpy; not this Mac.
+  native.rs runs `set` itself: library() (the native collection.db, the tempo view's rows with view_colours' shift
+  and held colours, hype_traktor_info), --arc mine from the History next to the collection (read_history, the
+  Tracks index only when needed), --start/--end/--exclude/--genre/--min-stars/--playlist (ET's playlist and entry
+  keys in dict order), --traktor (to_traktor, _save, the log line, the default name from the local minute) and
+  --remove. Every check and SystemExit comes in Python's order and before any write; Rekordbox mode hands off before
+  anything. Gate group `set` (60 commands on the whole collection, a planted 40-entry playlist, a copy of History
+  and the 145 BPM view: every arc form and its errors, filters, pins, a pool of exactly 25, too few tracks, the tempo
+  view and a missing one, --arc mine without and with History, writes / replace / remove / remove again, Traktor
+  running, the collection missing, no collection.db): 242 of 242; the gate masks set's planning time and the
+  default name's minute. Plants: HYPE_STEP 1.5000001 makes 2 cases differ; argpartition's kth = last rule as `<=`
+  passes the gate (with 25 tracks the element it moves is a used track at inf, dropped anyway, and the order it
+  changes only shows on exactly tied costs, which this collection never gives), so that rule rests on the 3000-array
+  check against numpy. No bug found in setplan.py. Left for 14-2: crates, tempo, traktor, sync.
+- **Stage 14-2, eighth part: `crates` (November 2026).** native.rs runs setplan.main_crates itself: crates (the
+  shared set_library, now carrying approachability, and set's pool filter pulled out as `set_filter`; the rules
+  with Python's half-even round of the colour, the three sort keys stable on f64 tuples), crates_text, crates_to_traktor
+  (each crate through sp::with_playlist, first=false, sp::playlist_node in CRATE_FOLDER; the undo with the view's
+  %g tempo), remove_crates, and main_crates' log line. Rekordbox mode hands off before anything; every SystemExit
+  comes before a write. Gate group `crates` (47 commands on the set group's setup: --limit 0 / negative / larger
+  than the crates, the hype rules, every filter and its errors, the 145 BPM view, writes / again / remove per view
+  / remove again, Traktor running, the collection or collection.db gone): 59 of 59. Plant `native`: 1 case differs.
+  Bug fixed on both sides: a negative --limit (docs/notes/bugs.md). Left for 14-2: tempo, traktor, sync.
+- **Stage 14-2, ninth part: `tempo` (November 2026).** native.rs runs tempo.main itself for status, report (text
+  and --json), export, nml, load and native on Traktor, on crates/library's tempo.rs (compare, report, report_text,
+  build_view_pass, unload_pass) and the NML folder helpers: view_db (the view's folder and database made ready,
+  with source_bpm and native_color_position added, as Python makes an empty one for a view with no analysis), the
+  smartlists of the view's genres in place of the normal folder, `_save` with the tempo backup prefix, Traktor's
+  clock through the new write::setting / set_setting, tempo-loaded.json written and removed, the view's
+  collection.nml kept. export's spreadsheet is collection::export_csv_extra (the normal columns, then the
+  comparison). Handed to Python before anything is written or printed: scan and refresh (the analysis), --lexicon,
+  Rekordbox (the app or a state loaded there), a view loaded into a collection that was moved, trained genres in
+  use (known_genres), a state file with values of other types. main's `Library:` line is printed at the first output.
+  Gate group `tempo` (47 commands on the whole collection, a copy of Traktor's collection and the 145 BPM view: a view
+  with no analysis, every report form, export and nml with and without --out, load / again / native / again, the
+  clock, writing tags refused / dry run / --force, Traktor running, --nml, the collection or collection.db gone).
+  Bug fixed on both sides: `tempo report --limit` below 0 (docs/notes/bugs.md). Left for 14-2: traktor, sync.
+- **Stage 14-2, tenth part: `traktor` (November 2026).** native.rs runs cli.main's traktor branch itself on
+  Traktor: library.sync (traktor.sync: the scanned paths, --genres-from-analysis's genres with the ones set by hand,
+  the predicted colours over --color-min-confidence, the holds, write::sync's pass, the Smartlists' genres from the
+  files' tags with --smartlists-only, traktor_color remembered, install_smartlists, `_save`, the unchecked colours
+  into color_guess) and library.undo (write::undo), with the stats in Python's key order and say_if_nothing.
+  Handed to Python before anything is written or printed: Rekordbox, trained genres in use with Smartlists
+  (known_genres), a collection.db from before the genre switch. Gate group `traktor` (40 commands on the whole
+  collection and a copy of Traktor's collection: dry run, write, again, undo / none left / Traktor saved since /
+  --force, the options' combinations, genres by hand, held genres and colours, 10 entries without a colour,
+  --color-min-confidence, Traktor running, a tempo view loaded, --nml, the collection gone, collection.db gone and
+  back so its tables are compared). The gate's plant now hits the first command at or after a group's middle (it
+  missed when the middle case was an action). No new bugs found. Left for 14-2: sync.
+- **Stage 14-2, eleventh part: `sync` (November 2026; the last 14-2 part).** native.rs section "sync" runs sync.run
+  and sync.undo on Traktor, every step natively: tracks (traktor.sync_tracks: tracks.rs's scan and edit,
+  plans.rs's plan and examples, trackfiles.known and stats; the moves a dict as Python's), genres (the `traktor`
+  body, now `traktor_sync`), hype (hype_write), cues (cues.apply with restore: todo_plans read from cue_plan and
+  cue_written, _plain_plan's shape check, cues_write, _preview_pending with resolve), grids (gridfix.apply:
+  grid_write, then _after_write: grids-last-written.json, _shift_cue_rows, the plans dropped, the grid_written
+  feedback), crates (crates_build with setplan.crates' defaults, crates_to_traktor) and samples (web._saved_db's
+  table and walk, the gone ones forgotten, _add_samples through sync_tracks); "Sync: <step>" lines, a SystemExit as
+  the step's skip, sync-last.json (indent 1) and the text through plans::text. sync.undo with gridfix.undo_write
+  (the approvals put back). Handed to Python before any step writes: `--copy`, Rekordbox, trained genres with
+  Smartlists, new cue approvals in a real write (_unticked asks the cue model), approvals saved only in
+  cues-last-written.json, a saved-sample file not listed yet (_saved_db reads its comment with ffprobe), plans or
+  rows in a shape of their own, a sync record or grids-last-written.json Python would raise on. A value of an
+  unexpected type met inside a step after an earlier step wrote still hands off there (as in each command's own
+  body). Gate group `sync` (51 commands on the whole collection: previews, writes, again, undo / none left /
+  Traktor saved since / --force, an entry whose file moved, a gone and a new saved sample, two grid fixes (one on a
+  changed grid) with a cue approval and an ignored fix that move with it, a written approval to restore, the tempo
+  view, --nml, another app's and a broken sync record, the collection gone), with sync-last.json and
+  grids-last-written.json compared too. Two bugs found, both fixed on both sides (bugs.md): the crates step's undo,
+  and the text calling a cues or grids step "skipped". 14-2 is done.
+
+- **Stage 14-2, twelfth part: `sync --copy` into Traktor (November 2026).** native.rs section "sync --copy":
+  sync.run(copy=True) and undo(copy=True) with Traktor chosen, Rekordbox the source. master.db is read once before
+  any step writes (rekordbox.load, `_live`, rekordbox.grids for the cues step, rekordbox.playlists): a database
+  Python would fail to read is handed off there; one not found is each step's "Couldn't read …" skip. Steps:
+  tracks and samples (plans::sorted_out, sync_tracks without relinking), genres and colours (sync._diff with
+  Traktor's `_values` through ElementTree, write::set_genres / set_colors, accept_guesses), cues
+  (other_app_plans on cues.grids(ungridded) as a regex read, then the sync's cue writer, its tables made only by a
+  write), grids (always skipped on Traktor), playlists (with_playlist per playlist, _listed). copy-last.json and
+  " --copy" in the undo; sync_finish shared with the plain sync. Copy into Rekordbox stays with Python (all of
+  Rekordbox's sync does). Gate group `copy` (46 commands on the whole collection against the real master.db, read
+  only: previews, writes, undo / none left / changed since / --force, colours filled, 5 tracks added with their
+  cues and playlists previewed, a second collection with no hot cues via --nml, the tempo view, another app's
+  record, a chosen master.db gone, the collection gone), copy-last.json compared too; the gate's backup listing
+  now orders backups by stamp and "-n" (a plain sort put X-2.restored before X.restored when several fell in one
+  second). One bug fixed on both sides (bugs.md): the copy's cues measured free slots on the chosen collection,
+  not the --nml one.
+- **Stage 14-2, thirteenth part: `sync` and `sync --copy` with Rekordbox chosen (November 2026).** crates/app's
+  rbsync.rs (a child of native.rs) ports rekordbox.py's writers onto stage 10's write session (rbwrite):
+  `_write` (find, check_closed with `pgrep -x rekordbox`, the backup before opening, commit or roll back, the
+  written-sha1 mark, the log lines; a session crates/library can't open removes its backup and hands off),
+  write_clock (now with no whole second, local stamp and day), sync (genres from the files' tags, predicted
+  colours, the genre smart-list folder with SmartList.parse's check), set_colors, set_genres, write_hype,
+  write_playlists, write_cues, write_grids and shift_grids (ANLZ through crates/library's anlz, saved into the
+  backup), sync_tracks (moves and adds, add_content's ValueError as `not_added`), undo; and the steps calling them:
+  cues._apply_rekordbox (plan_for, the preview's pending tracks, _mark_written), gridfix._apply_rekordbox with
+  _after_write (now `grids_after_write`, shared with Traktor), crates into Rekordbox (hype._traktor_info reads
+  master.db when Rekordbox is chosen), sync._samples / _add_samples (copies into the sampler folder), and the copy
+  from Traktor (its values, grids, playlists read once up front; other_app_plans from Traktor's grids; the copy's
+  grids step). sync_undo and sync_finish take the app. Before the first step writes: master.db is opened as a
+  session and read (else Python's pyrekordbox would: a hand-off), new cue approvals and unlisted saved samples
+  hand off as for Traktor. A test hook on both sides: TRACK_ANALYZER_REKORDBOX_CLOCK="<epoch s>,<seed>" sets the
+  write clock and the ID seed (the k-th write in a process a second later, seed + k), so the gate's two sides
+  write the same rows. Gate groups `rbsync` (46 commands) and `rbcopy` (35) on a writable copy of the real
+  master.db with its ANLZ files and a HOME of their own: 1115 of 1115 and 1459 of 1459 identical, master.db's
+  tables compared (SQLCipher's IVs make the bytes differ), every ANLZ and other file byte for byte; full native
+  gate 3458 of 3458, check.py --steps rb all identical, pytest 520 passed. The gate's written-sha1 normalisation
+  had only matched Traktor's `.written-sha1`. Two bugs fixed on both sides (bugs.md): the samples and copy steps
+  reworded any SystemExit from sync_tracks (the library not found too) as "already in" (now only
+  trackfiles.NothingToSync), and Rekordbox backups sorted by name put `-10` before `-2`.
+- **Stage 14-2, fourteenth part: the other commands with Rekordbox chosen (November 2026).** What still handed off
+  with Rekordbox chosen now runs natively on rbsync.rs's writers: `hype` (find through rbsync::info; --traktor with
+  write_hype's remove and comment2_only), `set` and `crates` (write_playlists for writing and removing, their
+  SystemExits when nothing was removed), `tempo load` and `tempo native` (new rekordbox.tempo_load and
+  tempo_unload ports: the view's genre, shifted colour and hype per track, `[yours, view]` remembered in
+  tempo-loaded.json, a field changed in Rekordbox meanwhile kept), `traktor` (genres_step grown into the whole
+  rekordbox.sync with every option: --smartlists-only, --no-smartlists, --no-colors, --overwrite-colors,
+  --color-min-confidence, --genres-from-analysis; analysed_genres and predicted_colours shared with traktor_sync;
+  --undo through rbsync::undo), `names` (artist and title from master.db's meta rows, no stamps) and `edit`
+  (rekordbox.set_track). rbsync::precheck finds what _write would hand off (Rekordbox's state unclear, a master.db
+  the session can't open) before a command scores or says anything; its SystemExits come where Python raises
+  them. Still Python's: `set --arc mine` with Rekordbox (its History's dates), --lexicon, trained genres with
+  smart lists. Gate groups rbhype (27 commands), rbset (22), rbcrates (23), rbtempo (27), rbtraktor (33) on the
+  rbsync home and clock, rbnames (16) and rbedit (27) on the mini library with a master.db copy whose rows point
+  at the copies (`!rbmini`): 1076, 1091, 1092, 1079, 1092, 42 and 74 identical, none differing. One bug fixed on
+  both sides (bugs.md): `--playlist` read Traktor's playlists with Rekordbox chosen.
+- **Stage 14-3a-1: worker processes and `keys` (November 2026).** `crates/app` `workers.rs`: the binary started
+  with DJTA_WORKER=<kind> is a worker (Ctrl-C ignored, as `_worker_init`; a job per stdin line, a JSON line per
+  result); `imap_unordered` hands each of N workers one job at a time and gives the results in the order they
+  finish, workers=1 runs them in the process (Python's map); Ctrl-C kills the workers and the command says
+  "Stopped." as Python's KeyboardInterrupt branch; a worker that dies fails its job only. `media.rs`:
+  load_audio's mono 44.1 kHz (crates/audio's decoder, MonoMixer, sinc_medium without FMA), resolve_audio's errors,
+  KeyNet from starter/keynet.npz (a small zip reader: stored/deflate through flate2, zip64; .npy float32), key_cnn
+  with numpy's pairwise sum (moved to `analysis::np`). Audio the net refuses (under 1.8 s) gets "ValueError: window
+  shape cannot be larger than input array shape", which keycnn's librosa path raises at every such length
+  (checked sample by sample around the cut), so no Python fallback is needed. `native.rs` `keys`: keys.backfill's
+  query, worker count, progress lines, DB writes and answer, then the stage 13-6 report. The decoder links FFmpeg,
+  so `crates/app` has an `ffmpeg` feature: scripts/dsp-rust-mac.sh builds the binary with it (`app` mode builds
+  only that), pointing PyAV's dylibs' placeholder install names at the venv (build.rs gives the header room);
+  check_native builds through it. Without the feature `keys` is handed to Python.
+  - Gate group `keys` (12 commands on 20 real tracks: half keyless, --workers 1/2/3/4 and the default, --rescan,
+    --json, --show 0/3/-2, a junk file, a 1 s sound, a folder, a file gone; with more than one worker the progress
+    lines compared as a set, time left and minutes masked): 45 of 45 identical. Plant `native` caught.
+  - One bug fixed on both sides (bugs.md): `keys --show -2` raised OverflowError in the 13-6 Rust hook.
+- **Stage 14-3a-2: `grids check/show/apply` (November 2026).** `crates/app` `grids.rs` (gridfix.main's branch):
+  the envelope (scipy's butter(4, band, output="sos") and sosfilt_zi kept as scipy's doubles, since the rate is always
+  44.1 kHz, `tests/test_grids_rust.py` holding them to scipy; sosfiltfilt with its float32 odd extension and Cython
+  loop; np.add.reduceat as the bin's first value plus numpy's pairwise sum of the rest), `_attack` (np.convolve's
+  "same" ones(5)/5 as numpy computes it: full windows summed in order, the 4-value edges through OpenBLAS's ddot as two
+  lanes, the 3-value edges as a chain of FMAs, checked bit for bit on 60951 values), `_whole`, `_sections` with
+  cues.kick_on on the cached bars (float32 compares, as numpy casts a scalar against float32 columns) and
+  `_fixed_sections` (numpy's linspace), `measure` on Traktor's timeline, `classify`, `_drift`, traktor.audio_offset
+  with cache.db's audio_offset table (the MP3 Info frame, an m4a's priming; warm_offsets on threads), the gridcheck
+  cache and its keys, `check` on worker processes (DJTA_WORKER=grids), `results`, `show`, `find_stem` (Traktor
+  Settings.tsi's GeneratedStems, the stems' MP4 tags through crates/tags, NFKD names) and `stem_check` (ffmpeg's
+  decode as Python runs it; the correlation's sums in float64, only its argmax used). `apply` is sync's grids step
+  (`sync_grids`, rbsync's `grids_step`). One departure: `_drift`'s line is the closed-form least-squares line, where
+  np.polyfit goes through LAPACK's SVD (equal to the last bits; thresholded and rounded to 0.1 ms). Without the
+  `ffmpeg` feature `grids` is handed to Python; Ctrl-C during `check` ends as Python's uncaught KeyboardInterrupt
+  (exit 130, the measured tracks kept in the cache).
+  - Gate group `grids` (22 commands on 20 real tracks in a Traktor collection of their own, their cue bars seeded,
+    one track's stem file copied with a .tsi pointing at it: show with and without a match, more than 10 matches,
+    check with --workers 1/2/3/4 and the default, --rescan, cached runs, --nml missing; then a grid made 40 ms late,
+    a BPM 0.03% off (drift), an m4a and a 48 kHz MP3 made with ffmpeg, a junk file, a file gone; two approvals, one
+    on a grid changed since: apply --dry-run, Traktor running, apply, again; check and show after it), cache.db's
+    gridcheck and audio_offset rows compared too: 64 of 64 identical. The stem check runs on both sides (stem found,
+    0.0 ms, matches).
+  - Gate group `rbgrids` (Rekordbox chosen: show measuring only the matches, --nml reading Traktor's, apply
+    --dry-run and apply with nothing approved, no match): 1054 of 1054 identical. Plant `native` caught. pytest 524
+    passed. No bugs found on either side.
+- **Stage 14-3a-3: `cues switch/scan/show/apply` (November 2026).** `crates/app` `cuebars.rs` (cues.py's numbers)
+  and `cues.rs` (cues.main's branch, all but `train`). The spectra: 2048-point frames every 441 samples on Traktor's
+  timeline (`_on_traktor_time` with traktor.audio_offset), float32 frames × float32 Hann window, |rfft|² through
+  hypot, the 6 bands as numpy's pairwise float64 sums and the 40 mels, both stored float32; `_wave` (reduceat's
+  first value plus the pairwise rest, the float32 peak scaled in float32, np.add.at's order); `_bars_from_spectra`
+  (Python's float floor division and round, the float32 means numpy takes, `_db` of a float32 scalar in float64 as
+  numpy 1.26 promotes it); `features` (std/mean down the columns in float32, np.linalg.norm's pairwise row sums,
+  `U @ U.T` as OpenBLAS's float32 FMA chain in k order, checked bit for bit on 90000 values; the 2-d block means
+  as one pairwise sum over numpy's reduction buffer (corrected in 14-3b-1: first ported as row sums added in turn); vstack's float64 cumsum), `loopability`, `length_features`, `_pick`,
+  `loop_ideas` (numpy 1.26's introsort argsort ported, so ties come out in numpy's order: unit test on a tie-heavy
+  array, and 40 rows of 300 checked against numpy), `_idea`, `_kind`, `_name`, `corrections`, `alternatives`, the
+  parts' shares and labels from cache.db's parts table, `length_model`'s pick. Two steps round differently in the
+  last bits of a float64 and nowhere after: the FFT (realfft; numpy's pocketfft differs by 1-3 ulp) and `pw @ fb.T`
+  (an FMA chain; OpenBLAS's dgemm); both are float64 sums stored as float32, so the stored bars come out the same
+  (the gate compares them bit for bit on 10 tracks measured on both sides). The model bundles are read from their
+  JSON (a newer .joblib or another format: Python's), predicted by crates/ml; `active()`, `switch_mode`,
+  `switch_weight` and colors.switch_status for the switch (set_mode writes settings.json). `parts_available` is
+  demucs found in the project's .venv site-packages (as Python's find_spec, no import). `scan` measures on worker
+  processes (DJTA_WORKER=cues); `show` measures in process when needed. `apply` is sync's cues step with only the
+  pending approvals, and `_unticked` now runs natively: sync's and apply's Traktor step and rbsync's cues step log
+  the "cue_unticked" feedback themselves, so sync no longer hands new cue approvals to Python (only when the models
+  can't be read here: `cues::models_ready`). `cues train` stayed Python's until 14-3b-1. Without the `ffmpeg` feature
+  everything but `switch` is handed to Python. DJTA_CUES_SUGGEST=<file> makes `cues show` append the whole suggest
+  answer (the web page's) there, for the gate.
+  - Gate group `cues` (37 commands on 20 real tracks in a Traktor collection of their own, 10 with their bars and
+    waveforms seeded: switch with no model, show with the starter, scan with 3 workers measuring the other 10 and
+    cached, show's errors, --use misplaced, switch --use mine with no model, apply with nothing approved; then your
+    model with its out-of-fold scores moved to the copies: switch, shows under mine / both / starter, every --use;
+    approvals (two cues and a loop, one on a grid changed since, an ignored correction): apply --dry-run, Traktor
+    running, apply with the unticked feedback, again; an m4a, a 48 kHz MP3, a junk .flac, a file gone: scan --rescan
+    with 2 workers, shows on each, scan with 1 worker), cache.db's bars and wave tables compared bit for bit: 75 of
+    75 identical; the full suggest answer for every track still there: 18 of 18 identical. One bug fixed on both
+    sides (docs/notes/bugs.md: `cues show` on an undecodable file crashed; a junk .flac divided by zero).
+- **Stage 14-3b-1: `cues train` (November 2026).** `crates/app` `cuetrain.rs` (a child of cues.rs): the tracks with
+  3+ of your cue points, their bars measured as `scan` does (worker processes), `features` and `labels` per bar, the
+  cue and loop models cross-validated by track (crates/ml's GroupKFold, the five folds on threads) and fitted by
+  crates/ml's HistGradientBoosting with CUE_HGB, the picks, the loop guesses and the loop ideas on the 1/2/4-bar grids
+  scored as Python does (`_prf`, the 8-bar phrase share, Counter.most_common's order), `train_lengths`
+  (StratifiedGroupKFold, LENGTH_HGB), `measure_switch` against the starter (its `learned_from` hashes:
+  analysis.track_hash with `_norm_ident` and SHA-256 written out, no new crate), and the bundle as ml.save writes it:
+  ml.to_json's compact JSON (`pyjson::dumps_compact`), ml.hgb_spec's trees, numpy values tagged as ml._enc tags them
+  (the int-keyed loop lengths as `__dict__`, the phrase share of your cues as a numpy float), the out-of-fold scores
+  as float16 (numpy's one rounding, ties to even), then `--use` through the switch. `loop_ideas` takes n and peak now
+  (train's are 5 and 0). One port error from 14-3a-3 fixed: numpy sums a strided 2-d block (`S[a:b, c:d].mean()`)
+  with one pairwise sum over its reduction buffer, not row sums in turn; the features' novelty and loop-similarity
+  columns were a float32 ulp off on about one bar in seven (suggest's scores didn't show it; training's bins did).
+  Unit test on numpy's values.
+  - Gate group `cuetrain` (7 commands on 36 real cued tracks in a Traktor collection of their own, bars and waves
+    seeded for 33: train on a collection of 12 (refused), train with 2 workers measuring the other 3 (the starter
+    learned from all 36: the switch not measured), switch, train --use both, switch, then 34 copies retitled so the
+    starter's hashes miss them: train --use auto (the switch measured on 34), switch), each train's saved bundle
+    compared too (trained_at masked), cache.db's bars and waves bit for bit: 65 of 65 identical; `cues` again 75 of
+    75 and suggest 18 of 18.
+- **Stage 14-3b-2: colour prediction, `colors switch / guessed / review / train` (November 2026).** `crates/app`
+  `colors.rs` and `colortrain.rs` (children of native.rs), with `bundle.rs` holding what cues.rs, cuetrain.rs and
+  colors.rs share (ml.saved / ml.load, ml._dec's plain values, a bundle's models, analysis.switch_weight,
+  colors.switch_status, analysis.track_hash, float16, ml._enc's tags; moved out of cues.rs and cuetrain.rs). The
+  colour bundles (yours and the starter, their models predicted by crates/ml), analysis.color_inputs (the extras as
+  float64 then float32, as numpy does), color_features, color_position (the checks: MAEST, the instrument list as
+  now, the arc, a mood measured by a head that's there), predict_color with the switch (Both's mix,
+  confidence_bundle and both_cv), describe_position, color_confidence (np.dot as OpenBLAS's arm64 ddot sums it: one
+  two-lane accumulator over the first n & ~3 values, the lanes added, the rest as fused multiply-adds, probed on 316
+  random vectors), refresh_predictions with its spreadsheet, and tempo.refresh / refresh_all_views (each view's
+  genres from its cache with the psy gate, colour predictions with the BPM measured at the track's own tempo, the
+  native positions from the normal cache, hype on the view's cache, the view's spreadsheet; tempo_export split into
+  view_export for it). `switch` (with --use: the predictions and every view redone), `guessed` (--accept),
+  `review` (--kept with --keep / --forget, --apply with --track, --planned, --min-gap, --min-confidence, and
+  --ask's questions on stderr when stdin is a terminal), `train` (the 17 candidates cross-validated by crates/ml's
+  colour_cv as colors._cv calls it, the baseline, per-colour scores, disagreements, the scale check, the
+  instruments against your colours (scipy's spearmanr: ranks, then np.corrcoef), measure_switch with track_hash,
+  the fit and calibrator, the bundle as ml.save writes it, `--use`, the predictions, every view, --refresh-views).
+  Train is native only when the deep listening pass has nothing to do (every scanned track's MAEST, moods,
+  instruments and extras cached, the heads that are downloaded counted as loaded) and every coloured track's
+  embedding is cached; otherwise the whole command goes to Python before anything is said (as agreed). Rekordbox
+  chosen hands guessed / review / train to Python (its colours are read through rekordbox.py); `explain` and
+  `apply` were 14-3b-3 and 14-3b-4. Once a command has written something, an error is said and the command fails
+  instead of going to Python (`written`). One Python quirk fixed on both sides (docs/notes/bugs.md: the bundle saved
+  each disagreement's gap as a numpy float). Unit tests on numpy's and scipy's values (the dot, describe_position,
+  spearmanr, fmt_time).
+  - Gate group `colors` (53 commands on the whole collection, its cache and a copy of the Traktor collection, the
+    model files linked in: switch with the starter only (every track's prediction through the starter's calibrator),
+    your model, --use both / mine / auto with the 145 and 165 BPM views and their caches refreshed (their
+    spreadsheets compared byte for byte); guessed with 12 planted guesses, one changed since, one for a path gone,
+    --accept (no match, a name, too many, " ALL "); review --kept (--keep: none, too many, a name; --forget); review
+    plain, --apply --dry-run, --track without --apply / unknown / kept always, Traktor running, other thresholds,
+    --apply (written) and again, marks from the page (two approved, one kept, one stale) with --planned --dry-run and
+    --planned, --track twice, a tempo view loaded, a collection that isn't there): 80 of 80 identical.
+  - Gate group `colortrain` (16 commands on 42 coloured tracks, 6 per colour, copied into a library of their own
+    with their cache rows, in a Traktor collection pointing at the copies: too few (a collection of 12), --no-deep,
+    train (the starter learned from 37: the switch not measured), --use both, then 34 copies retitled so the
+    starter's hashes miss them: --use auto --refresh-views (the switch measured: the starter chosen), review
+    --apply --dry-run, --use starter, guessed; each train's bundle compared, trained_at masked): 86 of 86
+    identical; `tempo` 55 of 55, `cues` 75 of 75 + suggest 18 of 18, `cuetrain` 65 of 65 again (helpers moved, export
+    split). `--ask` compared by hand over a pseudo-terminal (answers y/n/k/a with writes, n/x/k/c, none): the
+    transcript, collection.nml, color_keep and feedback identical.
+- **Stage 14-3b-3: `colors explain` (November 2026).** `crates/app` `colorexplain.rs` (a child of colors.rs):
+  colors.explain and explain_text, PROFILE (the deep moods, instruments and extras, the scanned bpm / lufs / key /
+  length, Traktor's PLAYCOUNT and "purchased" in COMMENT), np.nanmean (NaNs made 0, numpy's pairwise sum) and
+  nanmedian per colour, the Spearman correlations (colortrain's spearman), the playlists (every PLAYLIST node's
+  PRIMARYKEYs through _key_location, the file-name fallback for moved files, "stands out"), where in a set each colour
+  is played (Traktor's History folder as pathlib's glob lists it, hidden files too; a broken file skipped), the
+  artists (_artists' split, spread within an artist against 200 random groupings with numpy's
+  `default_rng(0).permutation`), the text tables with Python's format rules. The NML and History files are read as
+  ElementTree reads them (library::xml). crates/ml `folds::Generator`: numpy's Generator for an int seed
+  (SeedSequence's mixing, PCG64 XSL-RR with its buffered 32-bit draws, `random_interval`, shuffle from the end),
+  checked against numpy 1.26.4's state, raw draws and permutations. Native only when the deep listening pass has
+  nothing to do (every existing coloured, scanned track's deep features cached, train's Heads); otherwise, with
+  Rekordbox chosen, or with --nml not an .nml, the whole command goes to Python before anything is said. One Python
+  bug fixed on both sides (docs/notes/bugs.md: History plays were placed by the history file's collection order,
+  which has no times; they now come from the HISTORY playlist by start time, public plays only, as setplan's learned
+  arc reads them). `Pred.leaning` stays unused: only predict_color's output (the web page) has it, not explain.
+  - Gate group `colexplain` (10 commands on the whole collection, its cache and a copy of the Traktor collection:
+    without the model files (no instrument line) and with them, text and --json; Traktor's History (174 files)
+    with a broken file, one with no plays, an empty one, a hidden one and a .txt planted; the 40-entry crate and a
+    playlist named with XML entities (a KEY twice, one unknown); --use ignored; a collection of 20 colours (too
+    few); --nml gone): 218 of 218 identical, the plant caught (217 of 218). Unit tests: the permutation against
+    numpy, _key_location, _artists, the NaN reductions, the History reading (on tests/test_colour_explain.py's file).
+- **Stage 14-3b-4: `colors apply` (November 2026).** `crates/app` `colorapply.rs` (a child of colors.rs): colors.apply
+  (no colour model, Traktor running, the style models missing, MAEST's warning), collection.scan with no folders and
+  the DJ apps' tracks through crates/library's scan loop with its hooks answered in Rust (library.all_collection_tracks:
+  Traktor's collection_tracks and Rekordbox's master.db through the stage 10 reads, "left out" when it can't be found;
+  traktor.recording_dirs; load_traktor_info with the hand BPMs; prune_cache with store::prune; hype.compute; the
+  spreadsheet), read_traktor_colors, extract_deep's line, refresh_predictions and library.sync with colours only
+  (traktor_sync), the answer with `new_tracks_analyzed`, `uncoloured_tracks` and `undo`. Native only when the scan has
+  nothing to analyse (crates/library `scanloop::todo_count`: the files it would find, against the rows left after its
+  duplicate cleanup, read without writing) and the deep pass nothing to do for the uncoloured tracks (train's Heads,
+  the rows the scan drops left out); every read the scan makes is done before it starts, so any case Rust doesn't cover
+  goes to Python before anything is written, and a SystemExit is raised where Python raises it (a tempo view loaded:
+  after the scan; the collection not found: in the scan, after its duplicate cleanup). Rekordbox chosen is Python's.
+  No Python bug found. Noticed on the way: a scan finds a file rewritten since its scan as new even when only its
+  mtime moved (412 of the test collection's files had one mtime the day of this stage), so `colors apply` then hands
+  off to Python, which re-analyses them, as `scan` does.
+  - Gate group `colapply` (13 commands on the whole collection, its cache and a copy of the Traktor collection, rows and
+    cache keys moved to the files' current size and mtime first, 16 entries uncoloured (one COLOR="0", one "9"): dry
+    runs, Traktor running (with and without --dry-run), --min-confidence 0.6 / 0.9 / 0, writes, again, the scan's
+    cleanups (a Syncthing copy, a decomposed duplicate, a file gone for good, a hand BPM), the model files linked in
+    (the deep check with every head), your model, a tempo view loaded, --nml gone, a style model missing): 43 of 43
+    identical (outputs, 16 files, 14 tables). Unit test: todo_count (a file as scanned, rewritten, new, a Syncthing
+    copy, one in a recordings folder, a decomposed duplicate row).
+- **Stage 14-3c-1/2: `analyze` for a track, `scan` (November 2026).** The binary is built with the `tf` feature
+  (crates/nets on TensorFlow C, analysis/core; `dsp-rust-mac.sh` adds the library's rpath). `crates/app` `analyze.rs`:
+  analysis.py's model loading (style, mood, instrument, voice, extra heads, MAEST loaded lazily and switched off for the
+  run on a failure, with Python's log lines), predict_my_genre, and analyze_file through `analysis::pipeline` with its
+  hooks answered in Rust (cache.db's SQL, the colour from the saved bundles; key logits and stretching raise as Python
+  does). `scanhost.rs`: the scan loop's hooks shared by `scan` and `colors apply` (the DJ apps' tracks, the hand BPMs,
+  the spreadsheet; the pool: none, one worker run in place, or `imap_unordered` over `scan` workers of the binary);
+  `scan_job` is the worker's job. Handed to Python: a mix (`--tracklist`, or tags at least the mix threshold minus 5 s
+  long; one decoded longer than its tags said hands off after its progress lines, until 14-3c-3), Rekordbox chosen
+  for `scan`. An exception Python leaves uncaught is said as its traceback's last line, exit code 1 (the gate compares
+  Python's traceback by that line). `media::resolve_lax` resolves a missing file's path as Path.resolve() does
+  (/var → /private/var). Python bug fixed on both sides: `analyze --out` into a new folder crashed (docs/notes/bugs.md).
+  Mine fixed on the way: `--chapters` without `--tracklist` / `--offset` ran natively instead of stopping.
+  - Gate infrastructure (agreed 2026-11-30 to cut testing time): Python's side cached in `target/gate-cache` keyed on its
+    code, the binary's parser, check_native.py and every input's stat (`NATIVE_FRESH=1` skips it); both sides and up to
+    `NATIVE_JOBS` groups at once; each command started on a new second (Traktor's stamps count seconds); only the first
+    differing case printed (`NATIVE_SHOW` for all). Every run compares the real library's files before and after
+    (`_real_files`; the `tags` group had been untagging the real files, docs/notes/bugs.md).
+  - Gate group `analyze` (2 tracks: JSON, `--segments`, `--out` into a new folder, a missing file, junk, a 1.5 s clip,
+    an m4a): 45 of 45 identical. Gate group `scan` (6 tracks; HOME moved so Rekordbox isn't found: no folders, a bad
+    --write-tags, first scan, other formats with junk, a short clip, a Syncthing copy and a hidden file, unchanged, two
+    touched with --workers 2 and --write-tags, --rescan with --csv, --traktor on a collection of the copies, a file gone,
+    a style model missing): 55 of 55 identical (outputs, 28 files, 14 tables, the analysis cache rows). `colapply`
+    rerun: 45 of 45. One track's analysis: Rust 5.1 s, Python 6.8 s.
+- **Stage 14-3c-3: a DJ mix (November 2026).** `crates/app` `mix.rs`, over Json as crates/py's check.rs, summary.rs,
+  groove.rs, mixpool.rs and standalone.rs do over Python's dicts (those go with Python in stage 15): tracklist.prepare
+  (Traktor's history found by `find_history` or given, `--start`, the NoHistory cases kept as `tracklist_skipped`),
+  then after analyze_core's timeline: the highlights, the groove windows on rayon threads with the meter, its headline,
+  tracklist.check with MixPool's measuring on a pool of `_pool_workers()` threads (BPM, KeyCNN), the sound references
+  from cache.db and a tempo view near the mix's tempo, the key fit, the per-track rows and _rejudge_genres; standalone.find
+  on Rust hooks (decode, gridfix.find_stem + the stem decoder, cues.grids); chapters, describe_highlights and the
+  summary. The scan worker analyses a mix itself now (the groove and its headline). The tags-length pre-check is gone:
+  a mix runs natively whatever its tags say. Handed to Python: `--standalone-separate` with a tracklist (Demucs, until
+  14-3c-3b) and `--tracklist auto` with Rekordbox chosen (14-3c-3c).
+  - Found on the way: library::find's `traktor_glob` took one folder level and a single `*` at an end, so
+    "History/history_*.nml" matched nothing (fnmatch now takes `*` anywhere, rest may span folders; unit test).
+    Python bugs fixed on both sides (docs/notes/bugs.md): a tracklist with one track heard crashed after the whole
+    analysis (`None.get`), and a bad `--offset` stopped the run only after the analysis (read first now).
+  - Gate group `mix` (3 tracks played 6% fast with 15 s blends into a 250 s recording, made by `!mixrec`, mix threshold
+    200 s; the session's Traktor history planted in HOME with a play before the recording, one not public and one of a
+    file not in the collection): no tracklist, found with chapters and highlights with video times, given with every
+    standalone option, a name without a start (skipped, then `--start`), `--chapters` without a history, a history
+    gone, `--offset` and `--start` typos, a start no history covers, one the plays miss, one track heard, `scan` of the
+    recordings on 1 and 2 workers: 40 of 40 identical (15 commands, 11 files, 14 tables). Standalone's "track i/n" and "change
+    i/n" lines are compared as sets with their seconds masked (their order and times are the threads', on both
+    sides; a run before the masking differed on 3 of 40 by that alone).
+- **Stage 14-3c-3b: Demucs as ONNX, stages A, B1 and B2 (December 2026).** Decisions (2026-12-01): shifts=0 (Demucs' random
+  0-0.5 s shift made the same loop give different stems on every run: fixed in Python too, `cues.demucs_stems`,
+  docs/notes/bugs.md); the STFT, iSTFT and chunking outside the graph; runtime `ort`, fp32; CoreML on macOS and the
+  CPU elsewhere; the ONNX file (174 MB) pinned as a GitHub release asset with its sha256, fetched on first use (B2).
+  - Stage A: `dsp/demucs_export.py` exports HTDemucs.forward between `_magnitude` and `_mask` (inputs `mix` 2 x 343980
+    and `spec` 4 x 2048 x 336; outputs `freq` and `time` per stem; torch 2.14.1 CPU, demucs 4.0.1, opset 17, the
+    fused attention fast path off). Checked in Docker with numpy's STFT: stem SNR 67-92 dB against PyTorch, per-beat
+    levels identical.
+  - B1: `crates/demucs` (plain Rust plus `ort` 2.0.0-rc.11, ONNX Runtime 1.23 as a static library, telemetry off):
+    `spec.rs` (_spec/_ispec: torch.stft's centre and reflect pads, periodic Hann, normalized, the Nyquist bin
+    dropped, the two edge frames zero-padded back), `lib.rs` (`Separator`: apply_model's 7.8 s chunks at stride
+    257985, TensorChunk.padded, center_trim, float32 triangle weights; demucs_stems's normalization by the mono
+    mix's mean and unbiased std), `resample.rs` (julius.resample_frac: kernels in float32 as julius makes them,
+    sums in f64). julius takes the output length through a float32 tensor, which can round a fraction just under a
+    whole number up to one extra end sample; Rust takes the exact floor (the extra sample is never used:
+    separate_parts slices inside the window). `TRACK_ANALYZER_DEMUCS_DEVICE=cpu|coreml` overrides the default.
+  - `ort` 2.0.0-rc.15 (ONNX Runtime 1.31.0) was tried first: on an M1 its CPU path gave NaN for every output at
+    every graph optimization level and took 20 s to load, while Python's onnxruntime 1.23.2 ran the same file
+    cleanly (0.3 s). rc.15 also needs macOS 13.4 (clang's `__isPlatformVersionAtLeast`); rc.11 links for 11.0.
+  - Gate `dsp/check_demucs.py` (made-up music only; `plant` scales the bass's first second by 1.05): a 5 s loop,
+    exactly one chunk, 20 s over three chunks, 48 kHz and 22.05 kHz input, a mono file, each on cpu and coreml,
+    against Python's `cues.demucs_stems` on the CPU. 17 of 17 pass: stem SNR 65-92 dB on the CPU, 95-124 dB
+    with CoreML (bar 60), per-beat levels identical in all 468 beats per device; julius's resample within 7.4e-7 of
+    the peak in five rate pairs, lengths equal. Plant: 16 of 17 (bass SNR 39 dB, 8 beats differ).
+  - Speed on an M1 Pro, a 60 s clip (8 chunks): CPU 0.3 s load + 15.8 s; CoreML 11 s load (45 s on its first
+    compile) + 6.3 s, about 2.5x faster per chunk. CoreML pays off from about a minute of audio per process, so
+    B2 loads the session once per process (cues' loops in one scan, a whole mix for `--standalone-separate`).
+  - B2: `crates/app/src/parts.rs` (crates/demucs in the binary with the `ffmpeg` feature): `separate_parts` (each idea
+    ±4 s, the stems' mono mixes, per-beat dB against the loop, the drum stem's 30-150 Hz kick through scipy's butter(4)
+    sections as doubles; float32 means as numpy's pairwise sums; values rounded as numpy's float64 `round`, rint(x * 10)
+    / 10, which is not Python's: 0.35 gives 0.4), `store_parts` and `loop_parts` (web.loop_parts' flow, for 14-4's
+    /api/cues/parts) in cues.rs, `standalone.separate` as mix.rs' `FindHooks::split`; `--standalone-separate` no longer
+    handed to Python. `parts_available` = `models/htdemucs.onnx` there with the pinned sha256 (read once per process for
+    each size and mtime), replacing the look for demucs in the venv. The model: `library::model_files::demucs_fetch`
+    (curl, then curl -4, resuming a `.part`; sha256 checked before the rename, a wrong file deleted), on first use by
+    `--standalone-separate` or a loop separation; URL = release asset `htdemucs.onnx` under tag `DEMUCS_TAG`. The
+    separator opens once per process (OnceLock).
+  - Gates (copied tracks only): `NATIVE_GROUPS=cues`: 97 of 97, with the new loop-parts step (`_cue_parts`: 3 tracks of
+    the group's copy, web.loop_parts' flow on both sides through `cues show` with `DJTA_LOOP_PARTS`, Python's PyTorch on
+    the CPU, Rust on CoreML): 4 of 4, all 1728 per-beat values of 18 ideas equal, kinds and labels equal (Python 101 s,
+    Rust 102 s: CoreML's 11 s load in each of 3 processes). Plant (`native`; one track's cached audio offset 50 ms off on
+    the Rust side): loop parts 2 of 4, 1380 of 1728. New group `mixsep` (the mix group's recording with
+    `--standalone-separate`, apart so the mix group's cached Python side stays): 27 of 27, the JSON byte for byte
+    (PyTorch's checkpoint download in the copy's HOME masked). The gate's `_cue_suggest` had compared nothing since
+    stage 14-3a-3 (it read the copy's tracks under a home whose settings name the Rust copy's collection: "0 of 0");
+    fixed, 18 of 18.
+- **Stage 14-3c-3c: `analyze --tracklist` and `scan` with Rekordbox chosen (December 2026).** Both hand-offs removed.
+  - `library::rekordbox`: `key_camelot` (djmdKey.ScaleName in Open Key, Camelot or classic notation, `\s` and strip()
+    as Python's, re.I's folds), `norm_path`, `camelot_pitch`, `track_info` (from `load`'s rows, a dict by path).
+    `library::rbwrite::rb_local`: pyrekordbox's string_to_datetime then `astimezone()`, as local wall time (zoned:
+    localtime; zoneless: the wall time itself, a time the clocks skip handed off; Windows hands off for now).
+    `library::mixes::rb_histories`: rekordbox.histories over stage 10's `history_rows` (plays in TrackNo order,
+    each to the next start, the last 420 s, playlists by their first start).
+  - `crates/app`: mix.rs `rb_prepare` (the History playlist covering most of the recording through `overlap`, the
+    first on a tie; NoHistory when none; history `rekordbox-history/<name>` as str(Path)); scanhost.rs' `dj_tracks`
+    follows the chosen app (the chosen one's SystemExit raised at the hook, the other left out with its line) and
+    `traktor_info` reads Rekordbox's BPM and key with Rekordbox chosen ("(Rekordbox's BPM/key not used: ...)").
+  - Python bugs fixed on both sides (docs/notes/bugs.md): `rekordbox.histories` gave a play 0 s when the next row
+    had no created_at (lengths now set after those rows are left out); `key_camelot` read "Amİn" as major (re.I
+    matched, `.lower()` didn't). Tests in tests/test_rekordbox_sets.py; Rust unit tests `rekordbox::key_tests`.
+  - Gate group `rbmix` (new, apart so the mix group's cached Python side stays; the mix group's recording and 3
+    copies, Traktor's collection cut to them, a copy of master.db holding only them (keys "Am", "8A", Open Key; a
+    BPM 0; a file gone) with History playlists of its own: a folder, the session with a play before the recording,
+    rows out of TrackNo order, one without created_at, one zoneless, one of a track not in the database; an unnamed
+    one; one covering less; an empty one): the History found, the unnamed one by `--start`, none covering, `scan
+    --traktor` on both apps, again after master.db changed, Traktor's collection gone, master.db gone (scan and
+    tracklist), a folder scan: 47 of 47 identical (15 commands, 22 files, 14 tables), 1 min 12 s. Plant (`native`):
+    46 of 47. `scan` rerun: 55 of 55. pytest 533 passed.
+- **Stage 14-3c-4: `train`, your own genres (December 2026).** Handed off now only before anything is printed: Traktor
+  sources with Rekordbox chosen (no Rekordbox Genre-field reader in Rust yet), a model from before stage 7, a genre
+  named like one of ml.py's tags, examples to decode in a build without `tf`.
+  - `crates/app` `genretrain.rs`: collect_training_set (Python 3.11's sorted rglob: part by part, not inside
+    symlinked folders; playlists by splitlines, resolved), collect_tagged_set (crates/tags' easy genre, the first of
+    "A / B"), traktor_sets (stage 13's playlist_sets / genre_sets), analysis.train (examples from the cache, else
+    decoded; background_embeddings with numpy's float32 row norms; the CV report, genre_fit, ml.save's bundle with
+    the labels as a `<U{n}` array), mygenres.refresh (normal library and every tempo view on its own cache) and
+    set_mode. `genre_fits` (regenre's predictions) shared.
+  - `crates/analysis` `pipeline::track_embedding` (load_audio's mono 16 kHz, pooled_effnet's means);
+    `analyze::Embedder` loads only the style models, as run_style_model does. `crates/ml` `Generator::bounded` (Lemire)
+    and `choice_sorted` (numpy's choice without replacement: Floyd, or the tail shuffle above 10000), unit test
+    against numpy 1.26.4 on 5 sizes (both branches).
+  - The copy check (`unit(B) @ unit(X).T < 0.995`) sums each dot in f64 and rounds to float32, where numpy uses
+    float32 BLAS: only a pair within float32 rounding of the threshold could go the other way.
+  - Python bug fixed on both sides (docs/notes/bugs.md): `train`'s ValueError / NotADirectoryError reached the
+    terminal as a traceback; cli.py says the message and exits 1. Test in tests/test_mygenres.py.
+  - Gate group `gtrain` (new): the whole collection and its cache, example symlinks beside the copy (three genres, a
+    playlist of a fourth with a relative entry and a missing file, hidden, text, junk and broken-link files, two
+    examples decoded), one genre only, not a folder, `--use` before training, after, with few examples (not ready),
+    the 145 and 165 BPM views, `--by-tag`, Traktor's Genre field and playlists (one missing; a tempo view loaded),
+    too few scanned tracks: 46 of 46 identical (21 commands; the bundle, the examples' cache rows and the views'
+    genre columns compared too). First run: the missing example's text differed (Python's cache misses and the
+    decoder says "No such file"); fixed. Plant (`native`): 45 of 46. regenre 39 of 39, analyze 45 of 45 rerun.
+    pytest 534 passed.
+- **Stage 14-3d: `clips` and `clips describe` (December 2026).** The last of stage 14-3. Handed off now only before
+  anything is printed: an analysis Rust's JSON can't hold (not UTF-8, not JSON, odd types), `--at`/`--offset` typos
+  whose repr isn't plain ASCII, a recording named with `~` in the JSON, and `clips describe` in a build without `tf`.
+  - What the stage-12 bodies (crates/py) still took from Python: finding ffmpeg (os.environ, analysis.find_tool and
+    install_hint), print, OSError texts, pathlib's str/name/stem/parent, anchor and video_offset on a dict, and each
+    clip's own analysis (analyze_file on its WAV). ffmpeg/ffprobe were already Rust's subprocesses.
+  - `crates/library` `clipcore.rs` (new, shared by crates/py and the binary): which/find_tool/install_hint/TOOL_DIRS,
+    `Path / name`, text=True's newlines, the encoder pick, the cut / duration / decode argv and their readings, the
+    movement (numpy's float32 pairwise mean), preview names, clip_files, `Recording.match`.
+  - `crates/app` `clips.rs`: clips.main (previews with movement ranks, --pick) and clipdesc.main (place by sound or
+    --at, rise, own LUFS/genre/moods/BPM on the binary's Analyzer, made once per run, --json, --save); errors Python
+    leaves uncaught end with the traceback's last line, as `analyze`.
+  - Python bug fixed on both sides (docs/notes/bugs.md): a clip with no sound (or a recording ffmpeg can't read)
+    ended `clips describe` in a traceback; `SoundError` -> "clips describe: can't read the sound of …", exit 1.
+    Test in tests/test_clipdesc_main.py.
+  - Gate group `clips` (new; media made once into target/gate-cache/clips-media and linked beside the copy, the
+    analyses written there, the real model files linked): previews (dry run, made, again over stray earlier ones),
+    --pick (suggestions and own ranges, again, --force --dry-run, next to the video, every error), a clip past the
+    video's end, older / malformed / recording-time analyses, none, missing files, a video ffprobe can't read;
+    describe on a folder (found by sound twice, noise not found), --at, --json, --offset, --save (the saved analysis
+    compared), no tracklist with --recording, not a mix, no recording, no clip(s), typos, a clip with no sound. Clips
+    compared by ffprobe's streams. 65 of 65 identical (35 commands, 19 files); again against the cached
+    Python side 65 of 65 (the media and movement repeat). First runs: the two sides made the media at once (a lock now),
+    and the group lacked the model files (genre and moods unexercised); both gate fixes. Plant (`native`): 64 of 65.
+    pytest 535 passed.
+- **Stage 14-4a, part one: the server shell and most read routes (December 2026).** `web` stays Python's; the Rust
+  server runs with `DJTA_WEB=rust` (`DJTA_WEB_ROUTES=1` prints its route table for the gate; a CLI option only the
+  binary had would break the CLI gate and doc_drift).
+  - `crates/app` `web.rs` (new): axum 0.8.4 on tokio 1.47.1, one fallback handler doing Starlette's routing (404,
+    405 with Allow, GET also answering HEAD), TrustedHostMiddleware's check (400 "Invalid host header";
+    web.allowed_hosts, the container's TRACK_ANALYZER_HOSTS), from_this_page for POSTs (403), each body on
+    `spawn_blocking` (40 threads, as Starlette's pool) with a cancel flag set when the browser drops the request,
+    `/api/doing` answered on the runtime, web.failed's statuses (409 SystemExit, 400 bad input and OSError's
+    subclasses, 500 the rest), JSONResponse's bytes (pyjson `dumps_web`: compact, not ASCII; NaN refused as
+    Starlette does), QueryParams (parse_qsl, last value wins), float()/int() with Python's messages, json's
+    JSONDecodeError texts, page_html's includes, `/export` and `web --export` (the snapshot itself still to come).
+  - `webread.rs` (new, a child of native.rs): libraries, lexicon/missing (no Lexicon library: the empty answer),
+    stats, tracks (the view's colours, the unbiased colours, review marks, guessed colours, cue approvals, grid
+    checks, the DJ app's fields and names, and correction_counts with its background thread, its saved
+    cue-corrections.json and FIXES_SYNC as web.py), suggest, hype (hype_find split into hype_find_with: stored hype,
+    the library's own colours), colours review (the list's limit now a parameter: 25 for the CLI, 200 for the page)
+    / explain (colors.explain(extract=False): colorexplain::json) / kept, tempo/report, saved, saved-file
+    (played_tracks as web.py's, not mixreport's), mixes-report, recordings (rglob's order, the lossless pick, the
+    length cache), recordings/find, grid, app-running, to-learn, genres/traktor, genres/preview, samples/folders.
+    The tempo views are a connection to the view's database under web._lock's mutex. `tempo status` now prints
+    webread::tempo_status_json.
+  - Gate group `webread` (dsp/check_native.py; NATIVE_GROUPS=webread): both servers started at once on free ports,
+    each on its own copy (whole data/ with cache.db, a copy of Traktor's collection, the model files, your colour and
+    cue models with the saved counts, the 145/165 views, 3 saved mixes and odd files, a Recordings folder of short
+    tones and junk; HOME its own), the Python one inside traktor.python_only(); 86 requests (every ported route, its
+    errors, refused origins and content types, bad JSON, a bad Host, 404, 405, HEAD) answered and compared (status,
+    content type, Content-Disposition, Allow, JSON with the copy's folder as HOME, other bodies by sha256; the
+    track list asked again until the corrections are counted); then the route coverage (Starlette's routes against
+    the binary's table: 25 left for 14-4b, 8 for 14-4c, 6 for 14-4d). 80 of 87 identical, the 7 left the three
+    routes still to port; plant (`native`) 79 of 87. First runs: /api/doing caught Python counting (asked after the
+    track list now), saved files' times differed between the copies (set in the setup now). pytest 535 passed.
+- **Stage 14-4a, part two: the last read routes (December 2026).** webread 87 of 87 identical with the route
+  coverage complete; plant (`native`) 86 of 87; pytest 535 passed.
+  - `/api/cues` (track_cues): cues.grids' `all_cues` and `marks` added to rbsync's TkTrack (`every`, `marks`; Rekordbox's
+    tracks: its cues, no marks, as rekordbox.grids), the approval with `grid_changed` and cues.preview (resolve through
+    crates/library on plain_plan, the moved/renumbered/deleted/new cues, `skipped_ms`), the slots an approved removal
+    frees, web._saved_db (the sample folder walked once per run, a new `* from bar *.wav` read for its comment with
+    ffprobe: _SAMPLE_NOTE's match, greedy as Python's) and saved_samples, cues.suggest or its note.
+  - `/api/setup` (jobs.setup_status, Traktor chosen): app_label, UNDO, the models and tools, `_traktor_side`, the
+    collection's version and newer copy, the "looked in" text, dj_app_status's other_found, scan counts, the colour and
+    cue models' stamps and switches, mygenres.status, the new labels (to_learn's body, now `new_labels_pair`), the
+    grid check counts, the newest backup, the tempo views, can_browse; the `say` steps and the splines joke's timer
+    (web.rs `say_id`). With Rekordbox chosen still Python's (its database, counts and backups). `busy` is false: no job
+    runs in the Rust server before 14-4b. models_present / maest_present / models_dir moved from analyze.rs (tf only)
+    to native.rs.
+  - The snapshot (`/export`, `web --export`): every tab's data as web.snapshot, web._try as `try_tab`, the server logging
+    its progress lines as Python's does; `local_now` / `local_stamp` in web.rs for time.strftime.
+  - lexicon/missing with a Lexicon library: lexicon.known_paths (read-only), the recordings and loops folders left
+    out, Traktor's files in Path order.
+  - Gate: `!webcues` (approvals on three tracks: adds, a removal, a stale move, a move with renumber, one on a grid
+    changed since; saved samples of T0, two found by their comment; a Lexicon library missing a quarter of the
+    collection) and `!demucs` (Python finds its Demucs package, the binary the ONNX file: `parts_pending`). First runs:
+    the first cued track has one cue (the setup spread over three tracks), app_label's last replace ("smart playlists")
+    missed, and `Allow` came back "HEAD, GET" from Python: Starlette joins a set, so its order follows the process's
+    string hashing; the gate compares the methods sorted now. No Python bug found in these routes.
+- **Stage 14-4b: the write routes (December 2026).** webwrite 153 of 153 identical (140 requests, 13 states of the
+  copy), webread 87 of 87 with the route coverage (0 left for 14-4b, 8 for 14-4c, 6 for 14-4d); plant (`native`)
+  caught in both; pytest 536 passed; `cargo test -p app` 31 passed.
+  - `crates/app` `webwrite.rs` (new, a child of native.rs next to webread.rs): saved-file/delete, standalone/reveal,
+    hold, track/edit, colours accept/forget/mark, cues use/approve/slots/ignore/rescan/write/undo, grid
+    approve/ignore/write/undo, traktor/collection, dj-app, rekordbox/database, genres use/browse, samples save/reveal.
+    Python's handling of the page's JSON as web.py meets it: str()/float()/int() of any value, a dict's repeated key,
+    iterating a string or a dict, x[k] and x.get on a value that isn't a dict, each with Python's message;
+    cues.clean_plan and set_plan; gridfix set_plan/set_ignore; recount's saved counts (webread `recount`). No job runs
+    in the Rust server before 14-4d, so web.py's jobs.busy() refusals never apply.
+  - Shared with the CLI: `edit` is native.rs `edit_json` now (the page's traktor_genre for a cleared genre; ValueError
+    raised as Python's edit does, the CLI making it SystemExit as before); colors `set_plan` and `kept_with`
+    (forget_paths); cues `apply`, `bars`, `forget_track`; grids `apply`; genretrain `set_mode` (its mode checked);
+    native `undo_write_n` (how many approvals came back).
+  - traktor.ConfirmClosed: tk.rs `page_answer` (a thread-local for the request, web.answered's `traktor_closed`),
+    `closed_confirmed`, `confirm_closed`; where the state is unclear the page gets 409 {error, confirm:
+    "traktor_closed", why} (web.rs failed()), the CLI still hands off; rbsync.check_closed the same for Rekordbox.
+  - samples/save: web._render_loop (ffprobe, Traktor's offset, PRE_ROLL cut, the crossfade and EDGE_FADE in float32,
+    ffmpeg fed on stdin), _wav_codec, the name rules. The crossfade's weights use numpy's float32 cos: its SIMD loop
+    (Cody-Waite reduction, two polynomials with FMA) differs from a correctly rounded cos in about one value of six, so
+    `np_cos_f32` is that algorithm (unit test on 221 values numpy 1.26 gave); the saved WAVs are identical by sha256.
+  - Python bug fixed on both sides: the page's cue Undo restored Traktor's collection.nml with Rekordbox chosen
+    (docs/notes/bugs.md).
+  - Gate group `webwrite` (dsp/check_native.py): webread's machinery with the cases run in order on each server's copy,
+    "!actions" between them (pgrep's answer from the copy's pgrep-exit file, the file dialog's answer, a copy of
+    master.db), fakes first on PATH for `open`/`xdg-open` and `osascript` writing what they were asked into the copy,
+    Rekordbox's write clock fixed per server, and "@state" (collection.db's tables, the collection and its backups in
+    their real order, master.db's tables, settings, the last-written notes, the saved samples, the fakes' logs).
+    Clock times and backup stamps are masked when comparing. First runs: only stamps and a minute boundary differed
+    (gate normalising), and Rekordbox's write times until the clock was set for the servers.
+- **Stage 14-4c: the media routes (December 2026).** webmedia 120 of 120 identical on the first run (116 requests, 4
+  states of the copy), webread 87 of 87 with the route coverage (0 left for 14-4c, 6 for 14-4d), webwrite
+  153 of 153, cues 75 of 75 with suggest 18 of 18 and loop parts 4 of 4 (Demucs with the cancel in place); pytest 536 passed; `cargo test -p app` 33 passed.
+  - `crates/app` `webmedia.rs` (new, a child of native.rs next to webread.rs and webwrite.rs): /api/audio (web.deck_audio:
+    the track itself, or for one Traktor times with an offset a FLAC with it in front, kept for the last 6 played with
+    the same sha1 names as Python's, so both servers share deck-audio/; web.deck_stretched: source_bpm, Rubber Band R3
+    in 15 s pieces 8 at once (each a float WAV in a temporary folder, the process killed on cancel), the equal-power
+    crossfade with numpy's float32 sin and cos (`np_sin_f32` beside `np_cos_f32`: the same SIMD loop, the quadrant not
+    moved on), Traktor's offset scaled), /api/deck/stretch, /api/loop (render_loop shared with samples/save, stretched
+    with ?bpm), /api/wave (cues.WaveSource: cues.rs `traktor_time`, the band powers as cuebars' spectra makes them, the
+    cumulative band sums, _edges/_levels/cut with numpy's linspace, ceil/round/clip and reduceat; the last 2 tracks
+    kept), /api/cues/parts (cues.rs `loop_parts`, now with a cancel checked before the model, before each idea and
+    inside Demucs' chunks), /api/mix-audio (webwrite `mix_audio_of`, shared with standalone/reveal),
+    /api/standalone/export (piece_bounds, the title and file name rules, ffmpeg with the fades and tags), the upload's
+    name rules.
+  - `web.rs`: route kinds `Gone` (JSON; analysis.Cancelled answered 499 as web.py's gone()), `File` (Starlette 1.9's
+    FileResponse: mimetypes' type (Python 3.11's own table, then the system's mime.types files it reads), Accept-Ranges,
+    Content-Length, Last-Modified (formatdate), the ETag (md5 of the float mtime's repr and the size), Range and
+    If-Range with its parsing (Python's int(), merged ranges, multipart/byteranges with a random boundary, 400 and 416
+    answers), the file streamed in 64 KiB pieces), `Wav` (audio/wav, no-store) and `Upload` (the custom header and
+    Origin check, the body streamed into `<name>.part`, then renamed; the uploads folder cleared on a failure). tokio's
+    fs/io-util/sync features and futures-core (already in the tree through axum) for the streaming.
+  - Gate group `webmedia` (dsp/check_native.py; NATIVE_GROUPS=webmedia): webwrite's machinery, `!webmedia` making a
+    40 s recording and an MP3 one inside the copy with saved mixes naming them (pieces of 8 and 4 bars, none, odd
+    values, a missing recording, bad piece lists), {A0} an MP3 Traktor times with an offset, {A1} one served as it is;
+    FileResponse's headers compared too (a made file's ETag and time masked, a multipart boundary masked), "@state" the
+    made files by sha256 (deck-audio, the pieces, the uploads) and what the file manager was asked to show. The cued
+    sample tracks have no loop ideas left to separate, so Demucs itself stays covered by the cue-parts check (cues
+    group). No Python bug found in these routes.
+- **Stage 14-4d: the page's jobs and the update card; `web` is the binary's own (December 2026).** webjobs 58 of 58
+  identical (55 requests, 2 states, the restart's exit code), webread 87 of 87 with the route coverage complete (no
+  route left in Python), webwrite 153 of 153, webmedia 120 of 120; plant (`native`) caught; pytest 537 passed;
+  `cargo test -p app` 35 passed.
+  - `crates/app` `webjobs.rs` (new, a child of native.rs next to webread.rs): jobs.py's runner (start with its checks,
+    labels and analyze_mix's queue; the job is this binary with the same arguments and `DJTA_JOB=1`, or brew/winget
+    as they are, in its own session; the stderr reader with jobs.py's meter (`live`), progress and stage lines and the
+    marked message; stdout's JSON result; the end with its error, the ended list, web._after_job (the wave sources,
+    the analysed upload, the cue corrections after cues_train) and the next queued mix; stop as Ctrl-C to the group,
+    SIGTERM after 20 s; state(since); busy() and web.py's two refusal texts), web.py's update card on update.py's
+    check (the release list through curl, or the gate's TRACK_ANALYZER_RELEASES folder, the two repo names in turn,
+    the dev build, pick, the git clone's blockers, pending steps with mark_seen, the version to go back to, the six-hour
+    cache), update/settings and restart (the server stops after the answer; under a launcher the exit code 75, else
+    `uv sync --inexact` and the binary started again in its place).
+  - The binary as a job: host.rs `exit_message` (a SystemExit's message as jobs.py's marked line), `exit_interrupted`
+    and a SIGINT handler giving jobs.py's "Stopped." and 130; a command still Python's goes through
+    `python -m dj_track_analyzer.jobs`. Every web.py `jobs.busy()` refusal now applies (track edit, cue and grid
+    write/undo, the cue and genre switches, the collection, DJ app and Rekordbox database choices, the mix upload,
+    restart); /api/setup's `busy` is the runner's. web.rs: the Pending route kind and `DJTA_WEB` gone, a shutdown
+    signal for restart, uvicorn's one-second graceful stop, jobs.stop_on_exit when the server stops.
+  - Bugs: Python's `_launch` recorded the job before starting its process, so a program that couldn't start left the
+    page busy until restarted (fixed on both sides, test in tests/test_jobs.py); the binary's `analyze` reported the
+    decoder's "can't open" as a Rust debug string instead of Python's ValueError (docs/notes/bugs.md).
+  - Gate group `webjobs` (dsp/check_native.py; NATIVE_GROUPS=webjobs): the update card on a fixture release list (the
+    first repo without an answer, then GitHub's rate-limit answer, then none), the channel switch, auto off, seen; a
+    fake brew first on PATH that waits for the copy's go-files, holding a job running for every busy refusal, its
+    meter and Stop; then real children (`hype`, `sync --undo` ending with its marked message, two queued mixes that
+    aren't audio, the uploads cleared after), and restart's exit 75 under a launcher. Clock times masked, Python's
+    traceback lines dropped (the binary prints an uncaught error's last line). `_web_fill` now fills a list's {X}:
+    before, 14 webwrite cases (holds, colour accept/mark/forget) sent the placeholder itself on both sides; webwrite
+    is 153 of 153 with real tracks there.
+- **Stage 14-5: `update`, `setup`, `install`; the page with Rekordbox chosen (December 2026).** New gate group
+  `appcmds` 85 of 85 identical (65 commands, the stand-in app's files and modes, the updates' records, the clone's
+  log and status); webread 87 of 87 (coverage complete), webwrite 157 of 157 (4 Rekordbox cases added), webmedia
+  120 of 120, webjobs 58 of 58; plant (`native`) caught; pytest 537 passed; `cargo test -p app` 36 passed; clippy:
+  nothing new.
+  - `crates/app` `appcmds.rs` (new, a child of native.rs): `setup` (model_files.download: the plan, curl's two tries,
+    the missing-models message and exit 1; check_rules, now its own function shared with `styles`), `install`
+    (elsewhere than Windows Install Rubber Band's hint; on Windows the download, its SHA-256 and the unpacked files in
+    data/tools/rubberband, then analysis.rubberband's check), `update` (--check through webjobs.rs' check; a release
+    zip: _download with its SHA-256, read_zip's refusals, plan, install_zip with its backup, the failure halfway put
+    back, Ctrl-C caught the same way, _prune; a git clone: the blockers, fetch, the ancestor check, the fast-forward,
+    its record, _moved_to_root; undo of both; after_steps; the restart line). Errors Python leaves uncaught print
+    their traceback's last line and exit 1 (never a hand-off: something may be written). `zipread.rs` (new): a zip
+    read as zipfile reads it (central directory order, UTF-8 or cp437 names, stored and deflated entries, the CRC
+    checked) on the flate2 the binary already had, no new crate.
+  - One difference kept: model_files._fetch and update._download try Python's urllib after curl fails; the binary
+    has no HTTP client and stops after curl's two tries (curl ships with macOS, Windows 10 and later and the Linux
+    systems the app supports). The gate drops Python's urllib lines (sent to a closed port, so no network).
+  - Gate hook `TRACK_ANALYZER_APP` (update.APP and webjobs.rs `app_dir`): the app folder to update, a stand-in in the
+    gate; the release list's zips are file:// URLs that curl reads. The fixtures: a fake curl first on PATH
+    (FAKECURL=ok/fail, else the real one), a folder made read-only for the failure halfway, zips with two top
+    folders, an unsafe path, no app, not a zip, a wrong SHA-256, none listed; then the app as a git clone with a bare
+    origin in the copy (deterministic commits): on another branch, with changes, the pull, already up to date, undo,
+    a commit of its own, and the pull that moves the app to the clone's top.
+  - /api/setup with Rekordbox chosen is the binary's (jobs.dj_app_status' Rekordbox part: chosen, database, tracks,
+    missing, coloured, cued; _rekordbox_files for the scan counts; its master.db for the colour, cue and grid counts;
+    rekordbox.latest_backup), and `other_found` looks for the other app's library (it always looked for Rekordbox's).
+    /api/to-learn (jobs.to_learn) and the Tracks tab's DJ-app columns (rekordbox.track_meta on
+    `library::rekordbox::meta_rows`) with Rekordbox chosen no longer answer 501.
+  - Bug (binary only): the colour reader ignored Rekordbox chosen, so the page's guessed-colour marks came from
+    Traktor's colours (docs/notes/bugs.md).
+  - Still Python's with Rekordbox chosen (all moved in 14-6a): `colors` (every action but switch), `colors explain`, `train` from
+    Rekordbox's playlists or Genre field and the page's matching route (/api/genres/traktor answers 501).
+- **Stage 14-6a: the last Rekordbox hand-offs (December 2026).** Gates: colors 1120 of 1120, colexplain 1249 of 1249,
+  colapply 1078 of 1078, gtrain 1080 of 1080, webwrite 160 of 160 (Rekordbox cases added to each); pytest 537 passed;
+  `cargo test -p app` 36 passed; clippy: nothing new.
+  - `colors` with Rekordbox chosen is the binary's for every action: the colour read was already app-aware
+    (rb_colours); now library.check_closed (`lib_check_closed`), library.set_colors (rbsync::set_colors) and
+    sync_traktor_colours (master.db's change, not a Traktor collection) follow the chosen app, and `colors apply`
+    ends in rekordbox.sync (rbsync::sync_lib, colours only).
+  - `colors explain` with Rekordbox: an empty NML parsed as Python does, master.db's play counts and comments by
+    path, rekordbox.playlists (native.rs `rb_playlists`) and the History playlists (mixes::rb_histories), matched by
+    path only, as Python does. The web routes /api/colours/review and /api/colours/explain follow.
+  - `train --traktor-playlist/--traktor-genre` and /api/genres/traktor with Rekordbox: `rb_playlists` and the new
+    `rb_genre_field` (rekordbox.genre_field: live tracks, "A; B" counted as multi, sorted), the tempo-view check
+    against Rekordbox's state. No Rekordbox hand-off is left.
+  - Gate: colors and colapply run both sides on TRACK_ANALYZER_REKORDBOX_CLOCK (master.db's stamps), and review
+    --kept's `kept_since` is masked (a minute could pass between the sides: a flake, not a difference).
+  - Not gated with Rekordbox: `colors train` (its group's library of its own has no master.db; it reads colours
+    through the same app-aware read).
+- **Stage 14-6b: CI builds the binary (December 2026).** New workflow `.github/workflows/app.yml` (pushes and PRs
+  touching the Rust code, the build scripts or uv.lock; also called by release.yml): on macos-latest, ubuntu-latest
+  and windows-latest, `uv sync --frozen`, then `sh scripts/app-build.sh test`, which builds `-p app --features tf`
+  and runs `cargo test --release -p app --features tf`; the binary is kept as artifact `app-<system>`.
+  release.yml waits for it and adds the binaries to the zip as `bin/<system>/dj-track-analyzer[.exe]`.
+  - `scripts/app-build.sh`: on macOS it is `dsp-rust-mac.sh app` (plus the tests). On Linux it links the PyAV
+    wheel's `av.libs/` (auditwheel's hashed names, symlinked as libavcodec.so etc.) and the tensorflow wheel's
+    `libtensorflow_cc.so.2` (as libtensorflow.so), with rpaths to both folders. On Windows (Git Bash in an MSVC
+    environment) it makes import libraries from the wheels' DLLs (`dumpbin -exports` into a .def, `lib /def`): PyAV's
+    `av.libs/avcodec-62-<hash>.dll` etc. and tensorflow-intel's `_pywrap_tensorflow_internal.pyd` as tensorflow.lib;
+    the binary then needs both folders on PATH (`app-build.sh env` prints the line). FFmpeg 8.1 headers on both come
+    from BtbN's shared builds (headers only), checked against PyAV's libavcodec major.minor as the Mac script does.
+  - Checked here: the macOS path (`app-build.sh test`: 36 passed). Linux and Windows are checked only by the first
+    CI run: unverified are the TF C API being exported by the Linux libtensorflow_cc.so.2 (probe A used the
+    official C tarball) and by the Windows .pyd.
+  - The binaries still load FFmpeg and TensorFlow from the install's .venv, and the macOS and Linux ones point at
+    the CI runner's .venv path: 14-6d's launchers must repoint them (install_name_tool / LD_LIBRARY_PATH; the
+    hashed names match since uv.lock pins the same wheels) until stage 15 ships our own libraries.
+- **Stage 14-6c: the CLI tests run the binary (December 2026).** tests/conftest.py's `cli()` runs
+  `target/release/dj-track-analyzer[.exe]` (`DJTA_APP` names another build; a missing one fails with the build
+  line) with `TRACK_ANALYZER_PYTHON` set to the test's Python, so what it still hands off runs in the same .venv.
+  The files driving it: test_traktor_write, test_names, test_model_switches, test_rekordbox_write, test_sync (and
+  test_cli, in-process through cli.main): 63 passed, 2 skipped (Windows-only), unchanged. Full pytest 537 passed,
+  7 skipped; `cargo test --release -p app` 36 passed. tests.yml now builds the binary before pytest
+  (`app-build.sh`, rust-cache, MSVC on Windows with the .venv's FFmpeg/TF folders put on PATH from `app-build.sh
+  env`), no longer skips pushes touching crates/ or Cargo.*, and has 60 minutes; checked only by its first CI run.
+  No bugs found. test_jobs' and test_clips_main's `sys.executable` are stand-ins for a job's and ffmpeg's process,
+  not the CLI: they stay.
+- **Stage 14-6d: the launchers run the binary (December 2026).** Both launchers keep `uv sync --inexact` (the .venv
+  holds the FFmpeg and TF libraries and the Python app for what is still handed off) and the exit-75 loop, then run
+  `bin/<system>/dj-track-analyzer` (the release zip) or else `target/release/` (a checkout's build), with
+  `TRACK_ANALYZER_PYTHON` set to the .venv's Python; with neither they run `uv run dj-track-analyzer` as before.
+  - Libraries: through the library path instead of install_name_tool, which needs Xcode's tools and breaks
+    the ad hoc signature. DYLD_LIBRARY_PATH (`av/.dylibs`, `tensorflow`) on macOS: dyld looks there first by file
+    name, absolute install names included. Checked here with a copy pointed at /nowhere: aborts (134) without, runs
+    with. LD_LIBRARY_PATH (`av.libs`, `tensorflow`) on Linux; PATH (`av.libs`, `tensorflow\python`) on Windows.
+    The .command also clears the zip's quarantine flag on `bin/` (an unsigned binary from a download is blocked).
+  - The .bat stays under 1800 bytes (1782): comments trimmed.
+  - tests.yml's launcher steps also fail unless the page came from `target/release/dj-track-analyzer` (pgrep
+    on Linux, Win32_Process on Windows). Checked only by the first CI run.
+  - Bug found, fixed on both sides: an update couldn't replace the running Windows binary (bugs.md).
+  - Checked: pytest 539 passed, 7 skipped (2 new); `cargo test --release -p app` 36 passed (the new test is Windows-only).
+- **Stage 14-6e: the user Docker image dropped (December 2026).** compose.yaml keeps only the `test` and `dev`
+  services (the test environment, `docker compose run --rm test`, and docker.yml's `smoke` build); the Dockerfile's
+  `app` stage is now `code`, with no `EXPOSE`/`CMD` (nothing runs the page from it). The local `data-docker/` (two
+  empty mount points) is gone; its .gitignore/.dockerignore lines and update's PROTECTED entry stay, so an old
+  install's data there is never committed, copied into an image or replaced by an update.
+  - Gone on both sides: the update card's `container` kind (`install_kind`, `check`'s why_not, `update`'s refusal,
+    the card's "(Docker)"), the "Docker is experimental" banner (`#dockernote`, status's `container` field) and the
+    web log line. `TRACK_ANALYZER_CONTAINER` stays: the test image sets it so Traktor writes ask "is it closed?",
+    and the page listens on 0.0.0.0 for Docker's port forwarding there. A container now updates as a zip install.
+  - Checked: pytest 540 passed, 7 skipped (1 new: a container updates as a zip); `cargo test --release -p app` 36 passed.
+  - Docs: README's "Docker (Linux)" section, the update lines in README, GUIDE and docs/commands/app.html,
+    CLAUDE.md, notes/web.md and notes/colours-hype-set.md; CHANGELOG under Unreleased.
+- **The 2.0 benchmark (December 2026).** `scripts/bench.py` times v1.5.0 (installed from its tag with its own
+  `uv sync`) against the binary on the whole test collection: first scan, a scan with nothing new, `keys --rescan`,
+  `cues scan`, `grids check`, `colors train`, a 68-minute mix with `--tracklist`. Each side gets its own copy of
+  HOME (collection.nml, Traktor's settings and History) and an empty data folder with the models linked; the music
+  is only read. The binary runs with `TRACK_ANALYZER_PYTHON=/nonexistent`, so a hand-off fails instead of timing
+  Python. Wall time, CPU time and the biggest process's peak RSS per run; both collection.db files compared column
+  by column afterwards. `--report` remakes the table from results.json, `--doc` writes it into docs/SPEED.md.
+  - Result (M1 Pro, one run each, alternating order): everything 1 h 29 min → 43.9 min (2.0×); `cues scan` 17×,
+    keys 5.3×, the mix 4.7×, colours 2.5×, grids 1.6×, the first scan 1.2× (the TF graphs are a tie, as in
+    stage 2); a scan with nothing new 0.4 s → 0.8 s. After the fixes below, 492 of 492 tracks equal on every
+    compared column (BPM, key, Camelot, LUFS, three genres, styles, CNN key, colour, hype); cue bars and waves
+    497 of 497 byte for byte.
+  - It found two port bugs, both binary only (docs/notes/bugs.md): `cues` read cache.db's `bars` before making it
+    (a fresh data folder's `cues scan` went to Python; `grids::with_bars_db` now, test
+    tests/test_cues_scan_fresh.py), and `media::resolve_audio` used `canonicalize()`, which on macOS spells
+    accented names decomposed, so the scan cached 12 tracks under keys no lookup used (hype missed them, `colors
+    train` went to Python; `pathpy::posix_realpath` now, test media.rs `resolve_audio_keeps_the_spelling_given`).
+    Their two rows were measured again after the fixes on a copy of the binary's data. Data folders scanned by the
+    binary before this fix keep stale decomposed rows for accented files; they are analysed again once.
+  - `hand_off()` now says where it was called (`#[track_caller]`), so `DJTA_WHY=1` names the line. About 430 such
+    points remain in crates/app; most hand Python's own error messages back to Python and go in stage 15.
+  - Docs: docs/SPEED.md (new), README's top note, CHANGELOG under Unreleased.
+  - Checked: pytest 541 passed, 7 skipped (1 new); `cargo test --release -p app` 37 passed (1 new).
+- **Stage 15-1: the hand-off inventory (December 2026).** Every point where the binary gives a command to Python,
+  with file:line and class, is in docs/RUST-handoffs.md (generated by a local script; regenerate, don't edit). It
+  counts more than the plan's ~520: `hand_off()` in crates/app, the `Unsupported` errors and their helpers
+  (`unsup`, `uns`, `un`, `not_here`) in crates/app, crates/library and crates/tags, clips' `Stop::Hand`, and the
+  `Error::Py` exceptions other than SystemExit outside web*.rs (the CLI hands those off; the page already shows
+  them as its error JSON). `native::run` also hands off on any `Io` or `Raised` (SQLite) error.
+
+  | Class | Points | Reached |
+  |---|---|---|
+  | A, old data | 12 | 0 |
+  | B, Python's error: a value, file or shape Python raises on | 621 | 0 |
+  | B, unreachable: argparse's types or a check made earlier keep it out | 53 | 0 |
+  | C, real (a user reaches it) | 21 | 1 |
+  | C, edge (rare input) | 23 | 0 |
+  | C, Windows only | 16 | 0 |
+  | C, names that aren't UTF-8 (Linux) | 10 | 0 |
+  | build without the decoder or TF (none ships) | 7 | 0 |
+  | all | 763 | 1 |
+
+  - Reached, run with `TRACK_ANALYZER_PYTHON=/nonexistent DJTA_WHY=1` (pytest through `DJTA_APP` set to a wrapper,
+    since conftest's `cli()` sets the Python itself; every check_native.py group's Rust side, Python sides
+    recomputed): pytest 540 passed, 7 skipped, 1 failed, and that one is the only hand-off a test reaches:
+    `tempo native` with the view's collection moved (`test_switch_back_after_the_collection_moved`, native.rs:3334).
+    The gates reach none (they already run the Rust side with no Python); their 257 differing cases are 253
+    `DJTA_WHY` lines on SystemExit messages, 1 such line in a job's log, and 3 stamps a minute apart. Only 42
+    pytest calls go through the binary; most tests call the Python code, so the B rows are untested on the Rust
+    side.
+  - A (12): the 1.x `.joblib` models (native.rs:1172, bundle.rs:18); bundle formats this version can't read
+    (native.rs:1180, bundle.rs:28); `ml._enc`'s `__dict__` counts (native.rs:1202, bundle.rs:47,
+    genretrain.rs:413); collection.db without `trained_genre`, which Python adds (native.rs:210 and 2974,
+    genretrain.rs:257); cue approvals from before `cue_written` (native.rs:3889); colour bundles from before the
+    paths were stored (webread.rs:818).
+  - C real (21 points, 10 cases): own genres in use (`my_genres_mode` mine/both/auto) in `sync`'s genres step
+    (native.rs:341 and 4486, rbsync.rs:1815) and in `tempo`/`traktor`'s known genres (native.rs:3504, 3568);
+    `hype`/`stats`/`export` with a tempo view loaded and no `--native` (main.rs:306); `tempo scan`/`refresh` and
+    `tempo --lexicon load`/`native` (native.rs:3501); `set --arc mine` with Rekordbox (native.rs:2685); a tempo
+    view whose collection moved (native.rs:3237 and 3334, tk.rs:161); `colors apply`/`explain`/`train` with tracks
+    left to analyse or the deep pass to run (colorapply.rs:55 and 75, colorexplain.rs:232, colortrain.rs:360 and
+    368); `repr()` of non-ASCII text in a message, e.g. an accented track name (find.rs:51, mix.rs:153,
+    native.rs:2153); Traktor's running state unclear in a terminal, where Python asks (tk.rs:94); saved samples on
+    disk the database doesn't know (native.rs:4257).
+  - C Windows only (16): `scan` itself (scanloop.rs:189), strftime, `Path.resolve`, local time, realpath, glob's
+    case rules, `\\?\` paths, HOMEPATH and APPDATA, two jobs.rs steps, rbsync.rs's clock. Today Windows CI passes
+    because these go to Python; with Python gone (15-9) Windows loses `scan`.
+  - Proposed for 15-2 (A): the joblib reader as planned; Rust adds the `trained_genre` column the way Python's
+    `db()` does; reads the `__dict__` counts; moves old cue approvals into `cue_written`; the old colour bundles'
+    label order. A bundle format no version can read becomes a 15-3 message.
+  - Proposed for 15-3 (B, 674): one change in the plumbing, not 674 edits. `hand_off()` and `Unsupported` become
+    an error that prints one line and exits 1 (CLI) or the page's JSON error (web, which shows "not in Rust yet"
+    today). The B rows say what was wrong ("collection.db: tracks.path isn't text", "cue_written.json isn't a JSON
+    object"), worded from Python's exception. The 39 `Error::Py` rows already carry it (printed, not handed off).
+    `Io`/`Raised` errors in `native::run` are printed the same way. The 53 unreachable rows become an internal
+    error naming file:line. Unit tests: one per kind (value, shape, file, I/O, SQLite, internal).
+  - Proposed for 15-4 (C): the 10 real cases each ported with a gate case against Python. The Windows 16 also
+    move here, with Windows CI's pytest run with `TRACK_ANALYZER_PYTHON=/nonexistent` as their gate, since 15b's
+    installers need them. UTF-8 (10): carry names as bytes where Python uses surrogateescape, else a message
+    naming the file. Edge (23): port the cheap ones (`~user`, `&` and entities, Unicode digits, more than 16
+    genre classes, non-ASCII `--fields`/`--arc`/`--bpm`); the XML Python reads and Rust doesn't (namespaces,
+    UTF-16, DOCTYPE) and numpy's own fallback answers become 15-3 messages. The 7 build rows go with 15-9.
+  - Note for later gate runs: `DJTA_WHY=1` adds a stderr line to every SystemExit, so the gates can't compare
+    with it on; the hand-offs are read from `NATIVE_DUMP`'s Rust files instead.
+  - Confirmed with the user (December 2026): 15-3 as one plumbing change; the Windows-only points in 15-4.
+- **Stage 15-2: class A, old data (December 2026).** The 12 A points of docs/RUST-handoffs.md, but the two
+  "format this version can't read" rows (Python raises; a 15-3 message).
+  - **The joblib reader** (crates/ml `joblib.rs`, `ml::joblib::to_json`): the file plain or as joblib's zlib /
+    gzip; a pickle VM for protocols 2 to 5 that never imports a class (an instance is its class name, arguments and
+    state); joblib's `NumpyArrayWrapper` (the padding byte, raw data in C or Fortran order, a nested pickle for
+    object arrays, big-endian data made native as `ensure_native_byte_order` does); numpy's `dtype` (plain kinds,
+    Unicode, structured), `scalar`, `_reconstruct`, `_frombuffer`; protocol 2's `_codecs.encode` bytes; ints past
+    i64 kept opaque (HistGradientBoosting's random state holds some) and refused only if `_enc` meets one. Then
+    `ml._enc` and `ml.spec` ported on the result. `Error::Unsupported` where Python's `ml.Unsupported` keeps
+    joblib's objects, `Error::Invalid` where joblib raises: both still hand off (15-3 words them).
+  - crates/app: `bundle::saved` returns the `.joblib` as `ml.saved` does (callers stamp it), `bundle::load`
+    converts it and writes the `.json` beside it as `ml.write_json` (atomic, a read-only folder ignored); the
+    genre model (`my_genre_model`, `saved_not_ready`) reads through `bundle::load` too. `/api/setup` stamps your
+    colour model before `mode_status` loads it, as jobs.py does (the stamp was the new `.json`'s otherwise).
+  - **`trained_genre`**: `db()` and `view_db()` share `tracks_db`, Python's `db()`: `ensure_tracks`, then for a
+    file from before the genre switch `migrate_genre_switch` and `apply_manual`, then the indexes. genretrain's
+    `check_dbs` (a pre-check so the hand-off came before any output) is gone.
+  - **`__dict__` counts**: `bundle::plain` decodes `{"__dict__": [[k, v]]}` with string keys to an object (other
+    keys still hand off); training writes `counts` and the report's `genres` / `accuracy_per_genre` as one
+    (`bundle::enc_dict`) when a genre is named like one of ml's tags.
+  - **Old cue approvals**: `cue_todo` moves cues-last-written.json's plans into `cue_written` (INSERT OR IGNORE,
+    committed) when the table is empty; a file Python only logs about, or would raise on, still hands off.
+  - **Old colour bundles**: `unbiased_positions` without `cv.paths` takes the labels in training order when they
+    line up with `cv.truth`, else nothing (colors.py's rule).
+  - Gate: `dsp/check_joblib.py` (new; `track_analyzer_dsp.ml_joblib_json`): 300 of 300 identical byte for byte:
+    the 6 real files (both starters, v1.5.0's under logs/bench, data/my_cues.joblib and its .before-kick-body copy,
+    the bench's my_colors.joblib), synthetic colour, 1.x colour, 1.x genre, tag-named genre and cue bundles, every
+    check_ml model alone, every value kind `_enc` writes and 7 it refuses, each plain, zlib, gzip and protocols
+    2-4; Unsupported on both sides for Python's 42. check_native.py: regenre +7 cases (collection.db without the
+    genre columns, a 1.x `.joblib` genre model, a genre named `__tuple__`), sync +2 (approvals only in
+    cues-last-written.json, one non-ASCII and one for a path gone), gtrain +3 (training a `__tuple__` genre), new
+    group `webold` (13: the page on .joblib colour, cue and genre models with the written `.json` compared, a 1.x
+    colour bundle whose labels line up and one whose don't, an old collection.db and its tables): regenre 46/46,
+    sync 77/77, gtrain 1082/1082, webold 13/13, all with no Python on the Rust side; tempo, cues, colors and
+    webread re-run, 2439 of 2439.
+  - Tests: crates/ml `tests/joblib.rs` (a synthetic bundle zlib/protocol 5 and plain/protocol 2 against its JSON
+    from Python, two non-joblib files) and 3 unit tests in joblib.rs. pytest 541 passed, 7 skipped;
+    `cargo test --release -p app` 37 passed. No Python bugs found.
+- **Stage 15-3: class B, Python's own errors (December 2026).** The bug rule confirmed first: Python bugs found
+  from here are fixed in Rust only. One plumbing change: every error the binary meets is worded once, in
+  crates/app `fail.rs`, as the last line of the traceback Python printed for the same case, with no traceback. The
+  CLI prints it and exits 1 (`native::run`); the page shows it as its JSON error (`web::failed`: a ValueError or
+  OSError 400, anything else 500 with the bug note). A class C or build case still goes to Python until 15-4: its
+  `Unsupported` message starts with `library::GAP` ("not in Rust yet: "), found with `contains` so a gap wrapped in
+  another error's text still counts; on the page it stays the 501.
+  - **Kinds** (`fail::said`): a stored value of another type or shape, `bad_value()` (was `hand_off()`, 342
+    sites), "ValueError: a stored value of a type or shape this version doesn't write (file:line)"; arrays of
+    another shape, `shape()` (14); NaN or infinity, `nan()` (6 in crates/app; the library's NaN rows keep their own
+    words); a case argparse or an earlier check keeps out, `internal()` (51, scanhost's `not_here` too), "internal
+    error at file:line: … (a bug: please report it)"; `Error::Py` as it is; `Error::Io` as Python's OSError subclass
+    and "[Errno n] text"; `Error::Decode` as UnicodeDecodeError with Python's reason; `Error::Xml` as ElementTree's
+    ParseError; `Error::Raised`: rusqlite's as sqlite3.OperationalError / IntegrityError / DatabaseError, the scan's
+    Interrupted as KeyboardInterrupt (exit 130). Any other `Unsupported` text is "ValueError: <text>" unless it
+    names its type. JSON a file holds that doesn't parse: `fail::loads`, Python's JSONDecodeError text (13 sites).
+  - **Gaps**: 78 sites say `gap(…)` (38 in crates/app with clips' `Stop::Gap`, 40 in crates/library via
+    `library::gap`), matching the inventory's 77 C and build rows. genretrain gained one (its three no-TF hand-offs).
+    The places that caught an inner `Unsupported` and raised their own (XML, the history reader, the Rekordbox
+    session, `finish`, mix's `tracks_index`) pass its message on, so a gap stays a gap. The "Python says why" hand-offs
+    now say what failed: "ValueError: Couldn't read Rekordbox's database/grids: …", `shifted_colour`'s ValueError,
+    an NML that doesn't parse as ParseError.
+  - **The two "format this version can't read" rows** (bundle.rs `load`, native.rs `my_genre_model`) and
+    ml::joblib's Unsupported/Invalid: ml.load's "ValueError: <name>.json is in a format this version can't read;
+    train it again", the joblib cases with what the reader found in brackets.
+  - Gate: check_native.py, every group that doesn't decode audio plus the five web groups, 14142 of 14143. The one
+    difference was `tempo status`'s minute (21:51 against 21:52); re-run fresh, tempo 55/55 and collection 37/37.
+    Not run: keys, scan, analyze, mix, mixsep, rbmix, cuetrain, colortrain, gtrain (they listen to tracks).
+  - Tests: fail.rs, one unit test per kind (value, shape, file, I/O, SQLite, internal, gaps). `cargo test --release
+    -p app` 44 passed; pytest 541 passed, 7 skipped. A broken models file in a scratch home: `styles` prints
+    "ValueError: … (crates/app/src/native.rs:122)" and exits 1, with no Python.
+  - Python bug (Rust only, docs/notes/bugs.md): stored data of another shape gave a traceback.
+- **Stage 15-4a: class C, the edge cases and repr (December 2026).** 15-4 split in parts: 15-4a the edge rows and
+  the three `repr()` rows (33 of the 78 gap sites), 15-4b the UTF-8 rows, 15-4c the Windows rows (one Windows CI
+  push), then the other real rows. 49 sites remain (`gap(` in crates/app, `crate::gap(` in crates/library).
+  - **Ported** (Python 3.11's rules exactly):
+    - `repr()`: every copy (find.rs, mix.rs, web.rs, argparse.rs) is now `tags::util::py_repr_str`, which uses
+      Python's printable table. The web.rs copy left non-printable text past ASCII unescaped, and the argparse.rs
+      copy missed unassigned code points.
+    - `py::lower` (`str.lower`): pytables.rs gains `LOWER` and, for CPython's final-sigma rule, `CASE_IGNORABLE`
+      and `CASED`, read off CPython's own answers by scripts/gen_library_tables.py. scan's `--write-tags` uses it,
+      and so do traktor.rs's and colors.rs's `lower()` (Rust's `to_lowercase` follows a newer Unicode).
+    - `py::splitlines` (moved from rbwrite.rs).
+    - `--arc` and `--bpm` take other scripts' digits and spaces (re's `\d` and `\s`, `float()`).
+    - Traktor's `COLOR` as Unicode digits: `int()`'s value, or its ValueError for a digit like `²`.
+    - check_rules iterates "needs" as Python does (a string's characters, a dict's keys), with Python's
+      TypeErrors; `styles` prints its list before a rules error.
+    - The .tsi setting read as traktor.setting's regex (greedy `[^>]*`: the last `Value="` wins; html.unescape).
+    - The genre fit's argsort is `cuebars::argsort` (numpy's introsort, NaN last) for any class count.
+    - pathpy's expanduser: `~user` through the password database, no HOME through getpwuid, ntpath's `~user`
+      rule and its unchanged path when no home is set, `Path.home()`'s RuntimeError. `mixes --logs ~user` uses it.
+    - `clips describe` keeps a `~` path as `Path()` does (`pure_path`).
+    - rbwrite's masterPlaylists6.xml reader as expat reads it: non-ASCII text; character references checked
+      the way expat checks them; comments and PIs dropped; CDATA; `>` inside attribute values; a declared
+      encoding. The pretty print drops blank lines with Python's `splitlines`/`strip`.
+    - setplan's `argpartition`: numpy 1.26's median-of-medians fallback (`median5_`, `median_of_median5_`).
+      Checked against numpy on inputs McIlroy's antiqsort adversary builds to reach it.
+    - `targets`: np.interp's fix-ups for NaN and infinity.
+  - **Messages instead of hand-offs:** XML that ElementTree reads but this reader doesn't (DOCTYPE, namespaces,
+    UTF-16, another encoding, a declaration without version first); an arc whose positions don't increase (an
+    internal error: no caller makes one).
+  - **Python bugs, fixed in Rust only** (docs/notes/bugs.md): `cues train` raised IndexError when the most common
+    loop was under half a bar (now 1 bar); masterPlaylists6.xml was saved in the locale's encoding on Windows (now
+    UTF-8).
+  - Gate: new group `c15` (47 cases: the rules shapes, Unicode `--arc`/`--bpm`/`--write-tags`, repr messages,
+    Unicode COLOR, the .tsi, `~user`, a `~` mix file), 47 of 47; RBSET gains an odd masterPlaylists6.xml. Every
+    group that doesn't decode audio, plus the web groups: 14314 of 14322. The 8 differences: `hold`'s "since"
+    minute (the clock), and copy case 22, where Rust's real `pgrep` saw a Traktor process for a moment (the
+    rerun gave 67 of 67). Not run: the audio groups.
+  - Tests: `cargo test --release` app 45, library 44: Unicode helpers, the playlist XML (expected output from
+    pyrekordbox's pretty_xml), argpartition, interp, loop lengths. pytest 541 passed, 7 skipped.
+- **Stage 15-4b: class C, names that aren't UTF-8 (December 2026).** Linux only: macOS (APFS) can't make such names.
+  Of the 10 rows, find.rs's OneDrive value and pathpy.rs's `resolve` run on Windows only and moved to 15-4c; the
+  collection.nml read as UTF-8 (jobs.rs) is about content and is ported. Python 3.11 decodes a name with
+  surrogateescape (a byte that isn't UTF-8 becomes U+DC80+byte) and goes on until something encodes it. What it does,
+  measured in a container (below), and what the binary does:
+  - **Carried, as Python does:** pathpy.rs's `realpath_bytes` (realpath on bytes: a link's target or the working
+    folder that isn't UTF-8), `resolve_os`, `os_is`, `os_join_os`; `py_key` (Python's order: the surrogates' code
+    points) and `py_show` (Python's text, `\udcXX`, as stderr's backslashreplace prints it). The scan's walk skips
+    such names where Python does (not audio, hidden), walks such folders, and keeps a file that isn't UTF-8 in the
+    list as Python's text through the filters (`--exclude`, recordings, Syncthing copies), so the counts match.
+    The Traktor globs list such names and leave out the ones that don't match; a .tsi named so is read. Tempo views
+    leave such a name out (`at-[\d.]+` never takes a surrogate). `train` lists such an example, prints its progress
+    line and makes it one of the report's `skipped_files` with Python's text (its cache lookup can't encode the path).
+  - **Python fails later, the binary stops with Python's last line and the file's name** (`pathpy::not_utf8`:
+    "UnicodeEncodeError: 'utf-8' codec can't encode character '\udce9' in position 42: surrogates not allowed
+    (…/d\udce9/x.mp3: a name that isn't UTF-8; rename it to use it)"): a scanned audio file (Python analyses it and
+    fails storing it; the binary stops after the same lines, before the first analysis), the newest Traktor backup
+    on the Setup tab (the page's JSON), `train`'s report printed in a locale whose stdout is strict (after the model
+    is saved, as Python). In a C / POSIX / C.UTF-8 locale Python's stdout is surrogateescape and the report goes out
+    with the name's bytes: so does the binary's (`host::py_stdout_escapes`, setlocale as CPython reads it).
+  - **Not carried (the user's choice, December 2026):** Traktor's own folder or a history file that isn't UTF-8,
+    and a genre folder or playlist named so, stop with the same message; Python goes on with them (the collection
+    path would have to be bytes through every Traktor reader and writer).
+  - **Also fixed:** `py::utf8_error`, Python's UnicodeDecodeError text including "bytes in position 3-4" (fail.rs's
+    copy missed it; the Setup tab and the page said "the file isn't UTF-8"); native.rs's `written`/`written_out`
+    printed `error: Py(…)` instead of fail.rs's line, and scanhost.rs's `kept` turned any read error before the scan
+    into the stored-value ValueError (both left from 15-3).
+  - **Fixed:** the binary read its arguments with `to_string_lossy` (main.rs), so an argument that isn't UTF-8
+    became a different path (U+FFFD) in Rust and in the hand-off to Python. It now refuses it: exit 2 and a line
+    naming the argument. Test: main.rs `non_utf8_argument_refused_not_mangled`.
+  - Gate: dsp/check_native_linux.py (group `u15`, 18 cases, made-up homes, no real data), run by
+    `sh scripts/linux-gate.sh` in a linux/amd64 container (Debian Trixie, the .venv from uv sync, the binary from
+    scripts/app-build.sh, the current Python module beside it: the Python side keeps the published wheel and takes
+    only its ml_*/cache_* parts, so its path code runs as Python). 18 of 18. Unit tests: library 47 (Linux 48),
+    app 45: py.rs `utf8_errors_like_python`, pathpy.rs `surrogateescape_like_python`, `realpath_bytes_as_text`,
+    `link_target_not_utf8` (Linux).
+  - Mac: every group that doesn't decode audio, plus the web groups, 14319 of 14322 at NATIVE_JOBS=6 in 17 min (19 at
+    3: 6 kept). The 3: "Traktor is running" seen by one side's pgrep for a moment (names case 18 on Python's side,
+    traktor case 37 on Rust's); rerun, names 52 of 52 (a fresh Python side) and traktor 57 of 57. pytest 541 passed,
+    7 skipped. Not run: the audio groups (scan's walk is in `scan`: its Linux cases are the container's).
+- **Stage 15-4c: class C, the Windows rows (December 2026).** The 16 Windows-only rows plus the two moved from 15-4b
+  (find.rs's OneDrive value, pathpy.rs's `resolve`); 27 gap sites remain, none Windows. Nothing here had run on
+  Windows before: the binary didn't build there (stage 14's `stat` fields and `localtime_r` are POSIX only).
+  Checked here first with `cargo check --target x86_64-pc-windows-gnu` (mingw-w64; for `--features tf`, mingw's
+  headers through BINDGEN_EXTRA_CLANG_ARGS, FFMPEG_DIR=target/ffmpeg-8.1 and an empty ORT_LIB_LOCATION), then
+  one Windows CI run.
+  - **Builds on Windows:** `pathpy::mtime_parts` / `st_mtime` / `st_mtime_ns` (os.stat's split: on Windows
+    FILETIME's ticks floored, as CPython's `FILE_TIME_to_time_t_nsec`) in place of `MetadataExt` in grids.rs,
+    webread.rs, webmedia.rs, web.rs, jobs.rs and collection.rs; grids.rs's `find_tool` is clipcore's (PATHEXT,
+    winget's folder). New `library::localtime` (`localtime_r`/`gmtime_r`/`mktime`, the CRT's
+    `_localtime64_s`/`_gmtime64_s`/`_mktime64` on Windows, what CPython calls) for every clock: rbsync.rs, write.rs,
+    colledit.rs, collection.rs, appcmds.rs, web.rs, mix.rs and rbwrite.rs's `wall`.
+  - **Path rules** (pathpy.rs), against Python 3.11.17: `nt_splitdrive` is now 3.11.17's (`\\?\UNC\` counted, a
+    server alone is a drive: the older algorithm was ported before); `parse` is pathlib's own `splitroot` (`\\?\`
+    paths, ASCII drive letters only); `nt_normpath` is the C `nt._path_normpath` on Windows (`nt_normpath_c`, a
+    step-by-step port of `_Py_normpath_and_size`) and ntpath.py's elsewhere (`nt_normpath_py`, without the old
+    `\\?\` shortcut); `nt_isabs`, the full `nt_join`; `normcase` through LCMapStringEx on Windows (3.11's), Python's
+    `str.lower` elsewhere; `nt_realpath`, ntpath.realpath's non-strict walk (`_getfinalpathname`,
+    `_getfinalpathname_nonstrict`, `_readlink_deep`, the `\\?\` taken off only when it resolves the same) over an
+    `NtFs` (Windows: CreateFileW + GetFinalPathNameByHandleW, FSCTL_GET_REPARSE_POINT as `nt.readlink` reads it);
+    `resolve` adds pathlib's loop check. `py_key`/`py_show` read a Windows name's UTF-16 (a lone surrogate is one
+    `\udXXX`, as Python shows it). Checked on 40000 random inputs against Python's ntpath/PureWindowsPath and, for
+    realpath, ntpath's own code run on the same made-up Windows (pathpy.rs `nt_rules_dump`, ignored), and the C
+    normpath built from CPython's source: identical.
+  - **The rows:** strftime and local time (the clock above); `Path.resolve` (colledit.rs `is_native`, comparing
+    as Windows Paths do, through `str.lower`; `roots_abs`); realpath (find.rs `mac_path`); glob's case rules on an
+    escaped Documents folder (find.rs `escaped_dirs`: a name with `*?[` is matched in its parent's listing through
+    normcase, so it comes back as the disk spells it); `\\?\` paths; the Documents path, OneDrive values and APPDATA
+    that aren't UTF-8 (a lone surrogate) stop with 15-4b's message, as Traktor's own folder does; jobs.rs `build`
+    (pathlib's Windows `is_absolute`, `name`, `suffix`, `stem`, `expanduser`, `MIX_DIR / name`; winget's and Rubber
+    Band's install arguments: `jobs::Ctx` gains `winget`; the Python module's `jobs_build` leaves `install` to
+    Python on Windows, since jobs.py doesn't pass WINGET) and `scan_counts`; `sync_undoable` (UTF-8: a Python bug,
+    docs/notes/bugs.md); `scan` itself: os.walk enters junctions and checks only symbolic links (`pathpy::islink`,
+    `entry_is_dir`: the listing's attributes, a link looked through), `sorted(set(files) | set(tk_files))` keeps
+    one of two Paths equal but for case (`collection::path_union`), paths sorted through `str.lower`; Ctrl-C, and
+    in a job Ctrl-Break, through SetConsoleCtrlHandler (workers.rs, host.rs), as jobs.child_signals has it.
+  - Gate (Windows CI, tests.yml): `dsp/check_windows_paths.py` (pathpy's rules on a real folder tree with a
+    junction, symbolic links, case and missing parts against the runner's Python: `nt_rules_dump` with NT_REAL=1),
+    then pytest again with `DJTA_TEST_PYTHON` (tests/conftest.py's `cli()`) set to a Python that isn't there, so any
+    hand-off fails its test. tests.yml's `workflow_dispatch` takes `os` for a Windows-only run.
+  - Tests: library `nt_realpath_like_python`, `nt_rules_like_python_3_11_17`, `path_union_as_windows_paths`,
+    `sync_record_read_as_utf8`, localtime `utc_fields`. `cargo test --release`: app 45, library 52.
+  - Mac: every group that doesn't decode audio, plus the web groups, 14292 of 14323 at NATIVE_JOBS=6 in 17 min; the
+    31 were "Traktor is running" seen for a moment by Rust's pgrep in names, edit and sync, which on a rerun gave
+    52 of 52, 87 of 87 and 77 of 77. pytest 541 passed, 7 skipped.
+  - Mac audio groups (after the above): keys 45, cuetrain 65, colortrain 86, scan 55, analyze 45, mix 40, mixsep 27,
+    rbmix 47, gtrain 1082: 1492 of 1492 identical. Two masks added to dsp/check_native.py's `_norm_case`, both
+    clocks: scan's `this_run.minutes` (0.0 or 0.1 by which side is quicker) and the `trained_at` that `colors
+    review` prints (a cached Python side trained earlier).
+  - **Windows CI** (tests.yml, `workflow_dispatch` on windows-latest, a throwaway branch per run): seven runs.
+    - Building on the runner, all Git Bash's doing or the toolchain's: its `/usr/bin/link` (coreutils) came before
+      MSVC's `link.exe` (app-build.sh names the linker, tests.yml puts it in `$GITHUB_ENV` for the later cargo
+      steps); its `perl` lacks the modules the vendored OpenSSL's Configure needs (`OPENSSL_SRC_PERL`, Strawberry
+      Perl); its `unzip` stops `*` at `/`, so `*/include/*` took only the empty folder (the FFmpeg headers come out
+      through the .venv's Python `zipfile`, and a missing `version.h` now stops with the folder's listing); the
+      import library made from dumpbin's export list lacked every `TF_` function (the tensorflow-intel wheel ships
+      `_pywrap_tensorflow_internal.lib`, now copied as `tensorflow.lib`); Rust 1.100 builds into
+      `target/<profile>/build/<pkg>/<hash>/out`, one folder deeper, and ort-sys rc.11's `copy-dylibs` then copied into
+      a folder that isn't there.
+    - ort's `copy-dylibs` is off (crates/demucs): on macOS and Linux ONNX Runtime is linked statically and it
+      copied nothing; on Windows it copied `DirectML.dll`, which ort's prebuilt links for its DirectML provider. We
+      run on the CPU only, so crates/app/build.rs delay-loads DirectML.dll, d3d12.dll, dxgi.dll and dxcore.dll (as
+      ONNX Runtime's own DirectML builds do): the binary starts without DirectML.dll beside it and nothing more
+      ships. app-build.sh fails a Windows build where `dumpbin -dependents` still lists DirectML.dll as loaded at
+      start (a runner's System32 has one, so the tests alone wouldn't tell). Moving to ort rc.14+ (the first that
+      knows the new layout) means ONNX Runtime 1.31 instead of 1.23.2, with the demucs gate rerun.
+    - The binary needs `python311.dll` to start on Windows: tensorflow-intel's `.pyd`, which it links for the TF C
+      API, imports it. `app-build.sh env` puts Python's own folder on PATH (and the build's `test` run does too).
+      For the installers (15-5) that DLL ships beside the TF library. A test that sees 0xC0000135 says it's a DLL.
+    - The tests run the Python module built from the checkout (`maturin develop` in tests.yml, every system, and
+      `uv run --no-sync` so uv doesn't put the published wheel back): the branch's Python calls what the branch
+      added to it (`ml_*`, `MlModel`, `collection_*`).
+    - Port bugs found: (1) the Mixes tab's path rules were POSIX on every system (check.rs's keys and stems,
+      summary.rs's and mix.rs's names, mix.rs's keys; `nfc_key` and `library_keys` left a Windows key as given):
+      `mixtools::path_key` / `path_name` are `str(Path(p))` / `Path(p).name` of this system (posix_str as before
+      elsewhere, pathpy's Windows rules on Windows), and `rec_name` no longer leaves a Windows path to Python;
+      (2) `std::fs::canonicalize` gives `\\?\C:\…` on Windows, which Python's `resolve()` never shows: a backup's
+      `source` (rbwrite.rs: each side then saw only its own backups), the analysis cache key of a file
+      (media.rs `resolve_lax`, so the two sides' caches didn't meet), log folders, the project and data folders.
+      `pathpy::canonical` is pathlib's resolve on Windows, std's canonicalize elsewhere, for all six; test
+      `canonical_as_python_resolves` (run in the Windows path-rules step); (3) a Python child's exit code was cut
+      to `u8` on Windows (main.rs `exec`: 0xC0000005 came out as 5); (4) not Windows's own: `tempo status` and the
+      page's `/api/libraries` read the data folder for `at-*` views with `read_dir(...)?`, so before the folder
+      exists (a fresh install's first page load) the page answered 400 FileNotFoundError where Python's
+      `HOME.glob` finds nothing; the launcher check found it (test `test_tempo_status_before_the_data_folder_exists`).
+    - Tests that assumed POSIX or one machine: `?` and `nul` as names (Windows refuses both), expected keys
+      written `/a.mp3` where both sides give `str(Path)` (`\a.mp3`), `rsplit("/")` on a path; two compare doubles
+      exactly where only the Mac's libraries make them (grids.rs's Butterworth constants are the Mac scipy's, and
+      Rust's `exp` is the C runtime's while scipy's expit is its own build's: exact on macOS, 1e-12 / 1e-15
+      elsewhere); two depended on the clock (test_store's tag edit gave keys with `int(st_mtime)` of two different
+      seconds; test_model_switches rewrote a `.joblib` within one tick of Windows' ~16 ms file clock, so `ml.saved`
+      saw it as not newer than its export); test_scanloop_rust deleted a folder whose collection.db 3.11's sqlite3
+      still held (a connection sits in a cycle with its statement cache until the collector runs).
+    - **The path sweep** (after run 10): the page's, the scan's and the sync's own path rules were POSIX on every
+      system, as the Mixes tab's were. Now this system's, through `pathpy::WIN`, so macOS and Linux are unchanged:
+      `write::path_name` is pathlib's `Path.name` (on Windows "\\" ends a name and a drive is never one; "." parts
+      left out on every system), and webread.rs's `path_name`, clips.rs, genretrain.rs, colors.rs and bundle.rs's
+      names go through it; new `pathpy::basename` (`os.path.basename`, plans.rs's and tracks.rs's too) and
+      `pathpy::is_relative_to` (3.11's, through `str.lower` on Windows: rbsync.rs `in_sampler`, plans.rs
+      `sorted_out`, which the Rust CLI calls on Windows too); main.rs `py_path` / `pure_path` (45 callers) are
+      `str(Path(p).expanduser())` of this system, and `home()`, the library note and the tempo state join through
+      `sub_path`; `path_str` / `name` / `sync_conflict` / `under` with this system's flavour in webread.rs
+      (`lexicon_missing`, `traktor_side`), scanhost.rs, genretrain.rs (its `.m3u` lines through `ntpath.isabs`),
+      native.rs, edit.rs, keys.rs and names.rs; sorted Paths through `collection::sort_paths` (webread.rs, the saved
+      samples on both apps); Rekordbox's sampler folder is `Path.home() / "Music/rekordbox/Sampler"` of this system,
+      its copies joined with "\\", `Path(new).as_posix()` reads a Windows path, the relinked file's name is
+      ntpath's `basename`; `mixes`' logs folders take pathlib's Windows `expanduser`; the "looked in" folders of the
+      Setup tab are joined with "\\". Left as they are: URLs, zip member names, NML's `/:` folders, rbwrite.rs's
+      `posix_path` (pyrekordbox's own forward slashes), mimetypes' `posixpath.splitext` (Python's own on Windows
+      too). Test `name_rules_like_python` (against 3.11's ntpath, posixpath and the Pure paths; run in the
+      Windows path-rules step too, where `write::path_name` takes the Windows rules). Checked here with `cargo
+      check --target x86_64-pc-windows-gnu` (app, track_analyzer_dsp, library's tests).
+    - Left for the gap rows: `tempo native` with a view whose collection moved was a `gap(` (Python looks for the
+      folder), which the no-Python run reports as a failed hand-off; ported in 15-4d.
+    - Result (run 10): Tests 495 passed, 54 skipped; the path rules and `canonical_as_python_resolves` pass; Tests
+      without Python 494 passed, the one failure the `tempo native` gap above; the launcher opens the page from
+      `target\release\dj-track-analyzer.exe`. The launcher steps now run after a failed test step (`!cancelled()`:
+      they need only the build) and, when the page doesn't answer, print its last answer and who holds the port.
+    - Result (run 11, the path sweep): Tests 495 passed, 54 skipped; the path-rules step's `canonical_as_python_resolves`
+      and `name_rules_like_python` pass with the Windows rules; Tests without Python 494 passed, the one failure
+      again `test_switch_back_after_the_collection_moved` (the `tempo native` gap, ported in 15-4d); the launcher
+      opens the page. The sweep changed nothing else on Windows.
+- **Stage 15-4d: class C, the real rows that don't analyse (December 2026).** Two sessions. 14 `gap(` sites remain:
+  8 build rows (a build without the decoder or TF: native.rs, grids.rs, scanhost.rs, genretrain.rs ×3, cues.rs ×2;
+  for 15-9) and 6 real ones left for 15-4e/f: `colors apply/explain/train` with tracks to analyse or the deep
+  pass to run (colorapply.rs ×2, colortrain.rs ×2, colorexplain.rs: `deep_features`/`extract_deep` on
+  crates/analysis's pipeline, and `colors apply`'s scan), and `tempo scan` / `refresh` and `tempo --lexicon load` /
+  `native` (native.rs `tempo`: Rubber Band and the analysis per view; Lexicon's Local API).
+  - **Ported:**
+    - A tempo view whose collection moved (tk.rs `tempo_view_in`, native.rs `view_collection`): the view found
+      through the collection chosen on the Setup tab when the view's folder is in it, as Python looks.
+    - Saved samples the database doesn't know (saved before the list existed): both apps' `sync` samples steps open
+      through `webread::saved_db` (web._saved_db, read by their RIFF INFO comment); the pre-check is gone.
+    - `set --arc mine` with Rekordbox: `set_learned` reads Rekordbox's History (`rekordbox.histories()`).
+    - hype / stats / export with a tempo view loaded and no `--native` (cli.pick_library): main.rs `library_note`
+      gives Python's note and the BPM; `native::use_view` makes the view's database at once (as `tempo.view_db`
+      does), and from then `db()`, the default spreadsheet and hype's cache (`colors::Cache::view`, its lengths
+      through the view's stretch) are the view's. `db_path()` stays the normal collection.db (Python's NATIVE_DB).
+    - Own genres in use (the Setup tab's switch on Both or Mine): `use_my_genres` is analysis.use_my_genres (the
+      bundle loaded, and a broken one raising, whenever the setting is a switch value or unset, as
+      my_genres_mode does); new `known_genres` (traktor.known_genres: the DJ genres, then your trained ones while in
+      use) for the Smartlists of `traktor`, `sync`'s genres step (both apps) and the tempo view (`tempo nml/load`);
+      the smartlist folder's universe stays dj_rules, as Python's. Python's known_genres is a set, so for two names
+      equal but for case its pick follows the string hash; here the DJ genre wins. The tempo view's lookup is
+      `py_lower` now (it was `to_lowercase`).
+    - Traktor's or Rekordbox's state unclear (pgrep failing, a container): Traktor asks in a terminal on stdin
+      ("… Is Traktor closed? [y/N]" on stderr, `strip().lower()` in y/yes, a yes holding for the run through a flag
+      `closed_confirmed` reads), else ConfirmClosed; Rekordbox never asks (rekordbox.check_closed). In the CLI
+      ConfirmClosed prints its message and exits 1 (fail.rs reads the `CONFIRM` prefix as a SystemExit).
+    - `regenre`'s cache lookup recovers a moved key through the audio's length (`tags::audio_length`), which
+      was an error reading "the audio's length: Python's", not a gap: the gap15d gate found it.
+  - **Order fixed with the hand-offs gone:** `hype --traktor` scored after Traktor's checks (they ran first so a
+    hand-off came before any output); now Python's order, scored first and then write_hype's checks, so the
+    terminal question comes after "Hype scored". `rbsync::precheck` (hype and the tempo view's load and unload
+    with Rekordbox) is gone: it turned any non-SystemExit error, ConfirmClosed among them, into a ValueError.
+  - **Python bug, fixed in Rust only** (docs/notes/bugs.md): an answer to "Is Traktor closed?" that isn't UTF-8
+    raised UnicodeDecodeError; it's a no. Test: tk.rs `closed_answer_like_python`.
+  - Gate: groups `gap15d` (92 cases: the moved view, unknown samples, view-loaded hype/stats/export, own genres on
+    Both / Mine / too few, Traktor's state unclear with and without a terminal) and `rbgap15d` (25 commands:
+    `set --arc mine`, samples, own genres, Rekordbox's ConfirmClosed for sync, hype and the tempo view). A case's
+    env can carry `TTY`: stdin is then a pseudo-terminal with that text typed ahead. 92 of 92 and 1085 of 1085.
+    sync, crates, rbtraktor identical, tempo 54 of 55 (`tempo status`'s minute). The other session's full
+    non-audio run before the own-genre code: 15411 of 15428, flakes but sync case 4, which came from a binary built
+    mid-edit (77 of 77 on the rerun). Tests: `cargo test --release -p app` 47; pytest 542 passed, 7 skipped.
+- **Stage 15-4e: the colours' deep pass and scan (December 2026).** The 6 real colour rows are gone; 12 `gap(` sites
+  remain: 11 build rows (the 8 before, and `colors apply` / `train` / the deep pass in a build without TF) and
+  native.rs `tempo` (15-4f).
+  - **crates/analysis pipeline.rs:** `run_heads` (mood_patches + run_moods, run_instruments, run_extras: a head
+    failing on a track logged and left out) shared by analyze's style step and the new `deep_features`
+    (analysis.deep_features after its cache lookup: load_audio, pooled_effnet, cache_put through a callback, the heads,
+    the short-term loudness for the energy arc, run_maest only when asked, maest_model() asked for when it runs).
+  - **crates/app:** analyze.rs `Deeper` and `deep_job` (colors._deep_one in a worker, DJTA_WORKER=deep: the models
+    loaded once per process, deep_missing from the heads that process loaded, deep_put keeping the cached MAEST
+    when it isn't rerun, run_maest's failure line). colordeep.rs `extract_deep` (a child of colors.rs): the
+    instrument line, the tracks that exist and lack something, "Deep listening pass: N tracks, W workers. …", every
+    tenth "  [n/N  ~T left]", Ctrl-C as KeyboardInterrupt, Ctrl-C back to Python's after it
+    (`workers::release_ctrl_c`). Callers: `colors train` (after the "N coloured tracks" line, over every scanned
+    track), `explain` and `apply` (the uncoloured tracks, after the scan). `colors train` decodes a track without a
+    cached embedding (`Embedder`) and skips with Python's "  skip <name>: <error>" (a file gone: a cache miss, then
+    the decoder's "No such file: <path>"); its progress counts the skipped tracks, as enumerate(pairs) does, and `labels`
+    keeps them. `colors apply`'s scan analyses (the scan's pool), and now passes `--workers` (Rust ignored it: the
+    scan always took the default).
+  - **Order:** the `Library:` note now comes before the deep pass in train and explain (Python's: before anything).
+  - Gate: group `coldeep` (real models, the colortrain setup: a copy gone, embeddings and deep rows missing in
+    every way deep_missing checks, workers 1 and 2, apply's scan analysing 2 new tracks twice; its own HOME, so
+    Rekordbox's real library stays out of the scan): 82 of 82 identical, cache.db's emb and deep rows bit for bit
+    (Python's TensorFlow and TF C agree). The gate now streams every step (a line per case and side, each command's
+    stderr as it comes, a heartbeat every 30 s) and takes NATIVE_UPTO=k (each group's first k cases: a smoke run).
+    Run it with .venv/bin/python: `uv run` put the dsp release wheel back over the local build (rebuilt).
+    Tests: `cargo test --release -p app` 47.
+- **Stage 15-4f: the tempo view's scan and refresh, Lexicon (December 2026).** native.rs `tempo` has no gap left; 12
+  `gap(` sites remain, all build rows (15-9): the 11 before and tempscan.rs's pool in a build without TF.
+  - **tempscan.rs** (new, a child of native.rs): `tempo scan` (tempo.scan: the style models and Rubber Band checked
+    first, the source BPMs from Traktor's info (scanhost.rs `traktor_info`, hand BPMs included), then the row's
+    traktor_bpm or bpm; rows gone from the normal scan dropped, a touched file with the same BPM and a cached analysis
+    recovered, a BPM change forgotten in the view's cache, the view's cache pruned, the tempo-change line, longest
+    first on `--workers` (default min(5, cpus/2)), each row's view genres, Traktor's BPM/key/colour, save_row and
+    source_bpm, the progress line; Ctrl-C keeps what's done; then refresh and the answer) and `tempo refresh`
+    (colors.rs `refresh_view`, already there for `colors train`).
+  - **analyze.rs:** `analyze_view` (tempo._scan_one's analyze_file: the view's cache.db and version, `tempo=(src,
+    bpm)`, `own_bpm`, genre_bpm = the view's), the `stretch` hook on webmedia.rs's Rubber Band runner (`rb_run`, now
+    shared: R3 for the player, R2 `-2 -c 6 --centre-focus` for the analysis, waited for without polling). Workers:
+    DJTA_WORKER=tempo (`tempo_job`: the row and its source_bpm, or `fatal` when Rubber Band can't run). scanhost.rs's
+    job split into `analysed` / `job_row`, shared with `scan`. colors.rs: `view_genres` (out of `refresh_view`),
+    `view_version`, `view_stretch`, Cache `prune` / `forget`.
+  - **lexicon.rs** (new, a child of native.rs): `_call` on a plain HTTP/1.1 connection to localhost:48624 as urllib
+    makes it (2xx JSON, {} for an empty body; errorCode 2 retried 19 times after 0.25 s × n; other answers "Lexicon API
+    M P: <message or HTTP Error n: reason> (code c)"; connecting "<urlopen error [Errno n] …>", after that the plain
+    error), `tracks` (pages until total), `backup` (rusqlite's backup API, now the `backup` feature, on a read-only
+    connection; integrity check, 10 kept by stamp), `load` / `unload` on crates/library's lexicon.rs, and
+    `load_with` / `unload_with` (tempo.load_with_lexicon / unload_with_lexicon). native.rs's four load/unload bodies
+    return their stats now (`load_any`, `tempo_switch`: main prints, says "nothing to change", adds Lexicon's note).
+  - **Python bugs, fixed in Rust only** (docs/notes/bugs.md): with one worker, a file whose tags and Traktor BPM both
+    changed got its old tempo's analysis back (the key recovery used the view's previous ratio; the job carries this
+    run's); no BPM anywhere made the tempo-change line raise ValueError. Tests: tempscan.rs
+    `recovery_ratio_is_this_runs_stretch`, `tempo_line_like_python_and_without_tracks`.
+  - Gate: groups `tscan` (real models and Rubber Band on 4 copies in a Traktor collection of their own: the 145 view
+    on 1 worker, nothing new, a Traktor BPM changed and a file touched on 2 workers, refresh, report, a row gone and a
+    file deleted, the 150 view refreshed before it exists and scanned with --rescan, the style models missing; the
+    views' databases and caches compared, emb and deep rows bit for bit): 49 of 49. `lexicon` (a stand-in Local API on
+    48624 in the gate, its two sides one after the other; every request logged in the side's folder and compared, the
+    backups by their rows, both state files): 65 of 65. Tests: `cargo test --release -p app` 49.
+  - Mac, after 15-4f: every group that doesn't decode audio, plus the web groups (39), every Python side re-run,
+    15537 of 15564 at NATIVE_JOBS=6 in 17 min; cues' suggest 18 of 18, loop parts 4 of 4. The 27: `hold`'s
+    `since` minute (collection) and "Traktor/Rekordbox is running" in sync, rbset and colapply. The second came from
+    the gate, not pgrep: `_pgrep()` rewrote the shared fake pgrep in place before every command, and a group running
+    beside it could run it while empty (exit 0, "running"), the flakes of 15-4a..c too. dsp/check_native.py: the fake
+    written once and swapped in whole, `hold`'s `since` masked. Rerun: collection, sync, rbset, colapply 2291 of 2291.
+- **Stage 15-5a: TensorFlow opened at run time (December 2026).** Nothing links libtensorflow any more: the binary and
+  the py module start without it, and only loading a model needs it.
+  - **crates/nets:** the 27 C functions are a table of pointers looked up by name (`libloading` 0.8, already in the
+    lock for `ort`) in the file `nets::load(path)` opens, once per process and never closed; build.rs and
+    `LIBTENSORFLOW` are gone. `LIBRARY` names the file per system (the pinned wheels': `libtensorflow_cc.2.dylib`,
+    `libtensorflow_cc.so.2`, tensorflow-intel's `_pywrap_tensorflow_internal.pyd`), `venv_library(venv)` finds it
+    in a virtual environment, `loaded()` says which one is open. `version()` and `Session::from_graph_def` give
+    `Error::NotLoaded` before a load. Unix: `RTLD_LAZY | RTLD_GLOBAL`, as a linked library is loaded: with
+    RTLD_LOCAL, Python TF imported after it (test_nets.py) failed on macOS (`_pywrap_tfe.so`: a weak-def xla
+    symbol not found). Windows: `LOAD_WITH_ALTERED_SEARCH_PATH` (the .pyd's folder first, then PATH for
+    python311.dll, which the binary no longer needs to start). macOS: the wheel's dylib has `@loader_path/` in its
+    rpath, so libtensorflow_framework.2.dylib beside it loads by itself.
+  - **Where it is looked for:** the binary (analyze.rs `tensorflow()`, before the version check of `session()`):
+    `TRACK_ANALYZER_TENSORFLOW` (the file), else the checkout's .venv wheel (the same `CARGO_MANIFEST_DIR` path as
+    `hand_off`, gone in 15-9); 15-5b adds the data folder's download. The py module: `TRACK_ANALYZER_TENSORFLOW`,
+    else the installed `tensorflow` package's folder (`importlib.util.find_spec`, not imported), the file Python TF
+    loads too. Not there: "RuntimeError: TensorFlow's library <path>: no such file" (or "...isn't there: none in
+    <venv>"), exit 1, at the first model; the version mismatch now says "is loaded", not "is built in".
+  - scripts/dsp-rust-mac.sh and app-build.sh: no `target/tf-2.15` links, no TF rpath (binary and module), no
+    Windows `tensorflow.lib`; `otool -L` of both shows no libtensorflow.
+  - Checks: `cargo test -p nets` 3, `-p audio`, `-p analysis --features core` 9, `-p app --features tf` 49;
+    tests/test_nets.py 10 of 10; `analyze` of a track in a temp HOME and data folder from the .venv's TF (8.5 s)
+    and with `TRACK_ANALYZER_TENSORFLOW` pointing nowhere (the message, exit 1). Linux and Windows: not run here;
+    they come with 15-5d's CI.
+  - Gate: every group that loads the models, Python sides re-run, NATIVE_JOBS=6: coldeep 82, scan 55, tscan 49,
+    analyze 45, mix 40, mixsep 27, rbmix 47: 345 of 345 identical in 9 min (emb and deep rows bit for bit).
+- **Stage 15-5b: TensorFlow downloaded (December 2026).** `setup` (the Setup tab's "Download the models") fetches
+  this system's TensorFlow when none is found, from its original source (Decisions): nothing to upload.
+  - **library::model_files:** `TF_VERSION`, `TF_FOLDER` (`tensorflow-2.15.0`), `TfSource` (URL, sha256, size, zip or
+    tar.gz, the files taken out: path in the download → name; the first is the library), `TF_MACOS_ARM64` (the
+    tensorflow-macos wheel from PyPI: the two dylibs and LICENSE), `TF_LINUX_X64` and `TF_WINDOWS_X64` (Google's
+    `libtensorflow-cpu-*-2.15.0` builds: `libtensorflow.so.2` + framework under their sonames, `tensorflow.dll`, both
+    with LICENSE and THIRD_PARTY_TF_C_LICENSES), `tf_source()` (this system's; none on Intel Macs until 15-5d),
+    `tf_library(models)`.
+  - **crates/app tflib.rs:** `find()` (`TRACK_ANALYZER_TENSORFLOW`, then `<data>/models/tensorflow-2.15.0/`, then the
+    checkout's .venv unless `TRACK_ANALYZER_NO_VENV=1`, which stands for an install without one), `found()` (the
+    Setup tab's "models ready" now needs one too), `missing()` ("TensorFlow 2.15.0 isn't downloaded yet: run
+    “Download the models” in the page's Setup tab (or `dj-track-analyzer setup`)", exit 1 at the first model),
+    `ensure()` for `setup`: curl as the models (resuming a `.part`), the sha256 checked (a wrong file deleted), the
+    files unpacked into `tensorflow-2.15.0.part/`, renamed once all are out, the download deleted. A checkout finds
+    the .venv's, so `setup` says nothing more there (the appcmds gate's output is unchanged). Unpacking: zipread's new
+    `extract_to` streams an entry to disk (CRC and size checked; a 570 MB library is never held whole) and a small
+    tar.gz reader on flate2 (ustar, GNU long names; symlinks skipped). No new crates. analyze.rs `tensorflow()` uses
+    `find()`.
+  - **Probe (Linux container, 4 tracks):** `analyze` with the wheel's `libtensorflow_cc.so.2` and with Google's
+    `libtensorflow.so.2`: emb and deep rows identical, the JSON only differing in `analysis_seconds`/`analysed_at`.
+    The first Linux run of 15-5a's dlopen too. Google's Windows `tensorflow.dll` imports MSVCP140, VCRUNTIME140 and
+    VCRUNTIME140_1 (read from its PE imports); the wheel ships no DLLs: 15-5d.
+  - Checks: `cargo test -p app tflib zipread` (the tar.gz reader, extract_to with a bad CRC) and the ignored
+    `real_downloads_unpack` (`TF_ARCHIVES=<folder>`: all three real downloads, their sha256 and every file; 0.6-1.2 s
+    each; Linux's libraries byte for byte what `tar` gives). macOS end to end with `TRACK_ANALYZER_NO_VENV=1`: `setup
+    --no-maest` in a temp data folder downloaded and unpacked in 25 s (the dylibs byte for byte the .venv's), `analyze`
+    ran from them, a second `setup` was quiet; models there but no TF: the message, exit 1.
+  - Gate (Python sides from the cache, NATIVE_JOBS=6): scan 55, analyze 45, appcmds 90, webread 87, webjobs 58: 335
+    of 335 identical in 5 min. Linux and Windows downloads: unpacked here; loaded with 15-5d's CI (Windows' build
+    checked against tensorflow-intel's there).
+- **Stage 15-5c: FFmpeg beside the binary (December 2026).** The binary loads FFmpeg from its own folder: the release
+  zip's `bin/<system>/`, or a checkout's `target/release/`. It no longer takes it from the .venv's PyAV.
+  - **Builds:** the FFmpeg files are PyAV 18.1.0's, copied unchanged (19 dylibs on macOS, 33 .so on Linux, 25 DLLs on
+    Windows, with what FFmpeg links); the bits the gates ran on. dsp-rust-mac.sh `build_app`: the binary's
+    `/DLC/av/.dylibs/<name>` (or a pre-15-5c build's .venv path) becomes `@rpath/<name>`, rpath `@executable_path`,
+    re-signed ad hoc; the dylibs keep their own `@loader_path` and signatures. app-build.sh: Linux rpath `$ORIGIN`
+    (was the .venv's `av.libs`), Windows the DLLs in the exe's folder; `env` no longer lists `av.libs`. A changed
+    library is replaced through a rename (a running binary keeps its copy; Windows can rename a loaded DLL).
+    `target/app-dist/` = the binary and its libraries: app.yml's artifact, so release.yml's `bin/<system>/` gets them.
+    cargo's test binaries in `deps/` still use the library path the scripts set. The Python module keeps the
+    .venv's (gone in 15-9).
+  - **Launchers:** the `av` folders are off `DYLD_LIBRARY_PATH`/`LD_LIBRARY_PATH`/`PATH`. dyld looks there first by
+    file name, so they would win over the copies. The tensorflow entries stay until 15-5d. The .bat is 1769 bytes.
+  - **Licence** (Decisions): FFmpeg LGPL-3.0-or-later with x264/x265 GPL-2.0-or-later, so GPL-3.0 together, which
+    the AGPL allows. Linux adds GnuTLS, Nettle, GMP, libunistring, ALSA, oneVPL, libxcb, libXau and libdrm; Windows
+    adds oneVPL, GCC's runtime, winpthreads, libiconv and zlib (read from the wheels). `licenses/ffmpeg/README.md`
+    lists every library with its version, licence and source archive (pyav-ffmpeg's recipe at `cf545d99347e`: its
+    `8.1.2-1` release has since been deleted). FFmpeg's COPYING.LGPLv3 and COPYING.GPLv3 and the permissive
+    libraries' own licence files sit beside it. THIRD-PARTY.md has a new section, and PyAV's FFmpeg is corrected
+    there to LGPL-3.0-or-later.
+  - Checks (macOS): `otool -L` shows only `@rpath/libav*`. A copy of `target/app-dist/` in a temp folder loads all 18
+    FFmpeg libraries it uses from there (`DYLD_PRINT_LIBRARIES`; libavdevice is shipped but not loaded); the binary
+    alone stops with dyld's "Library not loaded" (134). tests/test_update.py: the launchers keep the av folders off
+    the path. The binary-driven pytest files: 78 passed, 2 skipped.
+  - Gate (no library path, Python sides from the cache, NATIVE_JOBS=6): keys 45, cues 75 (suggest 18, loop parts 4),
+    scan 55, analyze 45, mixsep 27, webmedia 120: 389 of 389 identical in 5 min. Linux and Windows run first on
+    CI (15-5d), as does the zip's layout.
+- **Stage 15-5d: the app with no .venv (December 2026).** app-build.sh, app.yml and tests.yml no longer need uv or a
+  .venv; the launchers run the binary with no library path at all.
+  - **Builds:** app-build.sh downloads PyAV 18.1.0's pinned wheel for this system (sha256 checked, and checked to be
+    still the one uv.lock pins) into `target/pyav-18.1.0/<os>/`, and copies FFmpeg from there; macOS's 19 dylibs are
+    byte for byte the .venv's. dsp-rust-mac.sh `app` takes them through `AV_DYLIBS`. Its `env` mode and the
+    tensorflow and av entries of tests.yml's PATH are gone. Windows: Visual Studio's VC++ 2015-2022 runtime
+    (`msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll`, from `$VCToolsRedistDir`) goes into `target/app-dist/`
+    (Decisions). `crates/nets` loads those three from the exe's folder first, by full path, so a different copy
+    already loaded under the same name can't win; for tensorflow-intel's `.pyd` (a checkout's .venv) it also loads
+    the venv's `python311.dll` from `pyvenv.cfg`'s `home`. The `-q` of the scripts' cargo and maturin calls is gone
+    (their logs stayed empty for minutes).
+  - **Launchers:** the tensorflow entries of `DYLD_LIBRARY_PATH`/`LD_LIBRARY_PATH`/`PATH` are gone (the binary finds
+    TF in the data folder, else the .venv). The .command stops on an Intel Mac with a message pointing at 1.5
+    (Decisions: Intel Macs stay on 1.x). The .bat is 1688 bytes.
+  - **`scripts/tf-check.sh`** (app.yml, after the artifact upload, on `target/app-dist/`): a fresh data folder, no
+    .venv (`TRACK_ANALYZER_NO_VENV=1`), no Python to hand a command to; three synthetic 60 s tracks made with Python's
+    standard library; `setup --no-maest` downloads the models and this system's TF, then `analyze` on each. With
+    `wheel` on Linux and Windows the same tracks again with the pinned tensorflow wheel's library (the gates' TF:
+    `libtensorflow_cc.so.2` on Linux; tensorflow-intel's `.pyd` in a fake venv with the runner's Python 3.11 on
+    Windows): the analyze JSON but its timings and the cache's emb and deep rows must be identical, or the job fails
+    (then Windows switches to the `.pyd` with the embeddable python311.dll). macOS's download is the wheel already.
+  - **Fixed in Rust only:** a stalled download (essentia.upf.edu sent nothing for minutes) hung `setup` for good:
+    curl now gets `--speed-limit 1024 --speed-time 30`, so a stall is a timeout `--retry` repeats (bugs.md; the
+    smalls gate's Python side gets the same flags).
+  - Checks (macOS): tf-check.sh on `target/app-dist/`: TF 2.15.0 downloaded (209 MB), analyze 7, 1 and 2 s, 124 and
+    140 BPM read as such, 3 emb and 3 deep rows, no hand-off. Gate with `TRACK_ANALYZER_NO_VENV=1` and the downloaded
+    TF (Python sides from the cache, NATIVE_JOBS=6): smalls 429 of 429; keys 45, cues 75, scan 55, analyze 45,
+    mixsep 27, webmedia 120, suggest 18 of 18; loop parts 3 of 4 (1700 of 1728 per-beat values) with mixsep's
+    Demucs on CoreML's GPU at the same time, 4 of 4 (1728 of 1728) with the cues group alone: CoreML's GPU results
+    can change under load (15-5c's same run was 4 of 4). Open: Demucs on the CPU when results must repeat
+    exactly. tests/test_update.py 35 passed.
+    Linux and Windows: app.yml's first runs (below).

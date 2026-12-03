@@ -1,0 +1,1212 @@
+//! The page's jobs and the update card (docs/RUST.md stage 14-4d): jobs.py's runner (the CLI's own commands in the
+//! background, one at a time, mixes queued; `start` / `stop` / `state`; the log read as it comes, its progress and
+//! stage lines, the marked message a job stops with) and web.py's update routes on update.py's check (the releases
+//! GitHub lists, the channel, the steps after an update, the version to go back to) and restart. A job is this binary
+//! with the same arguments (`DJTA_JOB=1`: its message marked as jobs.py's `__main__` marks it; a command still
+//! Python's goes through `python -m dj_track_analyzer.jobs`), in its own session so Stop (Ctrl-C to the group) reaches
+//! its workers and never the page. Windows: the job is stopped the hard way (no console group to send Ctrl-Break to).
+//! TRACK_ANALYZER_RELEASES (the gate): a folder with each repo's release list, as update._releases_json reads it.
+//! A child of native.rs, next to webread.rs.
+
+use super::webread::{self as wr, obj, s};
+use super::webwrite::{get, pystr, type_name, value_err};
+use super::*;
+use crate::web::{Ctx, Query, py_repr};
+use std::collections::VecDeque;
+use std::io::{BufRead, Read};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::Duration;
+
+type J = Result<Json, Error>;
+type Body = [(String, Json)];
+
+const KEEP_LINES: usize = 3000;
+const ENDED_KEEP: usize = 10;
+/// traktor --undo has no preview; the page asks first
+const NO_DRY_RUN: [&str; 4] = ["traktor_undo", "sync_undo", "copy_undo", "install"];
+/// jobs.TOUCHES_TRAKTOR (= EITHER_APP: each writes to the chosen DJ app): in a container these need "closed" first
+const TOUCHES_TRAKTOR: [&str; 15] = ["names", "names_undo", "sync", "sync_undo", "copy", "copy_undo", "traktor", "traktor_undo",
+    "hype_traktor", "hype_remove", "colors_apply", "colors_recolour", "colors_write_marked", "tempo_load", "tempo_native"];
+/// jobs.STEPS["analyze_mix"]: a mix analysis' stages stand in for [n/total] lines
+const MIX_STEPS: [&str; 6] = ["decoding", "measuring loudness", "running the style model", "moods, instruments",
+    "building the timeline", "checking against the tracklist"];
+
+static PROGRESS: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"^\s*\[(\d+)/(\d+)(?:\s+~(.+?) left)?\]\s*(.*)").unwrap());
+static STAGE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^\[\s*[\d.]+s\] (.+)").unwrap());
+
+fn now() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
+
+fn opt_s(v: Option<String>) -> Json {
+    v.map_or(Json::Null, Json::Str)
+}
+
+/// str(e) of an error (what jobs.py logs): the message without Python's type name.
+fn message(e: &Error) -> String {
+    match e {
+        Error::Py(m) => m.strip_prefix(tk::CONFIRM).and_then(|x| x.split_once('\u{1}')).map(|x| x.1.to_string())
+            .unwrap_or_else(|| m.split_once(": ").map_or(m.clone(), |x| x.1.to_string())),
+        e => format!("{e:?}"),
+    }
+}
+
+// ---- the job table ---------------------------------------------------------------------------------------------------
+
+struct Job {
+    id: i64,
+    action: String,
+    label: String,
+    command: String,
+    dry_run: bool,
+    writes: bool,
+    undo: Option<&'static str>,
+    started: f64,
+    ended: Option<f64>,
+    running: bool,
+    returncode: Option<i64>,
+    lines: VecDeque<String>,
+    dropped: i64,
+    progress: Json,
+    live: Option<String>,
+    result: Json,
+    error: Json,
+    stopping: bool,
+    stage: Option<String>,
+    steps: Vec<String>,
+    /// set when it ends (a key added then, so last in the job's fields)
+    traktor_running: Option<bool>,
+}
+
+impl Job {
+    fn add(&mut self, line: String) {
+        self.lines.push_back(line);
+        if self.lines.len() > KEEP_LINES {
+            self.lines.pop_front();
+            self.dropped += 1;
+        }
+    }
+
+    /// The job's fields in jobs.py's order, without its lines; `ended` as given (state() puts the ended jobs there).
+    fn fields(&self, ended: Json) -> Vec<(String, Json)> {
+        let mut o: Vec<(String, Json)> = vec![
+            ("id".into(), Json::Int(self.id)),
+            ("action".into(), s(&self.action)),
+            ("label".into(), s(&self.label)),
+            ("command".into(), s(&self.command)),
+            ("dry_run".into(), Json::Bool(self.dry_run)),
+            ("writes".into(), Json::Bool(self.writes)),
+            ("undo".into(), self.undo.map_or(Json::Null, s)),
+            ("started".into(), Json::Float(self.started)),
+            ("ended".into(), ended),
+            ("running".into(), Json::Bool(self.running)),
+            ("returncode".into(), self.returncode.map_or(Json::Null, Json::Int)),
+            ("dropped".into(), Json::Int(self.dropped)),
+            ("progress".into(), self.progress.clone()),
+            ("live".into(), opt_s(self.live.clone())),
+            ("result".into(), self.result.clone()),
+            ("error".into(), self.error.clone()),
+            ("stopping".into(), Json::Bool(self.stopping)),
+            ("stage".into(), opt_s(self.stage.clone())),
+            ("steps".into(), Json::List(self.steps.iter().map(s).collect())),
+        ];
+        if let Some(t) = self.traktor_running {
+            o.push(("traktor_running".into(), Json::Bool(t)));
+        }
+        o
+    }
+}
+
+struct Proc {
+    pid: u32,
+    exited: Arc<AtomicBool>,
+}
+
+#[derive(Default)]
+struct Runner {
+    job: Option<Arc<Mutex<Job>>>,
+    proc: Option<Proc>,
+    seq: i64,
+    /// mixes to analyse after the running one: (action, label, args)
+    queue: VecDeque<(String, String, Vec<String>)>,
+    /// the last jobs that ended, without their log (a queued mix starts at once: the page may never see the one before)
+    ended: Vec<Json>,
+}
+
+static RUN: LazyLock<Mutex<Runner>> = LazyLock::new(Default::default);
+
+fn run() -> std::sync::MutexGuard<'static, Runner> {
+    RUN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn lock(j: &Mutex<Job>) -> std::sync::MutexGuard<'_, Job> {
+    j.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn is_busy(r: &Runner) -> bool {
+    r.job.as_ref().is_some_and(|j| lock(j).running) || !r.queue.is_empty()
+}
+
+/// jobs.busy().
+pub fn busy() -> bool {
+    is_busy(&run())
+}
+
+/// web.py's `if jobs.busy(): raise ValueError(f"Busy with: {label}. {tail}")`.
+pub fn refuse_busy(tail: &str) -> Result<(), Error> {
+    let r = run();
+    if !is_busy(&r) {
+        return Ok(());
+    }
+    let label = r.job.as_ref().map(|j| lock(j).label.clone()).unwrap_or_default();
+    value_err(format!("Busy with: {label}. {tail}"))
+}
+
+/// web.py's `if jobs.busy(): raise SystemExit(f"A job is running: wait for it (or stop it) before {what}.")`.
+pub fn refuse_busy_exit(what: &str) -> Result<(), Error> {
+    if busy() {
+        return tk::exit(format!("A job is running: wait for it (or stop it) before {what}."));
+    }
+    Ok(())
+}
+
+/// jobs.state(since): the running or last job, with its log lines from line number `since` on.
+fn state(since: i64) -> Json {
+    let r = run();
+    let Some(j) = r.job.clone() else { return obj(vec![("job", Json::Null)]) };
+    let j = lock(&j);
+    let first = j.dropped;
+    let from = (since - first).max(0) as usize;
+    let mut o = j.fields(Json::List(r.ended.clone()));
+    let at = o.iter().position(|(k, _)| k == "steps").map_or(o.len(), |i| i + 1 + j.traktor_running.is_some() as usize);
+    o.insert(at, ("queued".into(), Json::List(r.queue.iter().map(|q| s(&q.1)).collect())));
+    o.push(("line_from".into(), Json::Int(since.max(first))));
+    o.push(("line_to".into(), Json::Int(first + j.lines.len() as i64)));
+    o.push(("lines".into(), Json::List(j.lines.iter().skip(from).map(s).collect())));
+    o.push(("elapsed".into(), Json::Float(j.ended.unwrap_or_else(now) - j.started)));
+    o.push(("last".into(), j.lines.iter().rev().map(|l| l.trim()).find(|l| !l.is_empty()).map_or(Json::Null, s)));
+    obj(vec![("job", Json::Object(o))])
+}
+
+/// int(x) of a float, with Python's errors.
+fn py_int_of_float(x: f64) -> Result<i64, Error> {
+    if x.is_nan() {
+        return Err(Error::Py("ValueError: cannot convert float NaN to integer".into()));
+    }
+    if x.is_infinite() {
+        return Err(Error::Py("OverflowError: cannot convert float infinity to integer".into()));
+    }
+    Ok(x.trunc() as i64)
+}
+
+/// GET /api/jobs: jobs.state(int(num(q, "since", 0))).
+pub fn jobs_state(_: &Ctx, q: &Query) -> J {
+    let since = py_int_of_float(q.num("since", Some(0.0))?.unwrap_or(0.0))?;
+    Ok(state(since))
+}
+
+// ---- starting a job --------------------------------------------------------------------------------------------------
+
+fn tool(name: &str) -> Option<String> {
+    library::clipcore::find_tool(name, &library::clipcore::tool_dirs(&host::home()))
+}
+
+/// jobs.BREW and jobs.WINGET.
+fn brew_winget() -> (Option<String>, Option<String>) {
+    (tool("brew"), if cfg!(windows) { tool("winget") } else { None })
+}
+
+/// library.running_state(): the chosen DJ app's.
+fn app_running() -> Result<Option<bool>, Error> {
+    Ok(if tk::app()? == "rekordbox" { rbsync::running() } else { tk::running_state() })
+}
+
+/// POST /api/jobs/start: web.start_job(b): jobs.start(action, options, dry_run).
+pub fn start_job(c: &Ctx, b: &Body) -> J {
+    let action = pystr(wr::body(b, "action")?);
+    let options = match get(b, "options") {
+        Some(v) if v.truthy() => v.clone(),
+        _ => Json::Object(vec![]),
+    };
+    let dry = get(b, "dry_run").is_some_and(|v| v.truthy());
+    start(&action, &options, dry, c)
+}
+
+/// `{**options, "file": f}`.
+fn with_file(options: &Json, f: &Json) -> Json {
+    let Json::Object(o) = options else { return options.clone() };
+    let mut o = o.clone();
+    match o.iter_mut().find(|(k, _)| k == "file") {
+        Some(x) => x.1 = f.clone(),
+        None => o.push(("file".into(), f.clone())),
+    }
+    Json::Object(o)
+}
+
+/// jobs.start(action, options, dry_run): analyze_mix takes several recordings (`files`): the first runs now, the rest
+/// one after another; a mix asked for while another is analysed waits its turn too.
+fn start(action: &str, options: &Json, dry_run: bool, c: &Ctx) -> J {
+    let Some(&(_, label, writes)) = library::jobs::ACTIONS.iter().find(|a| a.0 == action) else {
+        return value_err(format!("unknown action {}", py_repr(action)));
+    };
+    let label = wr::action_label(action, label)?;
+    let (brew, winget) = brew_winget();
+    let ctx = library::jobs::Ctx {
+        app_name: wr::dj_name()?.into(),
+        brew: brew.clone(),
+        winget,
+        audio_exts: { let mut e: Vec<String> = crate::media::AUDIO_EXTS.iter().map(|x| x.to_string()).collect(); e.sort(); e },
+        mix_dir: c.dirs.first().map(|d| d.display().to_string()).unwrap_or_default(),
+        hints: if brew.is_some() { vec![] } else {
+            ["ffmpeg", "rubberband"].iter().map(|t| (t.to_string(), library::clipcore::install_hint(t))).collect()
+        },
+    };
+    let build = |o: &Json| library::jobs::build(action, o, &ctx);
+    let files = match options {
+        Json::Object(o) if action == "analyze_mix" => match o.iter().rev().find(|(k, _)| k == "files") {
+            Some((_, Json::List(l))) => Some(l.clone()),
+            _ => None,
+        },
+        Json::Object(_) => None,
+        o if action == "analyze_mix" => {
+            return Err(Error::Py(format!("AttributeError: '{}' object has no attribute 'get'", type_name(o))));
+        }
+        _ => None,
+    };
+    let runs = match &files {
+        Some(l) => l.iter().map(|f| build(&with_file(options, f))).collect::<Result<Vec<_>, _>>()?,
+        None => vec![build(options)?],
+    };
+    if runs.is_empty() {
+        return value_err("Pick a recording");
+    }
+    let mut runs: Vec<(String, Vec<String>)> = if action == "analyze_mix" {
+        runs.into_iter().map(|a| (format!("Analysing {}", library::pathpy::name(&a[1], cfg!(windows)).unwrap_or_default()), a)).collect()
+    } else {
+        vec![(label.clone(), runs.into_iter().next().unwrap())]
+    };
+    if dry_run {
+        if !writes || NO_DRY_RUN.contains(&action) {
+            return value_err(format!("{label} has no preview"));
+        }
+        runs[0].1.push("--dry-run".into());
+    }
+    {
+        let mut r = run();
+        if is_busy(&r) {
+            let (job_action, now) = {
+                let j = lock(r.job.as_ref().unwrap());
+                let now = if j.running { j.label.clone() } else { r.queue.front().map(|q| q.1.clone()).unwrap_or_default() };
+                (j.action.clone(), now)
+            };
+            if action != "analyze_mix" || job_action != "analyze_mix" {
+                return value_err(format!("Busy with: {now}. Wait for it or stop it first."));
+            }
+            host::log(&format!("Job queued: {}", runs.iter().map(|x| x.0.as_str()).collect::<Vec<_>>().join(", ")));
+            r.queue.extend(runs.into_iter().map(|(lb, a)| (action.to_string(), lb, a)));
+            drop(r);
+            return Ok(state(0));
+        }
+        let mut it = runs.into_iter();
+        let (lb, args) = it.next().unwrap();
+        r.queue.extend(it.map(|(lb, a)| (action.to_string(), lb, a)));
+        launch(&mut r, action, lb, args, dry_run)?;
+    }
+    Ok(state(0))
+}
+
+/// Start the job's process (holding RUN, nothing running): jobs._launch.
+fn launch(r: &mut Runner, action: &str, label: String, args: Vec<String>, dry_run: bool) -> Result<(), Error> {
+    let writes = library::jobs::ACTIONS.iter().find(|a| a.0 == action).is_some_and(|a| a.2);
+    let (brew, winget) = brew_winget();
+    let tool_job = args.first().is_some_and(|a| Some(a) == brew.as_ref() || Some(a) == winget.as_ref());
+    let mut cmd = if tool_job {
+        let mut c = std::process::Command::new(&args[0]);
+        c.args(&args[1..]);
+        c
+    } else {
+        let mut c = std::process::Command::new(std::env::current_exe()?);
+        c.args(&args).env(host::JOB_ENV, "1");
+        c
+    };
+    // Windows: the job's output and files in UTF-8, as read here (not the ANSI code page)
+    cmd.env("PYTHONUNBUFFERED", "1").env("HOMEBREW_NO_AUTO_UPDATE", "1").env("PYTHONUTF8", "1");
+    if TOUCHES_TRAKTOR.contains(&action) && !dry_run && app_running()?.is_none() {
+        // ask the page now, not the job later
+        if tk::app()? == "rekordbox" { rbsync::check_closed(false, "these changes")? } else { tk::check_closed(false, "these changes")? }
+        cmd.env("TRACK_ANALYZER_TRAKTOR_CLOSED", "1");
+    }
+    cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped())
+        .current_dir(host::project());
+    #[cfg(unix)]
+    unsafe {
+        use std::os::unix::process::CommandExt;
+        cmd.pre_exec(|| {
+            libc::setsid(); // its own session and group: a stop reaches its workers, never the page
+            Ok(())
+        });
+    }
+    // started before the job is recorded: one that can't start never leaves the page busy (docs/notes/bugs.md)
+    let mut child = cmd.spawn()?;
+    r.seq += 1;
+    let job = Arc::new(Mutex::new(Job {
+        id: r.seq, action: action.into(), label, command: library::jobs::command_line(&args, brew.as_deref(), winget.as_deref()),
+        dry_run, writes, undo: wr::UNDO.iter().find(|u| u.0 == action).map(|u| u.1), started: now(), ended: None,
+        running: true, returncode: None, lines: VecDeque::new(), dropped: 0, progress: Json::Null, live: None,
+        result: Json::Null, error: Json::Null, stopping: false, stage: None,
+        steps: if action == "analyze_mix" {
+            MIX_STEPS.iter().filter(|x| args.iter().any(|a| a == "--tracklist") || !x.contains("tracklist")).map(|x| x.to_string()).collect()
+        } else { vec![] },
+        traktor_running: None,
+    }));
+    let exited = Arc::new(AtomicBool::new(false));
+    r.job = Some(job.clone());
+    r.proc = Some(Proc { pid: child.id(), exited: exited.clone() });
+    let out = Arc::new(Mutex::new(String::new()));
+    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+    let err = child.stderr.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let (j1, t1) = (job.clone(), done_tx.clone());
+    std::thread::spawn(move || {
+        read_err(&j1, err);
+        let _ = t1.send(());
+    });
+    let (j2, o2) = (job.clone(), out.clone());
+    std::thread::spawn(move || {
+        read_out(&j2, stdout, &o2, tool_job);
+        let _ = done_tx.send(());
+    });
+    let cmd_line = lock(&job).command.clone();
+    std::thread::spawn(move || wait(job, child, out, done_rx, exited));
+    host::log(&format!("Job started: {cmd_line}"));
+    Ok(())
+}
+
+/// jobs._read_err: log lines; a line that ends in a carriage return (curl's download meter) is shown as `live` until
+/// replaced; the marked line is the job's error; [n/total] lines and analyze_file's stages are its progress.
+fn read_err(job: &Mutex<Job>, mut err: impl Read) {
+    let mut buf: Vec<u8> = vec![];
+    let mut after_cr = false;
+    let mut chunk = vec![0u8; 65536];
+    loop {
+        let n = match err.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => n,
+        };
+        buf.extend_from_slice(&chunk[..n]);
+        while let Some(i) = buf.iter().position(|&b| b == b'\r' || b == b'\n') {
+            let cr = buf[i] == b'\r';
+            let line = String::from_utf8_lossy(&buf[..i]).into_owned();
+            buf.drain(..=i);
+            take_line(&mut lock(job), line, cr, after_cr);
+            after_cr = cr;
+        }
+    }
+    if !buf.trim_ascii().is_empty() {
+        lock(job).add(String::from_utf8_lossy(&buf).into_owned());
+    }
+}
+
+fn take_line(j: &mut Job, line: String, cr: bool, after_cr: bool) {
+    if cr {
+        let t = line.trim();
+        if !t.is_empty() {
+            j.live = Some(t.to_string());
+        }
+        return;
+    }
+    if after_cr && line.is_empty() {
+        return; // the newline after a meter's last update
+    }
+    j.live = None;
+    // the mark can follow a meter that ended without a newline
+    let (line, err) = match line.find(host::ERROR_MARK) {
+        Some(i) => (line[..i].to_string(), line[i + host::ERROR_MARK.len()..].to_string()),
+        None => (line, String::new()),
+    };
+    if !err.is_empty()
+        && let Ok(v) = pyjson::loads(&err)
+    {
+        j.error = v;
+    }
+    if let Some(m) = PROGRESS.captures(&line) {
+        let int = |k| m.get(k).and_then(|x| x.as_str().parse::<i64>().ok()).map_or(Json::Null, Json::Int);
+        let what = m.get(4).map_or(String::new(), |x| x.as_str().split_whitespace().collect::<Vec<_>>().join(" "));
+        j.progress = obj(vec![("done", int(1)), ("total", int(2)), ("eta", m.get(3).map_or(Json::Null, |x| s(x.as_str()))),
+                              ("what", if what.is_empty() { Json::Null } else { s(what) })]);
+    } else if let Some(m) = STAGE.captures(&line) {
+        let stage = m[1].to_string();
+        if let Some(i) = j.steps.iter().position(|x| stage.starts_with(x.as_str())) {
+            j.progress = obj(vec![("done", Json::Int(i as i64)), ("total", Json::Int(j.steps.len() as i64)), ("eta", Json::Null),
+                                  ("steps", Json::Bool(true))]);
+        }
+        j.stage = Some(stage);
+    }
+    if !line.is_empty() || err.is_empty() {
+        j.add(line);
+    }
+}
+
+/// jobs._read_out: the CLI prints its JSON result on stdout; another program's (brew's) output is just more log.
+fn read_out(job: &Mutex<Job>, stdout: impl Read, out: &Mutex<String>, text: bool) {
+    let mut rd = std::io::BufReader::new(stdout);
+    let mut raw = vec![];
+    loop {
+        raw.clear();
+        match rd.read_until(b'\n', &mut raw) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        let line = String::from_utf8_lossy(&raw).into_owned();
+        if text {
+            lock(job).add(line.trim_end_matches(['\r', '\n']).to_string());
+        } else {
+            out.lock().unwrap_or_else(|e| e.into_inner()).push_str(&line);
+        }
+    }
+}
+
+/// jobs._wait: the job's end, its result and error, the after-job refresh, then the next queued mix.
+fn wait(job: Arc<Mutex<Job>>, mut child: std::process::Child, out: Arc<Mutex<String>>, readers: std::sync::mpsc::Receiver<()>,
+        exited: Arc<AtomicBool>) {
+    let status = child.wait();
+    exited.store(true, Ordering::SeqCst);
+    for _ in 0..2 {
+        let _ = readers.recv_timeout(Duration::from_secs(5));
+    }
+    let rc: i64 = match &status {
+        Ok(st) => st.code().map(i64::from).unwrap_or_else(|| {
+            #[cfg(unix)]
+            {
+                use std::os::unix::process::ExitStatusExt;
+                -(st.signal().unwrap_or(0) as i64)
+            }
+            #[cfg(not(unix))]
+            1
+        }),
+        Err(_) => 1,
+    };
+    let text = out.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let (ended_row, j_snapshot) = {
+        let mut j = lock(&job);
+        if let Some(i) = text.find('{')
+            && let Ok(v) = pyjson::raw_decode(&text[i..])
+        {
+            j.result = v;
+        }
+        if rc != 0 && !j.error.truthy() {
+            j.error = s(if j.stopping {
+                "Stopped.".to_string()
+            } else {
+                j.lines.iter().rev().find(|l| !l.trim().is_empty()).cloned().unwrap_or_else(|| format!("Ended with exit code {rc}"))
+            });
+        }
+        j.returncode = Some(rc);
+        j.ended = Some(now());
+        j.running = false;
+        j.live = None;
+        j.traktor_running = Some(app_running().ok().flatten() == Some(true));
+        let err = if rc == 0 { "ok".to_string() } else { wr::py_str(&j.error) };
+        host::log(&format!("Job ended ({err}): {}", j.command));
+        let mut row: Vec<(String, Json)> = j.fields(Json::Null).into_iter()
+            .filter(|(k, _)| ["id", "action", "label", "command", "dry_run", "writes", "undo", "returncode", "error", "traktor_running"].contains(&k.as_str()))
+            .collect();
+        row.push(("running".into(), Json::Bool(false)));
+        row.push(("elapsed".into(), Json::Float(j.ended.unwrap() - j.started)));
+        (Json::Object(row), (j.action.clone(), j.dry_run, j.command.clone()))
+    };
+    {
+        let mut r = run();
+        r.ended.push(ended_row);
+        let n = r.ended.len();
+        if n > ENDED_KEEP {
+            r.ended.drain(..n - ENDED_KEEP);
+        }
+    }
+    after_job(&j_snapshot.0, j_snapshot.1, &j_snapshot.2);
+    // the next queued mix, also after one failed; Stop empties the queue
+    let mut r = run();
+    while !r.queue.is_empty() && !r.job.as_ref().is_some_and(|j| lock(j).running) {
+        let (action, label, args) = r.queue.pop_front().unwrap();
+        if let Err(e) = launch(&mut r, &action, label.clone(), args, false) {
+            // e.g. the recording was moved meanwhile: on to the next
+            host::log(&format!("  queued job didn't start ({label}): {}", message(&e)));
+        }
+    }
+}
+
+/// web._after_job: a job may have changed the collection, the scans or the models: read them again next time.
+fn after_job(action: &str, dry_run: bool, command: &str) {
+    webmedia::forget_waves();
+    if action == "analyze_mix" {
+        let uploads = host::home().join("uploads");
+        // the copy of a dropped mix, analysed now (not one being uploaded for the next run)
+        if shlex_split(command).iter().any(|a| Path::new(a).parent() == Some(uploads.as_path())) {
+            webmedia::clear_uploads();
+        }
+    }
+    if action == "cues_train" && !dry_run {
+        // a new cue model: count the proposed corrections now, not when the Tracks tab is next opened
+        std::thread::spawn(wr::correction_counts_start);
+    }
+}
+
+/// shlex.split of command_line's own quoting (plain words and '…' with '"'"' inside).
+fn shlex_split(line: &str) -> Vec<String> {
+    let mut out = vec![];
+    let mut cur = String::new();
+    let mut any = false;
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' => {
+                any = true;
+                for d in chars.by_ref() {
+                    if d == '\'' { break; }
+                    cur.push(d);
+                }
+            }
+            '"' => {
+                any = true;
+                while let Some(d) = chars.next() {
+                    match d {
+                        '"' => break,
+                        '\\' => if let Some(e) = chars.next() { if !matches!(e, '"' | '\\' | '$' | '`') { cur.push('\\') } cur.push(e) },
+                        _ => cur.push(d),
+                    }
+                }
+            }
+            c if c.is_whitespace() => {
+                if any || !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                    any = false;
+                }
+            }
+            c => cur.push(c),
+        }
+    }
+    if any || !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+// ---- stopping ------------------------------------------------------------------------------------------------------------
+
+#[cfg(unix)]
+fn signal_group(pid: u32, sig: libc::c_int) -> bool {
+    unsafe { libc::killpg(pid as libc::pid_t, sig) == 0 }
+}
+
+/// Ctrl-C for the job's group (false: it's gone). Windows: the job and every process it started, at once.
+fn interrupt(pid: u32) -> bool {
+    #[cfg(unix)]
+    {
+        signal_group(pid, libc::SIGINT)
+    }
+    #[cfg(not(unix))]
+    {
+        kill(pid);
+        true
+    }
+}
+
+/// Harder: SIGTERM to the group.
+fn kill(pid: u32) {
+    #[cfg(unix)]
+    signal_group(pid, libc::SIGTERM);
+    #[cfg(not(unix))]
+    let _ = std::process::Command::new("taskkill").args(["/T", "/F", "/PID", &pid.to_string()]).output();
+}
+
+/// POST /api/jobs/stop: jobs.stop(): Ctrl-C for the job (scans save what they have); harder after 20 s.
+pub fn stop_job(_: &Ctx, _: &Body) -> J {
+    let target = {
+        let mut r = run();
+        r.queue.clear();
+        match (&r.proc, &r.job) {
+            (Some(p), Some(j)) if lock(j).running => Some((p.pid, p.exited.clone(), j.clone())),
+            _ => None,
+        }
+    };
+    let Some((pid, exited, job)) = target else { return Ok(state(0)) };
+    lock(&job).stopping = true;
+    if !interrupt(pid) {
+        return Ok(state(0));
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(20));
+        if !exited.load(Ordering::SeqCst) {
+            kill(pid);
+        }
+    });
+    Ok(state(0))
+}
+
+/// jobs.stop_on_exit(): when the server stops, its job stops as Ctrl-C would (it's resumable), not left running unseen.
+pub fn stop_on_exit() {
+    let p = run().proc.as_ref().map(|p| (p.pid, p.exited.clone()));
+    if let Some((pid, exited)) = p
+        && !exited.load(Ordering::SeqCst)
+        && interrupt(pid)
+    {
+        for _ in 0..150 {
+            if exited.load(Ordering::SeqCst) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+// ---- update.py: is a newer release out ---------------------------------------------------------------------------------
+
+/// The repo is being renamed: asked in this order, the first that answers wins.
+const REPOS: [&str; 2] = ["puppi3-music/puppi3s-dj-tools", "puppi3-music/puppi3s-track-analyzer"];
+const CHANNELS: [&str; 2] = ["stable", "dev"];
+const DEV_TAG: &str = "dev";
+const FIRST_SEEN: &str = "1.0.1";
+/// update.AFTER: version → the steps a release needs after updating to it
+const AFTER: [(&str, &[&str]); 2] = [("1.3.0", &["regenre"]), ("1.4.1", &["regenre"])];
+pub(crate) const STEPS: [(&str, &str); 4] = [
+    ("models", "Download the new analysis models"),
+    ("regenre", "Work out the genres again (the genre list changed; seconds)"),
+    ("rescan", "Analyse every track again (the analysis changed; about half an hour per 500 tracks)"),
+    ("train", "Update the training of your colour scale"),
+];
+/// The launchers start the page again when it stops with this.
+pub const RESTART_CODE: u8 = 75;
+const UPDATE_EVERY: f64 = 6.0 * 3600.0;
+
+/// update.RELEASES_PAGE: the repo that last answered.
+static RELEASES_PAGE: LazyLock<Mutex<String>> = LazyLock::new(|| Mutex::new(format!("https://github.com/{}/releases", REPOS[0])));
+/// web._update_cache: (when, update.check()'s answer)
+static UPDATE_CACHE: Mutex<(f64, Option<Json>)> = Mutex::new((0.0, None));
+
+fn page() -> String {
+    RELEASES_PAGE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+pub(crate) fn version_key(v: &str) -> [u128; 3] {
+    static NUM: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"\d+").unwrap());
+    let mut k = [0u128; 3];
+    for (i, m) in NUM.find_iter(v).take(3).enumerate() {
+        k[i] = m.as_str().parse().unwrap_or(u128::MAX);
+    }
+    k
+}
+
+fn setting(k: &str) -> Result<Option<Json>, Error> {
+    bundle::setting(k)
+}
+
+fn save_setting(k: &str, v: Option<Json>) -> Result<(), Error> {
+    store::settings::save(&tk::settings(), k, v).map_err(|e| Error::Unsupported(format!("{e:?}")))
+}
+
+/// update.channel(): 'stable' (the default) or 'dev'.
+pub(crate) fn channel() -> Result<String, Error> {
+    Ok(match setting("update_channel")? {
+        Some(Json::Str(c)) if CHANNELS.contains(&c.as_str()) => c,
+        _ => "stable".into(),
+    })
+}
+
+/// update.APP: the app folder (TRACK_ANALYZER_APP, the native gate's stand-in app, else the project).
+pub(crate) fn app_dir() -> PathBuf {
+    match std::env::var_os("TRACK_ANALYZER_APP") {
+        Some(a) if !a.is_empty() => PathBuf::from(a),
+        _ => host::project(),
+    }
+}
+
+/// update.installed_commit(): the commit a dev build was made from (its COMMIT file).
+pub(crate) fn installed_commit() -> Option<String> {
+    let t = std::fs::read(app_dir().join("COMMIT")).ok()?;
+    let sha = String::from_utf8(t).ok()?.trim().to_lowercase();
+    (sha.len() >= 7 && sha.len() <= 40 && sha.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))).then_some(sha)
+}
+
+/// update.installed_version().
+pub(crate) fn installed_version() -> Result<String, Error> {
+    static V: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r#"(?m)^version\s*=\s*"([^"]+)""#).unwrap());
+    let text = super::appcmds::read_text(&app_dir().join("pyproject.toml"))?;
+    match V.captures(&text) {
+        Some(m) => Ok(m[1].to_string()),
+        None => tk::exit("Can't tell which version this is: pyproject.toml has no version."),
+    }
+}
+
+/// shutil.which(name).
+pub(crate) fn which(name: &str) -> Option<PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|p| {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            p.is_file() && p.metadata().is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+        }
+        #[cfg(not(unix))]
+        p.is_file()
+    })
+}
+
+/// update.install_kind(): 'git' (a clone) or 'zip' (a release zip, unpacked).
+pub(crate) fn install_kind() -> &'static str {
+    let app = app_dir();
+    if [Some(app.as_path()), app.parent()].into_iter().flatten().any(|d| d.join(".git").exists()) && which("git").is_some() {
+        return "git";
+    }
+    "zip"
+}
+
+/// update._git(app, *args, check=False): its output, stripped; never asking for a password.
+fn git(args: &[&str]) -> String {
+    let out = std::process::Command::new("git").arg("-C").arg(app_dir()).args(args)
+        .env("GIT_TERMINAL_PROMPT", "0").env("GIT_ASKPASS", "").env("SSH_ASKPASS", "")
+        .env("GIT_SSH_COMMAND", std::env::var("GIT_SSH_COMMAND").unwrap_or_else(|_| "ssh -o BatchMode=yes".into()))
+        .stdin(std::process::Stdio::null()).output();
+    out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
+}
+
+/// update._git_blocker(app): why `git pull` isn't safe here, or None.
+pub(crate) fn git_blocker() -> Option<String> {
+    let branch = git(&["rev-parse", "--abbrev-ref", "HEAD"]);
+    if branch != "main" {
+        return Some(format!("This clone is on branch {}, not main: switch to main (or pull) yourself.",
+                            if branch.is_empty() { "?" } else { &branch }));
+    }
+    if !git(&["status", "--porcelain", "--untracked-files=no"]).is_empty() {
+        return Some("This clone has changes of its own: commit or stash them, then update (or git pull yourself).".into());
+    }
+    None
+}
+
+/// update._releases_json(repo): GitHub's release list (curl, as update._get falls back to), or the gate's file.
+fn releases_json(repo: &str) -> Result<Vec<u8>, Error> {
+    if let Ok(dir) = std::env::var("TRACK_ANALYZER_RELEASES")
+        && !dir.is_empty()
+    {
+        let p = Path::new(&dir).join(format!("{}.json", repo.replace('/', "__")));
+        return std::fs::read(&p).map_err(|e| Error::Py(format!("{}: {}", crate::web::io_type(&e), super::clips::os_text(&e, &p.display().to_string(), None))));
+    }
+    let url = format!("https://api.github.com/repos/{repo}/releases?per_page=100");
+    let out = std::process::Command::new("curl")
+        .args(["-fsSL", "--max-time", "15", "-H", "User-Agent: puppi3s-track-analyzer", "-H", "Accept: application/vnd.github+json", &url])
+        .stdin(std::process::Stdio::null()).output()
+        .map_err(|e| Error::Py(format!("OSError: couldn't reach GitHub ({e})")))?;
+    if !out.status.success() {
+        return Err(Error::Py(format!("OSError: couldn't reach GitHub (curl exit {})", out.status.code().unwrap_or(-1))));
+    }
+    Ok(out.stdout)
+}
+
+pub(crate) fn field<'a>(r: &'a Json, k: &str) -> Option<&'a Json> {
+    match r {
+        Json::Object(o) => o.iter().rev().find(|(n, _)| n == k).map(|(_, v)| v),
+        _ => None,
+    }
+}
+
+/// `r.get(k) or ""` for a text field (another kind of value: Python's own errors, not followed here).
+fn text_of(r: &Json, k: &str) -> Result<String, Error> {
+    match field(r, k) {
+        None => Ok(String::new()),
+        Some(v) if !v.truthy() => Ok(String::new()),
+        Some(Json::Str(x)) => Ok(x.clone()),
+        Some(_) => Err(Error::Unsupported(format!("a release's {k} that isn't text"))),
+    }
+}
+
+fn date10(r: &Json) -> Result<Json, Error> {
+    Ok(s(text_of(r, "published_at")?.chars().take(10).collect::<String>()))
+}
+
+/// update._asset(r): the release's zip.
+fn asset(r: &Json) -> Result<Json, Error> {
+    let assets = match field(r, "assets") {
+        Some(Json::List(l)) => l.clone(),
+        Some(v) if v.truthy() => return Err(Error::Unsupported("assets that aren't a list".into())),
+        _ => vec![],
+    };
+    let mut zips = vec![];
+    for a in &assets {
+        let Json::Object(_) = a else { return Err(Error::Py(format!("AttributeError: '{}' object has no attribute 'get'", type_name(a)))) };
+        match field(a, "name") {
+            None => {}
+            Some(Json::Str(n)) => if n.ends_with(".zip") { zips.push(a) },
+            Some(_) => return Err(Error::Unsupported("an asset name that isn't text".into())),
+        }
+    }
+    let Some(z) = zips.first() else { return Ok(Json::Null) };
+    let url = field(z, "browser_download_url").cloned().ok_or_else(|| Error::Py("KeyError: 'browser_download_url'".into()))?;
+    let digest = text_of(z, "digest")?;
+    let sha = digest.strip_prefix("sha256:").unwrap_or(&digest).to_string();
+    Ok(obj(vec![("name", field(z, "name").cloned().unwrap()), ("url", url), ("size", field(z, "size").cloned().unwrap_or(Json::Null)),
+                ("sha256", if sha.is_empty() { Json::Null } else { s(sha) })]))
+}
+
+fn is_sha(x: &str) -> bool {
+    (7..=40).contains(&x.len()) && x.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// update._dev_entry(r): the `dev` prerelease as a release.
+fn dev_entry(r: &Json) -> Result<Option<Json>, Error> {
+    static COMMIT: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?mi)^Commit:\s*([0-9a-f]{7,40})\s*$").unwrap());
+    static BASE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?m)^Based on:\s*v(\d+(?:\.\d+)*)").unwrap());
+    let notes = text_of(r, "body")?;
+    let sha = match COMMIT.captures(&notes) {
+        Some(m) => m[1].to_string(),
+        None => text_of(r, "target_commitish")?,
+    }.to_lowercase();
+    if !is_sha(&sha) {
+        return Ok(None); // a target like "main" says nothing about what's in the zip
+    }
+    let version = BASE.captures(&notes).map_or("0".to_string(), |m| m[1].to_string());
+    Ok(Some(obj(vec![("version", s(version)), ("tag", s(DEV_TAG)), ("dev", Json::Bool(true)), ("commit", s(&sha)),
+                     ("label", s(format!("dev {}", &sha[..7]))), ("notes", s(notes)), ("url", field(r, "html_url").cloned().unwrap_or(Json::Null)),
+                     ("published", date10(r)?), ("zip", asset(r)?)])))
+}
+
+pub(crate) fn jstr(v: &Json, k: &str) -> String {
+    match field(v, k) {
+        Some(Json::Str(x)) => x.clone(),
+        _ => String::new(),
+    }
+}
+
+/// update.releases(dev): the app's releases (tags v…), newest first; with `dev`, the dev build at the end.
+pub(crate) fn releases(dev: bool) -> Result<Vec<Json>, Error> {
+    static TAG: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^v\d+(\.\d+)*$").unwrap());
+    let mut last: Option<Error> = None;
+    let mut data = None;
+    for repo in REPOS {
+        let got = releases_json(repo).and_then(|b| {
+            let t = String::from_utf8(b).map_err(|e| Error::Py(format!("ValueError: {e}")))?;
+            let v = pyjson::loads(&t).map_err(|e| Error::Py(format!("ValueError: {e}")))?;
+            match v {
+                Json::List(l) => Ok(l),
+                Json::Object(_) => Err(Error::Py(format!("ValueError: GitHub answered: {}", field(&v, "message").map_or("None".into(), wr::py_str)))),
+                other => Err(Error::Py(format!("ValueError: GitHub answered: {}", super::webwrite::pyrepr(&other)))),
+            }
+        });
+        match got {
+            Ok(l) => {
+                *RELEASES_PAGE.lock().unwrap_or_else(|e| e.into_inner()) = format!("https://github.com/{repo}/releases");
+                data = Some(l);
+                break;
+            }
+            Err(e) => last = Some(e),
+        }
+    }
+    let Some(data) = data else { return Err(last.unwrap()) };
+    let (mut out, mut extra) = (vec![], vec![]);
+    for r in &data {
+        let Json::Object(_) = r else { return Err(Error::Py(format!("AttributeError: '{}' object has no attribute 'get'", type_name(r)))) };
+        let tag = text_of(r, "tag_name")?;
+        if field(r, "draft").is_some_and(Json::truthy) {
+            continue;
+        }
+        if dev && tag == DEV_TAG && extra.is_empty() {
+            extra = dev_entry(r)?.into_iter().collect();
+        }
+        if field(r, "prerelease").is_some_and(Json::truthy) || !TAG.is_match(&tag) {
+            continue;
+        }
+        out.push(obj(vec![("version", s(&tag[1..])), ("tag", s(&tag)), ("label", s(&tag[1..])), ("notes", s(text_of(r, "body")?)),
+                          ("url", field(r, "html_url").cloned().unwrap_or(Json::Null)), ("published", date10(r)?), ("zip", asset(r)?)]));
+    }
+    out.sort_by_key(|r| std::cmp::Reverse(version_key(&jstr(r, "version"))));
+    out.extend(extra);
+    Ok(out)
+}
+
+/// update.pick(rel, now, commit, chan): (the release to install or None, the releases whose notes to show).
+fn pick(rel: &[Json], now: &str, commit: Option<&str>, chan: &str) -> (Option<Json>, Vec<Json>) {
+    let is_dev = |r: &&Json| field(r, "dev").is_some_and(Json::truthy);
+    let stable: Vec<&Json> = rel.iter().filter(|r| !is_dev(r)).collect();
+    let newer: Vec<Json> = stable.iter().filter(|r| version_key(&jstr(r, "version")) > version_key(now)).map(|r| (*r).clone()).collect();
+    let dev = if chan == "dev" { rel.iter().find(is_dev) } else { None };
+    if let Some(d) = dev
+        && jstr(d, "commit") != commit.unwrap_or("")
+        && version_key(&jstr(d, "version")) >= version_key(now)
+        && !stable.first().is_some_and(|s0| version_key(&jstr(s0, "version")) > version_key(&jstr(d, "version")))
+    {
+        return (Some(d.clone()), vec![d.clone()]);
+    }
+    (newer.first().cloned(), newer)
+}
+
+/// `r.get("label") or r["version"]`.
+fn label_of(r: &Json) -> Json {
+    match field(r, "label") {
+        Some(v) if v.truthy() => v.clone(),
+        _ => field(r, "version").cloned().unwrap_or(Json::Null),
+    }
+}
+
+/// update.check(): what's installed, the newest release, whether it's newer, its notes, and whether this install can
+/// update itself (or why not).
+pub(crate) fn check() -> J {
+    let (now, commit, kind, chan) = (installed_version()?, installed_commit(), install_kind(), channel()?);
+    let mut st: Vec<(String, Json)> = vec![("installed".into(), s(&now)), ("commit".into(), opt_s(commit.clone())),
+        ("channel".into(), s(&chan)), ("kind".into(), s(kind)), ("checked".into(), s(crate::web::local_now())), ("page".into(), s(page()))];
+    let rel = releases(chan == "dev")?;
+    if rel.is_empty() {
+        st.push(("latest".into(), Json::Null));
+        st.push(("newer".into(), Json::Bool(false)));
+        return Ok(Json::Object(st));
+    }
+    let (target, shown) = pick(&rel, &now, commit.as_deref(), &chan);
+    let newest = target.clone().unwrap_or_else(|| rel[0].clone());
+    let f = |k: &str| field(&newest, k).cloned().unwrap_or(Json::Null);
+    st.extend([("latest".into(), label_of(&newest)), ("newer".into(), Json::Bool(target.is_some())), ("url".into(), f("url")),
+               ("published".into(), f("published")), ("target".into(), target.clone().unwrap_or(Json::Null)),
+               ("notes".into(), Json::List(shown.iter().map(|r| obj(vec![("version", label_of(r)),
+                   ("notes", field(r, "notes").cloned().unwrap_or(Json::Null)), ("url", field(r, "url").cloned().unwrap_or(Json::Null))])).collect()))]);
+    let why: Option<String> = match kind {
+        "git" => git_blocker(),
+        _ => target.as_ref().filter(|t| !field(t, "zip").is_some_and(Json::truthy))
+            .map(|t| format!("Release {} has no zip to install.", jstr(t, "tag"))),
+    };
+    st.push(("can_update".into(), Json::Bool(why.is_none())));
+    st.push(("why_not".into(), opt_s(why)));
+    Ok(Json::Object(st))
+}
+
+/// update.steps_between(old, new): the AFTER steps of every release after `old` up to `new`, in STEPS' order.
+pub(crate) fn steps_between(old: &str, new: &str) -> Vec<&'static str> {
+    let (o, n) = (version_key(old), version_key(new));
+    let want: Vec<&str> = AFTER.iter().filter(|(v, _)| o < version_key(v) && version_key(v) <= n).flat_map(|(_, ss)| ss.iter().copied()).collect();
+    STEPS.iter().map(|x| x.0).filter(|k| want.contains(k)).collect()
+}
+
+/// update.mark_seen().
+fn mark_seen() -> J {
+    let v = installed_version()?;
+    save_setting("app_version_seen", Some(s(&v)))?;
+    Ok(obj(vec![("seen", s(v))]))
+}
+
+/// update.pending_steps(): what updating from the version you last confirmed still asks for; a fresh install, or an
+/// update that needs nothing, is noted as seen.
+fn pending_steps() -> J {
+    let now = installed_version()?;
+    let seen = match setting("app_version_seen")? {
+        Some(v) if v != Json::Null => v,
+        _ => s(if host::home().join("collection.db").exists() { FIRST_SEEN } else { &now }),
+    };
+    let seen_s = wr::py_str(&seen);
+    let steps = if version_key(&seen_s) < version_key(&now) { steps_between(&seen_s, &now) } else { vec![] };
+    if steps.is_empty() && seen != s(&now) {
+        mark_seen()?;
+    }
+    let label = |k: &str| STEPS.iter().find(|x| x.0 == k).unwrap().1;
+    Ok(obj(vec![("since", seen), ("version", s(now)),
+                ("steps", Json::List(steps.iter().map(|k| obj(vec![("key", s(*k)), ("label", s(label(k)))])).collect()))]))
+}
+
+/// update.last_backup(): the newest app-backups/<…>/update.json.
+fn last_backup() -> Result<Option<Json>, Error> {
+    let dir = host::home().join("app-backups");
+    let Ok(rd) = std::fs::read_dir(&dir) else { return Ok(None) };
+    let mut found: Vec<(std::time::SystemTime, PathBuf)> = rd.flatten().map(|e| e.path())
+        .filter(|d| d.join("update.json").exists())
+        .filter_map(|d| Some((d.metadata().ok()?.modified().ok()?, d))).collect();
+    found.sort_by_key(|a| a.0);
+    let Some((_, d)) = found.last() else { return Ok(None) };
+    let t = std::fs::read_to_string(d.join("update.json"))?;
+    pyjson::loads(&t).map(Some).map_err(|m| Error::Py(format!("JSONDecodeError: {m}")))
+}
+
+/// web.can_restart(): under a launcher that loops on RESTART_CODE, or (Mac, Linux) by replacing its own process.
+fn can_restart() -> bool {
+    std::env::var("TRACK_ANALYZER_LAUNCHER").is_ok_and(|v| !v.is_empty()) || !cfg!(windows)
+}
+
+/// web.update_status(force, auto): the Setup tab's update card (GitHub asked at most every 6 hours, unless forced).
+fn update_status(force: bool, auto: bool) -> J {
+    let on = setting("update_check")? != Some(Json::Bool(false));
+    let installed = installed_version()?;
+    let mut st: Vec<(String, Json)> = vec![("installed".into(), s(&installed)), ("commit".into(), opt_s(installed_commit())),
+        ("channel".into(), s(channel()?)), ("kind".into(), s(install_kind())), ("auto".into(), Json::Bool(on)),
+        ("pending".into(), pending_steps()?), ("restart".into(), Json::Bool(can_restart())), ("page".into(), s(page()))];
+    if let Some(b) = last_backup()?
+        && field(&b, "to") == Some(&s(&installed))
+    {
+        st.push(("previous".into(), field(&b, "from").cloned().ok_or_else(|| Error::Py("KeyError: 'from'".into()))?));
+    }
+    if auto && !on && !force {
+        return Ok(Json::Object(st));
+    }
+    let mut cache = UPDATE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let stale = match &cache.1 {
+        None => true,
+        Some(d) => now() - cache.0 > UPDATE_EVERY
+            || ["installed", "commit", "channel"].iter().any(|k| field(d, k) != st.iter().find(|x| x.0 == *k).map(|x| &x.1)),
+    };
+    if force || stale {
+        match check() {
+            Ok(d) => {
+                cache.1 = Some(d);
+                cache.0 = now();
+            }
+            Err(e) if caught(&e) => {
+                host::log(&format!("Update check failed: {}", message(&e)));
+                st.push(("error".into(), s("Couldn't reach GitHub to check for updates. Check the internet connection and try again.")));
+                return Ok(Json::Object(st));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    let Some(Json::Object(mut out)) = cache.1.clone() else { unreachable!() };
+    for (k, v) in st {
+        match out.iter_mut().find(|x| x.0 == k) {
+            Some(x) => x.1 = v,
+            None => out.push((k, v)),
+        }
+    }
+    Ok(Json::Object(out))
+}
+
+/// update_status's `except (OSError, ValueError, SystemExit)`.
+fn caught(e: &Error) -> bool {
+    match e {
+        Error::Io(_) => true,
+        Error::Py(m) => ["OSError", "ValueError", "SystemExit", "JSONDecodeError", "FileNotFoundError", "PermissionError"]
+            .contains(&m.split(':').next().unwrap_or("")),
+        _ => false,
+    }
+}
+
+/// GET /api/update.
+pub fn update_route(_: &Ctx, q: &Query) -> J {
+    update_status(q.get("force") == Some("1"), q.get("auto") == Some("1"))
+}
+
+/// POST /api/update/settings: web.update_settings(b): {auto}, {seen}, {channel}.
+pub fn update_settings(_: &Ctx, b: &Body) -> J {
+    if let Some(v) = get(b, "auto") {
+        save_setting("update_check", if v.truthy() { None } else { Some(Json::Bool(false)) })?;
+    }
+    if get(b, "seen").is_some_and(Json::truthy) {
+        mark_seen()?;
+    }
+    if let Some(c) = get(b, "channel") {
+        let c = pystr(c);
+        if !CHANNELS.contains(&c.as_str()) {
+            return value_err(format!("Unknown update channel {}: stable or dev.", py_repr(&c)));
+        }
+        save_setting("update_channel", if c == "stable" { None } else { Some(s(c)) })?;
+        return update_status(true, false); // the cache was for the other channel
+    }
+    update_status(false, true)
+}
+
+// ---- restart ---------------------------------------------------------------------------------------------------------
+
+/// web._restart["asked"]
+static RESTART: AtomicBool = AtomicBool::new(false);
+
+pub fn restart_asked() -> bool {
+    RESTART.load(Ordering::SeqCst)
+}
+
+/// POST /api/restart: web.restart(): stop the page so it starts again with the code now on disk (after an update).
+pub fn restart(_: &Ctx, _: &Body) -> J {
+    if busy() {
+        return tk::exit("Wait for the job that's running to finish, then restart.");
+    }
+    if !can_restart() {
+        return tk::exit("Close the analyzer's window and double-click its launcher again to start the new version.");
+    }
+    RESTART.store(true, Ordering::SeqCst);
+    host::log("Restarting with the new version…");
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_millis(300)); // after this answer is sent
+        crate::web::SHUTDOWN.notify_one();
+    });
+    Ok(obj(vec![("restarting", Json::Bool(true))]))
+}
+
+/// web._start_again(argv): after the server stopped for a restart, the launcher starts it again (it installs the new
+/// packages first); without one, install them here and replace this process with the new version's page.
+pub fn start_again() -> std::process::ExitCode {
+    if std::env::var("TRACK_ANALYZER_LAUNCHER").is_ok_and(|v| !v.is_empty()) {
+        return std::process::ExitCode::from(RESTART_CODE);
+    }
+    let mut args: Vec<String> = std::env::args().skip(1).filter(|a| a != "--no-open").collect();
+    args.push("--no-open".into());
+    let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    let uv = which("uv").or_else(|| [home.join(".local/bin/uv"), home.join(".cargo/bin/uv")].into_iter().find(|p| p.exists()));
+    let app = app_dir();
+    if let Some(uv) = uv {
+        // the Python app's packages: commands not in Rust yet still hand off to it
+        host::log("Installing the new version's packages (uv sync --inexact)…");
+        let _ = std::process::Command::new(uv).args(["sync", "--inexact"]).current_dir(&app).status();
+    }
+    let _ = std::env::set_current_dir(&app);
+    let exe = match std::env::current_exe() {
+        Ok(e) => e,
+        Err(e) => {
+            host::log(&format!("{e}"));
+            return std::process::ExitCode::from(1);
+        }
+    };
+    let mut cmd = std::process::Command::new(exe);
+    cmd.args(&args);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        let e = cmd.exec();
+        host::log(&format!("{e}"));
+        std::process::ExitCode::from(1)
+    }
+    #[cfg(not(unix))]
+    match cmd.status() {
+        Ok(st) => std::process::ExitCode::from(st.code().unwrap_or(1) as u8),
+        Err(_) => std::process::ExitCode::from(1),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn job() -> Job {
+        Job { id: 1, action: "scan".into(), label: "x".into(), command: "c".into(), dry_run: false, writes: false, undo: None,
+              started: 0.0, ended: None, running: true, returncode: None, lines: VecDeque::new(), dropped: 0, progress: Json::Null,
+              live: None, result: Json::Null, error: Json::Null, stopping: false, stage: None,
+              steps: MIX_STEPS.iter().map(|x| x.to_string()).collect(), traktor_running: None }
+    }
+
+    fn read(chunks: &[&[u8]]) -> Job {
+        let j = Mutex::new(job());
+        read_err(&j, std::io::Cursor::new(chunks.concat()));
+        j.into_inner().unwrap()
+    }
+
+    #[test]
+    fn log_lines_meters_marks_and_progress_as_jobs_py() {
+        // a meter (only shown as `live`, its last value ending in "\r\n"); the mark after a meter without a newline;
+        // jobs._read_err gives the same on these chunks
+        let j = read(&[b"ready\n10%\r50%\r100%\r\n", b"  [3/17  ~2m left]  scanning   a  b\n[ 25.1s] measuring loudness\n",
+                       b"75%\r\x1eTRACK-ANALYZER-ERROR \"No such file\"\nlast"]);
+        assert_eq!(j.lines, ["ready", "  [3/17  ~2m left]  scanning   a  b", "[ 25.1s] measuring loudness", "last"]);
+        assert_eq!(j.error, s("No such file"));
+        assert_eq!(j.stage.as_deref(), Some("measuring loudness"));
+        assert_eq!(pyjson::dumps(&j.progress), r#"{"done": 1, "total": 6, "eta": null, "steps": true}"#);
+        let j = read(&[b"[3/17] what\n"]);
+        assert_eq!(pyjson::dumps(&j.progress), r#"{"done": 3, "total": 17, "eta": null, "what": "what"}"#);
+    }
+
+    #[test]
+    fn versions_and_steps_as_update_py() {
+        assert!(version_key("v1.10.2") > version_key("1.9"));
+        assert_eq!(version_key("1.1"), version_key("1.1.0"));
+        assert_eq!(steps_between("1.2.0", "1.4.1"), ["regenre"]);
+        assert!(steps_between("1.4.1", "1.5.0").is_empty());
+        assert_eq!(shlex_split("uv run x 'a b' 'it'\"'\"'s'"), ["uv", "run", "x", "a b", "it's"]);
+    }
+}

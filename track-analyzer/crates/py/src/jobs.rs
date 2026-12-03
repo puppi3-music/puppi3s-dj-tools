@@ -17,11 +17,14 @@ fn r<T>(py: Python<'_>, x: library::traktor::Result<T>) -> PyResult<T> {
 #[allow(clippy::too_many_arguments)]
 fn jobs_build(py: Python<'_>, action: &str, options: Bound<'_, PyAny>, app_name: String, brew: Option<String>,
               audio_exts: Vec<String>, mix_dir: String, hints: Vec<(String, String)>) -> PyResult<Vec<String>> {
+    if cfg!(windows) && action == "install" {
+        return Err(PyNotImplementedError::new_err("jobs.WINGET isn't passed: Python's"));
+    }
     if options.cast::<PyDict>().is_err() {
         return Err(PyNotImplementedError::new_err("options that aren't a dict"));
     }
     let o = py_to_json(&options).map_err(|_| PyNotImplementedError::new_err("options that aren't JSON"))?;
-    r(py, j::build(action, &o, &j::Ctx { app_name, brew, audio_exts, mix_dir, hints }))
+    r(py, j::build(action, &o, &j::Ctx { app_name, brew, winget: None, audio_exts, mix_dir, hints }))
 }
 
 #[pyfunction]

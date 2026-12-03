@@ -16,6 +16,7 @@ pub mod boost;
 pub mod decomp;
 pub mod fit;
 pub mod folds;
+pub mod joblib;
 pub mod json;
 pub mod lbfgsb;
 pub mod logistic;

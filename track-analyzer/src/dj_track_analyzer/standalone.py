@@ -397,27 +397,17 @@ def separate(path: Path, t0: float, t1: float) -> list[np.ndarray]:
     """Demucs (htdemucs) stems of the original over its seconds t0..t1, mono 44.1 kHz from t0 (4 s of context
     each side, as the loop parts use)."""
     import julius
-    import torch
-    from demucs.apply import apply_model
 
     from .analysis import decode
-    from .cues import _separator
+    from .cues import demucs_stems
 
-    model, dev, lock = _separator()
     stereo, sr, _nch = decode(Path(path))
-    x = np.ascontiguousarray(np.asarray(stereo, np.float32).T)
+    x = np.asarray(stereo, np.float32).T
     a0, b0 = max(0.0, t0 - 4), min(x.shape[1] / sr, t1 + 4)
-    seg = torch.from_numpy(x[:, int(a0 * sr):int(b0 * sr)].copy())
-    if sr != model.samplerate:
-        seg = julius.resample_frac(seg, int(sr), model.samplerate)
-    ref = seg.mean(0)
-    mu, sd = ref.mean(), ref.std() + 1e-8
-    with lock, torch.no_grad():
-        st = apply_model(model, ((seg - mu) / sd)[None].to(dev), device=dev, shifts=1, split=True,
-                         overlap=0.25)[0].cpu() * sd + mu
+    st, msr = demucs_stems(x[:, int(a0 * sr):int(b0 * sr)], sr)
     st = st.mean(1)  # (stems, samples), mono
-    if model.samplerate != SR:
-        st = julius.resample_frac(st, model.samplerate, SR)
+    if msr != SR:
+        st = julius.resample_frac(st, msr, SR)
     k0 = int((max(0.0, t0) - a0) * SR)
     return [st[j, k0:k0 + int((t1 - max(0.0, t0)) * SR)].numpy() for j in range(st.shape[0])]
 

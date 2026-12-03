@@ -1,14 +1,14 @@
-"""Command line: `uv run dj-track-analyzer <command>`. With no command it runs the MCP server over stdio."""
+"""Command line: `uv run dj-track-analyzer <command>`. With no command it prints the help."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
 from .analysis import analyze_file, check_rules, download_models, log, split_style, style_classes
-from .mcp_server import protect_stdout, build_mcp
 
 
 # Commands that follow the tempo view loaded in Traktor (if any); --native forces the normal library.
@@ -25,10 +25,13 @@ def pick_library(args) -> None:
 
     state = HOME / TEMPO_STATE
     bpm = json.loads(state.read_text(encoding="utf-8")).get("bpm") if state.exists() else None
+    said = os.environ.pop("DJTA_NOTE_SAID", None) == "1"  # the Rust binary said it before handing this run over
     if args.cmd in VIEW_CMDS and bpm and not args.native:
         from . import tempo
 
         tempo.view_db(bpm).close()  # switches collection.DB / the cache to the view
+        if said:
+            return
         log(f"Library: {bpm:g} BPM tempo view, loaded in Traktor ({tempo.view_home(bpm)}). "
             "Add --native for each track at its own tempo")
         return
@@ -36,7 +39,8 @@ def pick_library(args) -> None:
     if bpm:
         note += (f"\n  Note: Traktor has the {bpm:g} BPM view loaded, so its Genre/Colour/Comment show "
                  f"{bpm:g} BPM values, not these")
-    log(note)
+    if not said:
+        log(note)
 
 
 def say_if_nothing(out: dict, dry_run: bool = False) -> None:
@@ -51,7 +55,7 @@ def say_if_nothing(out: dict, dry_run: bool = False) -> None:
 def lower_priority() -> None:
     """Windows: below-normal priority for this command and the workers it starts (they inherit it), so a scan
     using every core leaves the computer usable. Only the order Windows hands out CPU time changes, not results.
-    The web page and the MCP server keep normal priority."""
+    The web page keeps normal priority."""
     import ctypes
     from ctypes import wintypes
 
@@ -69,7 +73,7 @@ def main() -> None:
         for s in (sys.stdout, sys.stderr):
             if hasattr(s, "reconfigure") and not s.isatty():
                 s.reconfigure(encoding="utf-8")
-    ap = argparse.ArgumentParser(description="Local track analyzer + MCP server")
+    ap = argparse.ArgumentParser(description="Local track analyzer")
     sub = ap.add_subparsers(dest="cmd")
     su = sub.add_parser("setup", help="download the style models")
     su.add_argument("--no-maest", action="store_true", help="skip the larger MAEST genre model")
@@ -87,7 +91,7 @@ def main() -> None:
                    help="for a recorded mix: check it against Traktor's history file of that session "
                         "(default: found from the recording's date; when none is found, the mix is analysed without it)")
     a.add_argument("--chapters", action="store_true",
-                   help="with --tracklist: YouTube chapter lines for the video's description (needs --offset)")
+                   help="with --tracklist: YouTube chapter lines for the video's description (needs --offset), and the same from the audio's start for SoundCloud (the JSON's soundcloud)")
     a.add_argument("--offset", default=None, metavar="SECONDS",
                    help="how far into the finished video the first track starts (14 or 0:14; read it off the video), "
                         "for --chapters and --highlights times")
@@ -132,8 +136,8 @@ def main() -> None:
     cl.add_argument("--bitrate", default="16M", help="--pick clips' video bitrate (default 16M)")
     cl.add_argument("--force", action="store_true", help="replace --pick clips that are already there")
     cl.add_argument("--dry-run", action="store_true", help="list what would be made, write nothing")
-    cd = sub.add_parser("clips-describe", prog="dj-track-analyzer clips describe",  # typed as `clips describe`
-                        help=argparse.SUPPRESS,
+    # typed as `clips describe`; no help= so -h doesn't list it (argparse printed a suppressed one as "==SUPPRESS==")
+    cd = sub.add_parser("clips-describe", prog="dj-track-analyzer clips describe",
                         description="Clips someone else cut from the finished video: where each sits in the mix "
                                     "(found by its sound), the track playing, LUFS, rise, energy, and its own genre "
                                     "and moods, for the posts that go with them.")
@@ -403,15 +407,11 @@ def main() -> None:
     sy.add_argument("--undo", action="store_true", help="put back the library from before the last sync")
     sy.add_argument("--force", action="store_true", help="with --undo: restore even if your DJ app changed the library since")
     sy.add_argument("--json", action="store_true", help="full result as JSON")
-    s = sub.add_parser("serve", help="run the MCP server")
-    s.add_argument("--http", action="store_true", help="streamable HTTP instead of stdio")
-    s.add_argument("--host", default="127.0.0.1")
-    s.add_argument("--port", type=int, default=8765)
     argv = sys.argv[1:]
     if argv[:2] == ["clips", "describe"]:
         argv = ["clips-describe", *argv[2:]]
     args = ap.parse_args(argv)
-    if sys.platform == "win32" and args.cmd not in ("web", "serve", None):
+    if sys.platform == "win32" and args.cmd not in ("web", None):
         lower_priority()
     if args.cmd in VIEW_CMDS | NATIVE_CMDS:
         pick_library(args)
@@ -441,6 +441,10 @@ def main() -> None:
         if args.chapters and args.offset is None:
             raise SystemExit("--chapters needs --offset: how many seconds into the finished video the first "
                              "track starts (check it in your video editor), e.g. --offset 0:14")
+        # read before the analysis: a typo used to stop the run only after it (docs/notes/bugs.md)
+        from .tracklist import parse_offset
+
+        offset = parse_offset(args.offset) if args.offset is not None else None
         if args.tracklist:
             from .tracklist import NoHistory, prepare
 
@@ -464,12 +468,13 @@ def main() -> None:
         if result.get("type") == "dj_mix":
             from . import tracklist as tl
 
-            offset = tl.parse_offset(args.offset) if args.offset is not None else None
             if args.chapters:
                 result["chapters"] = tl.chapters(result, offset)
+                result["soundcloud"] = tl.chapters(result, 0)  # from the audio's start, for SoundCloud
             tl.describe_highlights(result, offset)
         if args.out:
             out = Path(args.out).expanduser()
+            out.parent.mkdir(parents=True, exist_ok=True)  # a new folder is made, not a crash (docs/notes/bugs.md)
             tmp = out.with_name(f".{out.name}.part")  # a run that fails or is stopped leaves the old file alone
             tmp.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
             tmp.replace(out)
@@ -498,8 +503,11 @@ def main() -> None:
         if not sources and not args.use:
             raise SystemExit("Give the folder with your example tracks (or --traktor-playlist / --traktor-genre), "
                              "or --use starter|both|mine.")
-        out = mygenres.train(args.folder, playlists=args.traktor_playlist, genres=args.traktor_genre,
-                              by_tag=args.by_tag) if sources else {}
+        try:  # what the examples lack (too few genres, none readable, too few scanned tracks, not a folder): its message
+            out = mygenres.train(args.folder, playlists=args.traktor_playlist, genres=args.traktor_genre,
+                                  by_tag=args.by_tag) if sources else {}
+        except (ValueError, NotADirectoryError) as e:
+            raise SystemExit(str(e)) from None
         if args.use:
             out["use"] = mygenres.set_mode(args.use)
         print(json.dumps(out, indent=2, ensure_ascii=False))
@@ -683,9 +691,5 @@ def main() -> None:
         from . import sync
 
         sync.main(args)
-    elif args.cmd == "serve" and args.http:
-        log(f"Puppi3's Track Analyzer MCP on http://{args.host}:{args.port}/mcp")
-        build_mcp().run(transport="streamable-http", host=args.host, port=args.port)
-    else:  # default: stdio for LM Studio / Claude Desktop
-        protect_stdout()
-        build_mcp().run(transport="stdio")
+    else:
+        ap.print_help()

@@ -131,3 +131,16 @@ def test_a_type_error_mid_run_is_not_run_twice(mix, capsys, monkeypatch):
         clipdesc.main(Namespace(analysis=str(analysis), files=[str(clips)], recording=None, offset=None, at=None,
                                 save=False, json=False))
     assert capsys.readouterr().err.count("reading the sound of") == 1
+
+
+def test_a_clip_with_no_sound_is_a_message(mix, capsys, tmp_path):
+    """A clip with no audio track ended in a traceback (ffmpeg's ValueError); now a message and exit 1, both sides
+    (docs/notes/bugs.md)."""
+    analysis, _ = mix
+    mute = tmp_path / "mute"
+    mute.mkdir()
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=64x36:r=10", "-t", "2", str(mute / "v.mp4")],
+                   check=True)
+    mine = _run(capsys, analysis, False, files=[str(mute)])
+    assert mine == _run(capsys, analysis, True, files=[str(mute)])
+    assert mine[2][0] == "SystemExit" and mine[2][1].startswith("clips describe: can't read the sound of v.mp4: ")

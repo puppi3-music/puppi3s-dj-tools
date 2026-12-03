@@ -290,7 +290,7 @@ fn sound_references<'py>(py: Python<'py>, env: &Env<'py>, ps: &mut [P<'py>]) -> 
         if con.is_none() {
             con = Some(env.lazy("db")?);
         }
-        let key = library::mixtools::posix_str(&path);
+        let key = library::mixtools::path_key(&path);
         let length = PyCFunction::new_closure(py, None, None, {
             let recover = recover.clone().unbind();
             let key = key.clone();
@@ -341,7 +341,7 @@ fn sound_references<'py>(py: Python<'py>, env: &Env<'py>, ps: &mut [P<'py>]) -> 
         store::ensure_schema(&mut PyCon(con.clone()), &version).map_err(store_err)?;
         let audio_length = env.item("audio_length")?;
         for i in wanted {
-            let key = library::mixtools::posix_str(ps[i].path.as_ref().unwrap());
+            let key = library::mixtools::path_key(ps[i].path.as_ref().unwrap());
             let ratio = stretch.get(&key).copied().unwrap_or(1.0);
             let length = PyCFunction::new_closure(py, None, None, {
                 let audio_length = audio_length.clone().unbind();
@@ -827,8 +827,8 @@ fn rejudge<'py>(py: Python<'py>, result: &Bound<'py, PyDict>, ps: &[P<'py>], act
 
 /// Path(p).stem.
 fn stem(p: &str) -> String {
-    let p = library::mixtools::posix_str(p);
-    let name = if p == "." || p == "/" || p == "//" { "" } else { p.rsplit('/').next().unwrap_or("") };
+    let name = library::mixtools::path_name(p);
+    let name = name.as_str();
     match name.rfind('.') {
         Some(i) if i > 0 && i < name.len() - 1 => name[..i].to_owned(),
         _ => name.to_owned(),

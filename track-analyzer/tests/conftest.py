@@ -170,12 +170,22 @@ def fake_analysis(monkeypatch):
     monkeypatch.setattr(analysis, "warn_if_maest_missing", lambda: None)
 
 
+APP = Path(os.environ.get("DJTA_APP") or Path(__file__).resolve().parents[1] / "target" / "release"
+           / ("dj-track-analyzer.exe" if WINDOWS else "dj-track-analyzer"))
+
+
 def cli(*args: str, check: bool = True) -> subprocess.CompletedProcess:
-    """The command line as you'd type it (a separate process; output through a pipe, decoded as UTF-8)."""
-    r = subprocess.run([sys.executable, "-m", "dj_track_analyzer", *args], capture_output=True, timeout=600)
+    """The command line as you'd type it: the Rust binary (crates/app; DJTA_APP names another build), in a separate
+    process, output through a pipe, decoded as UTF-8. Commands it hands to Python run with this test's Python."""
+    if not APP.exists():
+        raise AssertionError(f"{APP} not built: sh scripts/dsp-rust-mac.sh (macOS) or scripts/app-build.sh")
+    # DJTA_TEST_PYTHON=<a path that isn't there>: no hand-off to Python (Windows CI's gate, docs/RUST.md 15-4c)
+    env = {**os.environ, "TRACK_ANALYZER_PYTHON": os.environ.get("DJTA_TEST_PYTHON") or sys.executable}
+    r = subprocess.run([str(APP), *args], capture_output=True, timeout=600, env=env)
     r.stdout, r.stderr = r.stdout.decode("utf-8"), r.stderr.decode("utf-8")
     if check and r.returncode:
-        raise AssertionError(f"{' '.join(args)} failed ({r.returncode}):\n{r.stdout}\n{r.stderr}")
+        why = " = a DLL it needs isn't on PATH (scripts/app-build.sh env)" if r.returncode == 0xC0000135 else ""
+        raise AssertionError(f"{' '.join(args)} failed ({r.returncode}{why}):\n{r.stdout}\n{r.stderr}")
     return r
 
 

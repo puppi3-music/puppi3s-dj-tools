@@ -1773,16 +1773,16 @@ def _backup_order(b: Path):
     return (m.group(1), int(m.group(2)), name) if m else (name, 1, name)  # ties: by name, as Rust
 
 
-def undo(nml: str | None = None, force: bool = False, python: bool = False) -> dict:
+def undo(nml: str | None = None, force: bool = False, python: bool = False, prefix: str = BACKUP_PREFIX) -> dict:
     """Put back the collection from before our last change. Refuses (unless force) when the file
     changed after we wrote it, since restoring would also throw away what Traktor saved since
-    (plays, cue points, new tracks, your own edits)."""
+    (plays, cue points, new tracks, your own edits). prefix: whose backups (setplan's for the crates and sets)."""
     path = find_collection(nml)
     refuse_if_tempo_view(path)
     check_closed()
-    if (rs := _rs("undo", python, Path(path), force, BACKUP_PREFIX)) is not _NO:
+    if (rs := _rs("undo", python, Path(path), force, prefix)) is not _NO:
         return {"restored_from": str(rs), "collection": str(path)}
-    backups = sorted((b for b in path.parent.glob(BACKUP_PREFIX + "*")
+    backups = sorted((b for b in path.parent.glob(prefix + "*")
                       if not b.name.endswith(".restored") and not b.name.endswith(WRITTEN_SUFFIX)), key=_backup_order)
     if not backups:
         raise SystemExit(f"No Puppi3's Track Analyzer backups next to {path}")
@@ -1928,5 +1928,5 @@ def sync_tracks(nml: str | None = None, dry_run: bool = False, tracks: list[dict
         stats["relinked"] = len(p["moves"]) - sum(1 for x in no_volume if x in p["moves"].values())
         stats["added"] = n_added
     if not p["moves"] and not p["adds"]:
-        raise SystemExit("every analysed track is in Traktor and no moved files were found")
+        raise trackfiles.NothingToSync("every analysed track is in Traktor and no moved files were found")
     return _save(path, text, new_text, stats, dry_run, python=python)

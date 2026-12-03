@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
-# Puppi3's Track Analyzer in a Linux x86_64 container (Essentia has no Linux arm64 build). See compose.yaml.
-#   app:  the analyzer and its web page; music, Traktor folder and data are mounted from your computer
-#   test: app + the models + a synthetic library (scripts/make_fixtures.py), for CI and development.
+# Puppi3's Track Analyzer's test environment in a Linux x86_64 container. See compose.yaml. Not for running the app:
+# the launchers do that (there's no user image any more).
+#   code: the analyzer itself (a stage the others build on)
+#   test: code + the models + a synthetic library (scripts/make_fixtures.py), for CI and development.
 #         Built locally, never published: the models' licence doesn't allow passing them on.
 # amd64 even when built on an arm64 machine (Apple Silicon: runs emulated)
 FROM --platform=linux/amd64 ghcr.io/astral-sh/uv:0.13.4 AS uv
@@ -21,14 +22,12 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-install-project $EXTRAS
 
-FROM deps AS app
+FROM deps AS code
 ARG EXTRAS=""
 COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen $EXTRAS
-# Any user id can run it (compose passes yours, so files it writes in your music and Traktor folder stay yours)
+# Any user id can run it (compose passes yours, so files it writes in the mounted folders stay yours)
 RUN mkdir -p /data /home/dj /app/logs && chmod 777 /data /home/dj /app/logs
-EXPOSE 8766
-CMD ["dj-track-analyzer", "web", "--host", "0.0.0.0", "--no-open"]
 
 # The models on their own, from the model list alone: a code change doesn't download them again (a few hundred MB)
 FROM --platform=linux/amd64 python:3.11.13-slim-bookworm AS models
@@ -42,7 +41,7 @@ COPY scripts/make_fixtures.py /tmp/make_fixtures.py
 RUN python /tmp/make_fixtures.py --music /fixtures/music \
         --nml "/home/dj/Documents/Native Instruments/Traktor 4.0.0/collection.nml"
 
-FROM app AS test
+FROM code AS test
 # --chmod in the copies themselves: a later layer changing their mode would hold a second copy of the files
 COPY --from=models --chmod=777 /models /data/models
 COPY --from=fixtures --chmod=777 /fixtures /fixtures

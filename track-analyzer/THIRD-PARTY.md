@@ -15,6 +15,24 @@ open-source work below, used under each project's own licence. All of these lice
 
 Details of the ports, with exact versions and files: [`dsp/NOTICE.md`](dsp/NOTICE.md).
 
+## Libraries shipped with the app
+
+The release zip's `bin/<system>/` holds, beside the `dj-track-analyzer` binary, the FFmpeg 8.1.2 libraries it decodes
+audio with, copied unchanged from PyAV 18.1.0's wheels (macOS, Linux and Windows builds of
+[pyav-ffmpeg](https://github.com/PyAV-Org/pyav-ffmpeg) 8.1.2-1).
+
+| What | By | Licence |
+|---|---|---|
+| [FFmpeg](https://ffmpeg.org) 8.1.2 | the FFmpeg developers | LGPL-3.0-or-later |
+| [x264](https://www.videolan.org/developers/x264.html), [x265](https://www.x265.org) (linked by FFmpeg) | VideoLAN; MulticoreWare | GPL-2.0-or-later, used as GPL-3.0 |
+| LAME, dav1d, Opus, libvpx, libwebp, SVT-AV1, opencore-amr; on Linux GnuTLS, Nettle, GMP, libunistring, ALSA, oneVPL, libxcb, libXau, libdrm; on Windows oneVPL, GCC's runtime, winpthreads, libiconv, zlib | their authors | LGPL, BSD, MIT, Apache-2.0 and others |
+
+Every library with its version, licence and source, and the licence texts: [`licenses/ffmpeg/`](licenses/ffmpeg/README.md).
+
+On Windows, `bin/windows-x86_64/` also holds Microsoft's Visual C++ 2015-2022 runtime (`msvcp140.dll`,
+`vcruntime140.dll`, `vcruntime140_1.dll`), copied from Visual Studio's redistributable folder as Microsoft allows, for
+computers that don't have it installed: the binary and TensorFlow's library use it.
+
 ## Models downloaded on first use
 
 | What | By | Licence |
@@ -32,10 +50,10 @@ These are installed by `uv`/`pip` from PyPI, not shipped in this repository; eac
 | [librosa](https://librosa.org) | CQT and chroma for the key model | ISC |
 | [NumPy](https://numpy.org) | arrays | BSD-3-Clause |
 | [scikit-learn](https://scikit-learn.org), [joblib](https://joblib.readthedocs.io) | colour and cue models | BSD-3-Clause |
-| [PyAV](https://github.com/PyAV-Org/PyAV) (bundles [FFmpeg](https://ffmpeg.org)) | decoding audio | BSD-3-Clause; FFmpeg LGPL-2.1-or-later |
+| [PyAV](https://github.com/PyAV-Org/PyAV) (bundles [FFmpeg](https://ffmpeg.org)) | decoding audio | BSD-3-Clause; FFmpeg LGPL-3.0-or-later, with x264 and x265 GPL-2.0-or-later |
 | [mutagen](https://github.com/quodlibet/mutagen) | reading and writing tags | GPL-2.0-or-later |
 | [pyrekordbox](https://github.com/dylanljones/pyrekordbox) (with [sqlcipher3-wheels](https://github.com/laggykiller/sqlcipher3)) | Rekordbox's library | MIT (sqlcipher3: zlib) |
-| [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) | the MCP server | MIT |
+| [Starlette](https://www.starlette.io), [uvicorn](https://www.uvicorn.org) | the web page's server | BSD-3-Clause |
 | [Demucs](https://github.com/facebookresearch/demucs), [PyTorch](https://pytorch.org) (`stems` extra) | vocals and synths in loops | MIT; BSD-3-Clause and others |
 | [Essentia](https://essentia.upf.edu) (`check` group) | reference the Rust port is tested against | AGPL-3.0 |
 | [pytest](https://pytest.org) (`test` group) | tests | MIT |

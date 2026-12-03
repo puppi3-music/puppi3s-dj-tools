@@ -196,6 +196,53 @@ pub fn parse_rb_time(v: &str) -> Option<Moment> {
     None
 }
 
+/// fromisoformat of a text with a zone (Moment, true) or without one (its wall time as if UTC, false).
+fn iso_any(s: &str) -> Option<(Moment, bool)> {
+    iso(s).map(|m| (m, true)).or_else(|| iso(&format!("{s}+00:00")).map(|m| (m, false)))
+}
+
+/// rekordbox._rb_datetime(value): pyrekordbox's string_to_datetime then `.astimezone().replace(tzinfo=None)`, as
+/// local wall time ([y, m, d, H, M, S], microseconds). None where Python raises or reads a form `iso` doesn't take,
+/// and for a zoneless time the clocks skip (Python's _mktime moves it): the caller hands those off.
+pub fn rb_local(value: &str) -> Option<([i64; 6], i64)> {
+    let value = match value.strip_suffix('Z') { Some(v) => format!("{v}+00:00"), None => value.to_string() };
+    let got = iso_any(&value).or_else(|| {
+        let st = crate::py::strip(&value);
+        if st.chars().count() > 23 {
+            let a: String = value.chars().take(23).collect();
+            let z: String = value.chars().skip(23).take(7).collect();
+            let z = crate::py::strip(&z);
+            let z = if z == "Z" { "+00:00" } else { z };
+            // assert re.match(r"^[+-]?\d{1,2}:\d{2}", tzinfo)
+            let zb = z.trim_start_matches(['+', '-']);
+            let d = zb.find(':')?;
+            if !(1..=2).contains(&d) || !zb[..d].bytes().all(|b| b.is_ascii_digit())
+                || zb.len() < d + 3 || !zb[d + 1..d + 3].bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            iso_any(&format!("{}{z}", crate::py::strip(&a)))
+        } else {
+            iso_any(st)
+        }
+    })?;
+    let (m, zoned) = got;
+    Some((wall(m.secs, zoned)?, m.us))
+}
+
+/// local wall time of a moment (zoned), or the zoneless wall time `secs` stands for if the clocks don't skip it
+fn wall(secs: i64, zoned: bool) -> Option<[i64; 6]> {
+    use crate::localtime as lt;
+    if zoned {
+        return lt::local(secs).as_ref().map(lt::fields);
+    }
+    let wall = lt::gm(secs)?;
+    let mut tm = wall;
+    tm.tm_isdst = -1;
+    let back = lt::mktime(&mut tm);
+    let again = if back == -1 { None } else { lt::local(back) }?;
+    (lt::fields(&again) == lt::fields(&wall)).then(|| lt::fields(&wall))
+}
+
 // ---- masterPlaylists6.xml: ElementTree's tree, minidom's pretty print -----------------------------------------------
 
 #[derive(Clone, Debug)]
@@ -208,7 +255,7 @@ pub struct El {
 }
 
 impl El {
-    fn attr(&self, k: &str) -> Option<&str> {
+    pub fn attr(&self, k: &str) -> Option<&str> {
         self.attrs.iter().find(|(a, _)| a == k).map(|(_, v)| v.as_str())
     }
 
@@ -220,11 +267,34 @@ impl El {
     }
 }
 
-fn unescape(s: &str) -> WRes<String> {
+/// XML's white space (S): what expat allows between attributes and calls ignorable between elements.
+fn xml_ws(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n' | '\r')
+}
+
+/// XML's Char: what a character reference may name (expat: "reference to invalid character number").
+fn xml_char(c: char) -> bool {
+    matches!(c as u32, 0x9 | 0xA | 0xD | 0x20..=0xD7FF | 0xE000..=0xFFFD | 0x10000..=0x10FFFF)
+}
+
+/// expat's reading of text or an attribute value: the five entities and character references; in an attribute,
+/// tabs and line ends typed as such become spaces (references keep them).
+fn unescape(s: &str, attr: bool) -> WRes<String> {
     let mut out = String::new();
     let mut rest = s;
-    while let Some(i) = rest.find('&') {
-        out.push_str(&rest[..i]);
+    loop {
+        let i = rest.find('&').unwrap_or(rest.len());
+        for c in rest[..i].chars() {
+            match c {
+                '\t' | '\n' if attr => out.push(' '),
+                '\t' | '\n' => out.push(c),
+                c if (c as u32) < 0x20 || !xml_char(c) => return Err(un("a control character in masterPlaylists6.xml")),
+                c => out.push(c),
+            }
+        }
+        if i == rest.len() {
+            return Ok(out);
+        }
         let j = rest[i..].find(';').ok_or_else(|| un("a bare & in masterPlaylists6.xml"))? + i;
         let name = &rest[i + 1..j];
         out.push(match name {
@@ -234,96 +304,152 @@ fn unescape(s: &str) -> WRes<String> {
             "quot" => '"',
             "apos" => '\'',
             _ => {
-                let n = if let Some(h) = name.strip_prefix("#x") { u32::from_str_radix(h, 16).ok() }
-                        else if let Some(d) = name.strip_prefix('#') { d.parse().ok() } else { None };
-                n.and_then(char::from_u32).ok_or_else(|| un("an entity in masterPlaylists6.xml"))?
+                let n = if let Some(h) = name.strip_prefix("#x") {
+                    (!h.is_empty() && h.bytes().all(|b| b.is_ascii_hexdigit())).then(|| u32::from_str_radix(h, 16).ok()).flatten()
+                } else if let Some(d) = name.strip_prefix('#') {
+                    (!d.is_empty() && d.bytes().all(|b| b.is_ascii_digit())).then(|| d.parse().ok()).flatten()
+                } else {
+                    return Err(un(format!("an undefined entity &{name}; in masterPlaylists6.xml")));
+                };
+                n.and_then(char::from_u32).filter(|&c| xml_char(c))
+                    .ok_or_else(|| un("a character reference to an invalid character in masterPlaylists6.xml"))?
             }
         });
         rest = &rest[j + 1..];
     }
-    out.push_str(rest);
-    Ok(out)
 }
 
-/// The playlist file, read the strict way: a declaration, then elements with attributes and whitespace between them
-/// (no text, comments, CDATA or DOCTYPE), ASCII only.
+/// An XML name as this file uses them (ASCII letters, digits, "_"); namespaced or other names: a message.
+fn xml_name(t: &str) -> usize {
+    t.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(t.len())
+}
+
+/// The playlist file as ElementTree reads it (expat): an XML declaration (UTF-8; another encoding only for ASCII
+/// text), elements with attributes, comments and processing instructions dropped, white space between elements
+/// (CDATA and references included) kept as text and tails. Text that isn't white space, a DOCTYPE, names outside
+/// ASCII letters, digits and "_": a message.
 pub fn parse_xml(data: &[u8]) -> WRes<El> {
-    let s = std::str::from_utf8(data).map_err(un)?;
-    if !s.is_ascii() {
-        return Err(un("masterPlaylists6.xml isn't ASCII"));
-    }
+    let s = std::str::from_utf8(data).map_err(|_| un("masterPlaylists6.xml isn't UTF-8"))?;
+    let s = s.strip_prefix('\u{feff}').unwrap_or(s);
     let s = s.replace("\r\n", "\n").replace('\r', "\n"); // expat's line ends
     let mut p = s.as_str();
-    if let Some(r) = p.strip_prefix("<?xml") {
-        p = &r[r.find("?>").ok_or_else(|| un("declaration"))? + 2..];
+    if let Some(r) = p.strip_prefix("<?xml").filter(|r| r.starts_with(xml_ws)) {
+        let end = r.find("?>").ok_or_else(|| un("declaration"))?;
+        let decl = &r[..end];
+        if let Some(k) = decl.find("encoding") {
+            let v = decl[k + 8..].trim_start_matches(xml_ws).strip_prefix('=').map(|v| v.trim_start_matches(xml_ws));
+            let enc = v.and_then(|v| {
+                let q = v.chars().next().filter(|c| *c == '"' || *c == '\'')?;
+                v[1..].find(q).map(|e| v[1..1 + e].to_ascii_lowercase().replace(['-', '_'], ""))
+            }).ok_or_else(|| un("declaration"))?;
+            if enc != "utf8" && !(s.is_ascii() && ["usascii", "ascii", "iso88591", "latin1"].contains(&enc.as_str())) {
+                return Err(un(format!("masterPlaylists6.xml in encoding {enc}: not read here")));
+            }
+        }
+        p = &r[end + 2..];
     }
     let mut stack: Vec<El> = vec![];
     let mut root: Option<El> = None;
-    let ws = |t: &str| t.bytes().all(|b| matches!(b, b' ' | b'\t' | b'\n'));
     loop {
         let lt = p.find('<');
-        let text = &p[..lt.unwrap_or(p.len())];
-        if !ws(text) {
-            return Err(un("text in masterPlaylists6.xml"));
-        }
-        if !text.is_empty() {
-            if let Some(top) = stack.last_mut() {
-                match top.children.last_mut() {
-                    Some(c) => c.tail = Some(text.to_string()),
-                    None => top.text = Some(text.to_string()),
+        let raw = &p[..lt.unwrap_or(p.len())];
+        if !raw.is_empty() {
+            if stack.is_empty() {
+                if !raw.chars().all(xml_ws) {
+                    return Err(un("text outside the root of masterPlaylists6.xml"));
                 }
+            } else {
+                add_text(&mut stack, &unescape(raw, false)?)?;
             }
         }
         let Some(lt) = lt else { break };
         p = &p[lt..];
-        let gt = p.find('>').ok_or_else(|| un("unclosed tag"))?;
-        let tag = &p[1..gt];
-        p = &p[gt + 1..];
+        if let Some(r) = p.strip_prefix("<!--") {
+            let e = r.find("--").ok_or_else(|| un("unclosed comment"))?;
+            if !r[e..].starts_with("-->") {
+                return Err(un("-- in a comment in masterPlaylists6.xml"));
+            }
+            p = &r[e + 3..];
+            continue;
+        }
+        if let Some(r) = p.strip_prefix("<?") {
+            let e = r.find("?>").ok_or_else(|| un("unclosed processing instruction"))?;
+            let n = xml_name(r);
+            if n == 0 || r[..n].eq_ignore_ascii_case("xml") || !(n == e || r[n..].starts_with(xml_ws)) {
+                return Err(un("a processing instruction expat refuses in masterPlaylists6.xml"));
+            }
+            p = &r[e + 2..];
+            continue;
+        }
+        if let Some(r) = p.strip_prefix("<![CDATA[") {
+            if stack.is_empty() {
+                return Err(un("CDATA outside the root of masterPlaylists6.xml"));
+            }
+            let e = r.find("]]>").ok_or_else(|| un("unclosed CDATA"))?;
+            if r[..e].chars().any(|c| (c as u32) < 0x20 && !xml_ws(c)) {
+                return Err(un("a control character in masterPlaylists6.xml"));
+            }
+            add_text(&mut stack, &r[..e])?;
+            p = &r[e + 3..];
+            continue;
+        }
+        if p.starts_with("<!") {
+            return Err(un("a DOCTYPE in masterPlaylists6.xml (ElementTree reads it; not here)"));
+        }
         if root.is_some() {
             return Err(un("more after the root"));
         }
-        if let Some(name) = tag.strip_prefix('/') {
+        if let Some(r) = p.strip_prefix("</") {
+            let n = xml_name(r);
+            let after = r[n..].trim_start_matches(xml_ws);
+            if !after.starts_with('>') {
+                return Err(un("end tag"));
+            }
             let el = stack.pop().ok_or_else(|| un("stray end tag"))?;
-            if el.tag != name.trim_end() {
+            if el.tag != r[..n] {
                 return Err(un("mismatched end tag"));
             }
+            p = &after[1..];
             match stack.last_mut() {
                 Some(top) => top.children.push(el),
                 None => root = Some(el),
             }
             continue;
         }
-        if tag.starts_with(['!', '?']) {
-            return Err(un("comment, DOCTYPE or PI in masterPlaylists6.xml"));
-        }
-        let (body, empty) = match tag.strip_suffix('/') { Some(b) => (b, true), None => (tag, false) };
-        let name_end = body.find(|c: char| c.is_ascii_whitespace()).unwrap_or(body.len());
-        let mut el = El { tag: body[..name_end].to_string(), attrs: vec![], text: None, children: vec![], tail: None };
-        if el.tag.is_empty() || !el.tag.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        let r = &p[1..];
+        let n = xml_name(r);
+        if n == 0 || r.starts_with(|c: char| c.is_ascii_digit()) {
             return Err(un("element name"));
         }
-        let mut a = body[name_end..].trim_start();
-        while !a.is_empty() {
-            let eq = a.find('=').ok_or_else(|| un("attribute"))?;
-            let k = a[..eq].trim_end();
-            let r = a[eq + 1..].trim_start();
-            let q = r.chars().next().filter(|c| *c == '"' || *c == '\'').ok_or_else(|| un("attribute quote"))?;
-            let end = r[1..].find(q).ok_or_else(|| un("attribute end"))? + 1;
-            let raw = &r[1..end];
-            if raw.contains('<') || raw.bytes().any(|b| b < 0x20) || !k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-                || el.attr(k).is_some() {
+        let mut el = El { tag: r[..n].to_string(), attrs: vec![], text: None, children: vec![], tail: None };
+        let mut a = &r[n..];
+        let empty = loop {
+            let t = a.trim_start_matches(xml_ws);
+            let spaced = t.len() < a.len();
+            if let Some(t) = t.strip_prefix("/>") {
+                a = t;
+                break true;
+            }
+            if let Some(t) = t.strip_prefix('>') {
+                a = t;
+                break false;
+            }
+            let k = xml_name(t);
+            if !spaced || k == 0 || t.starts_with(|c: char| c.is_ascii_digit()) {
+                return Err(un("attribute"));
+            }
+            let key = &t[..k];
+            let v = t[k..].trim_start_matches(xml_ws).strip_prefix('=').ok_or_else(|| un("attribute"))?.trim_start_matches(xml_ws);
+            let q = v.chars().next().filter(|c| *c == '"' || *c == '\'').ok_or_else(|| un("attribute quote"))?;
+            let end = v[1..].find(q).ok_or_else(|| un("attribute end"))? + 1;
+            let raw = &v[1..end];
+            if raw.contains('<') || el.attr(key).is_some() {
                 return Err(un("attribute value"));
             }
-            let v = unescape(raw)?;
-            if v.bytes().any(|b| b < 0x20) {
-                return Err(un("attribute value"));
-            }
-            el.attrs.push((k.to_string(), v));
-            a = r[end + 1..].trim_start();
-            if !a.is_empty() && !r[end + 1..].starts_with(|c: char| c.is_ascii_whitespace()) {
-                return Err(un("attributes run together"));
-            }
-        }
+            el.attrs.push((key.to_string(), unescape(raw, true)?));
+            a = &v[end + 1..];
+        };
+        p = a;
         if empty {
             match stack.last_mut() {
                 Some(top) => top.children.push(el),
@@ -337,6 +463,23 @@ pub fn parse_xml(data: &[u8]) -> WRes<El> {
         return Err(un("unclosed element"));
     }
     root.ok_or_else(|| un("no root"))
+}
+
+/// TreeBuilder's data: joined into the open element's text, or its last child's tail. Only white space here.
+fn add_text(stack: &mut [El], t: &str) -> WRes<()> {
+    if !t.chars().all(|c| matches!(c, ' ' | '\t' | '\n')) {
+        return Err(un("text in masterPlaylists6.xml"));
+    }
+    if t.is_empty() {
+        return Ok(());
+    }
+    let top = stack.last_mut().expect("inside an element");
+    let slot = match top.children.last_mut() {
+        Some(c) => &mut c.tail,
+        None => &mut top.text,
+    };
+    slot.get_or_insert_with(String::new).push_str(t);
+    Ok(())
 }
 
 fn esc_data(s: &str) -> String {
@@ -382,11 +525,13 @@ fn write_el(out: &mut String, el: &El, indent: &str) {
     out.push_str(&format!("</{}>\n", el.tag));
 }
 
-/// MasterPlaylistXml.to_string(): toprettyxml(indent 4 spaces, utf-8) with the blank lines dropped.
+/// MasterPlaylistXml.to_string(): toprettyxml(indent 4 spaces, utf-8) with the blank lines dropped. Saved as UTF-8
+/// everywhere (Python's open("w") used the locale's encoding: cp1252 on Windows, docs/notes/bugs.md).
 pub fn xml_text(root: &El) -> String {
     let mut s = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
     write_el(&mut s, root, "");
-    s.split('\n').filter(|l| !l.trim().is_empty()).collect::<Vec<_>>().join("\n")
+    // "\n".join(l for l in s.splitlines() if l.strip()): Python's line breaks and white space
+    splitlines(&s).into_iter().filter(|l| !crate::py::strip(l).is_empty()).collect::<Vec<_>>().join("\n")
 }
 
 /// ElementTree.tostring's attribute escaping, then its us-ascii encoding (&#N; past ASCII).
@@ -1134,7 +1279,30 @@ fn io(e: impl std::fmt::Display) -> WErr {
 }
 
 fn resolved(p: &Path) -> WRes<String> {
-    Ok(std::fs::canonicalize(p).map_err(io)?.to_string_lossy().into_owned())
+    match crate::pathpy::canonical(p) {  // Python's str(path.resolve()): no \\?\ on Windows
+        Some(r) => Ok(r.to_string_lossy().into_owned()),
+        None => Ok(std::fs::canonicalize(p).map_err(io)?.to_string_lossy().into_owned()),
+    }
+}
+
+/// rekordbox._backup_order: a backup's place in time, its stamp and then its "-n" (two writes within a second; a plain
+/// name sort put X-10 before X-2), ".restored" or not.
+pub fn backup_order(b: &Path) -> (String, u64, String) {
+    let name = b.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let base = name.strip_suffix(".restored").unwrap_or(&name);
+    let stamp_ok = |s: &str| s.len() == 15 && s.bytes().enumerate().all(|(i, c)| if i == 8 { c == b'-' } else { c.is_ascii_digit() });
+    if base.len() >= 15 && base.is_char_boundary(15) && stamp_ok(&base[..15]) {
+        let rest = &base[15..];
+        if rest.is_empty() {
+            return (base[..15].to_string(), 1, name.clone());
+        }
+        if let Some(n) = rest.strip_prefix('-').filter(|d| !d.is_empty() && d.bytes().all(|c| c.is_ascii_digit()))
+            && let Ok(n) = n.parse::<u64>()
+        {
+            return (base[..15].to_string(), n, name.clone());
+        }
+    }
+    (name.clone(), 0, name)
 }
 
 /// _backups: this master.db's backups, oldest first (undone ones left out).
@@ -1152,7 +1320,7 @@ pub fn backups(path: &Path, dir: &Path) -> WRes<Vec<PathBuf>> {
             out.push(b);
         }
     }
-    out.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
+    out.sort_by_cached_key(|b| backup_order(b));
     Ok(out)
 }
 
@@ -1174,7 +1342,7 @@ pub fn backup(path: &Path, dir: &Path, stamp: &str, keep: usize) -> WRes<PathBuf
     std::fs::write(dest.join(SOURCE), resolved(path)?).map_err(io)?;
     let mut all: Vec<PathBuf> = std::fs::read_dir(dir).map_err(io)?.filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.is_dir()).collect();
-    all.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
+    all.sort_by_cached_key(|b| backup_order(b));
     let cut = all.len().saturating_sub(keep);
     for old in &all[..cut] {
         std::fs::remove_dir_all(old).map_err(io)?;
@@ -1286,24 +1454,26 @@ pub fn running_from(windows: bool, code: i64, stdout: &str) -> Option<bool> {
     }
 }
 
-/// str.splitlines().
-pub fn splitlines(s: &str) -> Vec<&str> {
-    let mut out = vec![];
-    let mut start = 0;
-    let mut it = s.char_indices().peekable();
-    while let Some((i, c)) = it.next() {
-        if matches!(c, '\n' | '\r' | '\x0b' | '\x0c' | '\x1c' | '\x1d' | '\x1e' | '\u{85}' | '\u{2028}' | '\u{2029}') {
-            out.push(&s[start..i]);
-            let mut end = i + c.len_utf8();
-            if c == '\r' && it.peek().map(|x| x.1) == Some('\n') {
-                it.next();
-                end += 1;
-            }
-            start = end;
+pub use crate::py::splitlines;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn playlist_xml_as_elementtree_reads_it() {
+        // expected: pyrekordbox's pretty_xml(ET.fromstring(src)) (Python 3.11)
+        let src = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<!-- made by hand -->\n<DJ_PLAYLISTS Version=\"1.0.0\">\n  \
+                   <?app hint?>\n  <PRODUCT Name=\"rekordbox\" Company=\"Café &amp; Co\"/>\n  <PLAYLISTS><!-- x -->\n    \
+                   <NODE Id=\"1\" Name=\"a&gt;b > c&#10;d\te\" Attribute=\"0\" Timestamp=\"1\" Lib_Type=\"0\" CheckType=\"0\"/>\n  \
+                   </PLAYLISTS>\n</DJ_PLAYLISTS>\n<!-- after -->\n";
+        let want = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<DJ_PLAYLISTS Version=\"1.0.0\">\n    <PRODUCT Name=\"rekordbox\" \
+                    Company=\"Café &amp; Co\"/>\n    <PLAYLISTS>\n        <NODE Id=\"1\" Name=\"a&gt;b &gt; c\nd e\" Attribute=\"0\" \
+                    Timestamp=\"1\" Lib_Type=\"0\" CheckType=\"0\"/>\n    </PLAYLISTS>\n</DJ_PLAYLISTS>";
+        assert_eq!(xml_text(&parse_xml(src.as_bytes()).unwrap()), want);
+        // what expat refuses (ParseError), and the DOCTYPE this reader leaves out: each a message
+        for bad in ["<a>&nope;</a>", "<a b=\"&#0;\"/>", "<!DOCTYPE a><a/>", "<a><!-- x -- y --></a>", "<?xml version=\"1.0\"?><a/><?xml x?>"] {
+            assert!(matches!(parse_xml(bad.as_bytes()), Err(WErr::Unsupported(m)) if !crate::is_gap(&m)), "{bad}");
         }
     }
-    if start < s.len() {
-        out.push(&s[start..]);
-    }
-    out
 }

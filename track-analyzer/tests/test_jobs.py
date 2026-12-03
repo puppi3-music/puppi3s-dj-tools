@@ -114,3 +114,13 @@ def test_new_labels_recount_on_app_switch_and_master_db_write(monkeypatch, tmp_p
     (tmp_path / "master.db-wal").write_text("w")
     jobs._new_labels(nml)
     assert len(reads) == 3
+
+
+def test_a_job_that_wont_start_leaves_the_page_free(monkeypatch):
+    # Popen raising (a tool removed since the page looked) recorded the job as running before: busy until restarted
+    monkeypatch.setitem(jobs.ACTIONS, "gone", ("A program that's gone", lambda o: ["gone"], False))
+    monkeypatch.setattr(jobs, "_command", lambda args: ["/nowhere/no-such-program"])
+    monkeypatch.setattr(jobs, "_job", None)
+    with pytest.raises(OSError):
+        jobs.start("gone")
+    assert not jobs.busy() and jobs.state() == {"job": None}

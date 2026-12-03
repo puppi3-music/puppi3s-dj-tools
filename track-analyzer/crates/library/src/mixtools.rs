@@ -200,11 +200,6 @@ fn most_common<K: PartialEq + Clone>(xs: impl IntoIterator<Item = (K, f64)>) -> 
     best.map(|b| b.0.clone())
 }
 
-/// `Path(x).name` (POSIX).
-fn path_name(p: &str) -> String {
-    p.split('/').filter(|c| !c.is_empty() && *c != ".").last().unwrap_or("").to_string()
-}
-
 fn file_name(d: &Json) -> R<Json> {
     Ok(Json::Str(match get(d, "file")? {
         Some(f) if f.truthy() => path_name(s(f)?),
@@ -588,10 +583,7 @@ pub fn json_in(bytes: &[u8]) -> R<Option<Json>> {
 
 /// PurePath(p).name for a saved "file", as this platform's Path reads it.
 fn rec_name(p: &str) -> R<String> {
-    if cfg!(windows) && (p.contains('\\') || p.contains(':')) {
-        return Err("a Windows path: Python's PureWindowsPath".into()); // drives and both separators: left to Python
-    }
-    Ok(path_name(p))
+    Ok(path_name(p)) // on Windows pathpy's PureWindowsPath rules: drives and both separators
 }
 
 /// Path.suffix.lower().
@@ -692,6 +684,20 @@ pub fn posix_str(p: &str) -> String {
     if root.is_empty() && parts.is_empty() { ".".into() } else { format!("{root}{}", parts.join("/")) }
 }
 
+/// str(Path(p)) on this system: posix_str, or pathlib's Windows rules on Windows ("/" read as "\\", a drive kept).
+pub fn path_key(p: &str) -> String {
+    if cfg!(windows) { crate::pathpy::path_str(p, true).unwrap_or_else(|_| p.to_owned()) } else { posix_str(p) }
+}
+
+/// Path(p).name on this system (on Windows "\\" and "/" both end a folder's name).
+pub fn path_name(p: &str) -> String {
+    if cfg!(windows) {
+        return crate::pathpy::name(p, true).unwrap_or_default();
+    }
+    let p = posix_str(p);
+    if p == "." || p == "/" || p == "//" { String::new() } else { p.rsplit('/').next().unwrap_or("").to_owned() }
+}
+
 /// mixreport._library_keys: {path: [Traktor's Camelot, our CNN Camelot, artist, title]} from the library at `db`
 /// (opened read-only; None or missing = no library), looked up by str(collection.nfc(path)).
 pub fn library_keys(db: Option<&str>, paths: &[String]) -> R<Json> {
@@ -709,7 +715,7 @@ pub fn library_keys(db: Option<&str>, paths: &[String]) -> R<Json> {
         }
         let composed = crate::text::nfc(p);
         let key = if cfg!(target_os = "macos") || std::path::Path::new(&composed).exists() { composed } else { p.clone() };
-        let key = if cfg!(windows) { key } else { posix_str(&key) };
+        let key = path_key(&key);
         let row = st.query_row([&key], |r| (0..4).map(|i| r.get::<_, Value>(i)).collect::<rusqlite::Result<Vec<_>>>())
             .optional().map_err(sql)?;
         if let Some(row) = row {

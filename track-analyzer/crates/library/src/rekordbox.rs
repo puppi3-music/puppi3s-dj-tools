@@ -465,3 +465,166 @@ mod tests {
         assert_eq!(round2(0.125), 0.12);
     }
 }
+
+// ---- the scan's and the tracklist's reads (docs/RUST.md stage 14-3c-3c) --------------------------------------------
+
+// analysis.CAMELOT_MINOR / CAMELOT_MAJOR: pitch class -> Camelot number
+const CAMELOT_MINOR: [u8; 12] = [5, 12, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10];
+const CAMELOT_MAJOR: [u8; 12] = [8, 3, 10, 5, 12, 7, 2, 9, 4, 11, 6, 1];
+// analysis.PITCH
+const PITCH: [(&str, u8); 21] = [("C", 0), ("B#", 0), ("C#", 1), ("Db", 1), ("D", 2), ("D#", 3), ("Eb", 3), ("E", 4),
+    ("Fb", 4), ("F", 5), ("E#", 5), ("F#", 6), ("Gb", 6), ("G", 7), ("G#", 8), ("Ab", 8), ("A", 9), ("A#", 10),
+    ("Bb", 10), ("B", 11), ("Cb", 11)];
+
+/// `(1[0-2]|[1-9])\s*` then one char of `letters` at the end: (the number, the letter).
+fn num_letter(s: &str, letters: &str) -> Option<(u8, char)> {
+    let b = s.as_bytes();
+    let tail = |n: usize| -> Option<char> {
+        let rest = s[n..].trim_start_matches(crate::py::is_space);
+        let mut cs = rest.chars();
+        let c = cs.next()?;
+        (cs.next().is_none() && letters.contains(c)).then_some(c)
+    };
+    if b.len() >= 2 && b[0] == b'1' && (b'0'..=b'2').contains(&b[1])
+        && let Some(c) = tail(2) {
+        return Some((10 + b[1] - b'0', c));
+    }
+    if !b.is_empty() && (b'1'..=b'9').contains(&b[0])
+        && let Some(c) = tail(1) {
+        return Some((b[0] - b'0', c));
+    }
+    None
+}
+
+/// rekordbox.key_camelot: djmdKey.ScaleName (classic, Open Key or Camelot, free text) as Camelot, or None.
+pub fn key_camelot(name: Option<&str>) -> Option<String> {
+    let s = crate::py::strip(name.unwrap_or(""));
+    if let Some((n, l)) = num_letter(s, "mMdD") {
+        let n = (n as u32 + 6) % 12 + 1; // Open Key 1 = Camelot 8
+        return Some(format!("{n}{}", if l.eq_ignore_ascii_case(&'m') { 'A' } else { 'B' }));
+    }
+    if let Some((n, l)) = num_letter(s, "aAbB") {
+        return Some(format!("{n}{}", l.to_ascii_uppercase()));
+    }
+    // CLASSIC, re.I: ([A-Ga-g])\s*([#b♯♭]?)\s*(m|min|minor|maj|major)?
+    let mut cs = s.chars();
+    let tonic = cs.next().filter(|c| c.is_ascii_alphabetic() && ('A'..='G').contains(&c.to_ascii_uppercase()))?;
+    let rest = cs.as_str().trim_start_matches(crate::py::is_space);
+    let (acc, rest) = match rest.chars().next() {
+        Some(c @ ('#' | 'b' | 'B' | '♯' | '♭')) => (Some(c), &rest[c.len_utf8()..]),
+        _ => (None, rest),
+    };
+    // re.I folds the mode's letters; of the non-ASCII ones only "ı" and "İ" fold to one of them (i)
+    let mode: String = rest.trim_start_matches(crate::py::is_space).chars()
+        .map(|c| if c == 'ı' || c == 'İ' { 'i' } else { c.to_ascii_lowercase() }).collect();
+    let minor = match mode.as_str() {
+        "" | "maj" | "major" => false,
+        "m" | "min" | "minor" => true,
+        _ => return None, // nothing to backtrack to: no mode starts with b or a space
+    };
+    classic(tonic, acc, minor)
+}
+
+fn classic(tonic: char, acc: Option<char>, minor: bool) -> Option<String> {
+    let acc = match acc {
+        Some('♯') => "#".to_string(),
+        Some('♭') => "b".to_string(),
+        Some(c) => c.to_string(),
+        None => String::new(),
+    };
+    let name = format!("{}{acc}", tonic.to_ascii_uppercase());
+    let pc = PITCH.iter().find(|(n, _)| *n == name)?.1 as usize;
+    Some(if minor { format!("{}A", CAMELOT_MINOR[pc]) } else { format!("{}B", CAMELOT_MAJOR[pc]) })
+}
+
+/// rekordbox.norm_path: NFC, and on Windows a drive path with backslashes.
+pub fn norm_path(p: &str, windows: bool) -> String {
+    let p = crate::text::nfc(p);
+    let b = p.as_bytes();
+    if windows && b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'/' { p.replace('/', "\\") } else { p }
+}
+
+/// Camelot's number and letter as tracklist's key: (PITCH_NAMES of the pitch class, "minor" / "major").
+pub fn camelot_pitch(cam: &str) -> Option<(usize, bool)> {
+    let (n, l) = cam.split_at(cam.len().checked_sub(1)?);
+    let n: u8 = n.parse().ok()?;
+    let minor = l == "A";
+    let t = if minor { CAMELOT_MINOR } else { CAMELOT_MAJOR };
+    t.iter().position(|&v| v == n).map(|pc| (pc, minor))
+}
+
+/// rekordbox.track_info(rows=...): (file path, (BPM, Camelot)) a dict by path; Err where Python raises.
+pub fn track_info(rows: &Rows, windows: bool) -> Res<crate::traktor::TrackInfo> {
+    let mut out: crate::traktor::TrackInfo = vec![];
+    let mut at: HashMap<String, usize> = HashMap::new();
+    for t in &rows.tracks {
+        let f = |k: &str| t.iter().find(|(n, _)| *n == k).map(|(_, v)| v).unwrap_or(&Val::Null);
+        let bpm = match f("bpm") {
+            Val::Null => None,
+            Val::Int(b) => (*b > 0).then(|| *b as f64 / 100.0),
+            Val::Real(b) => (*b > 0.0).then(|| b / 100.0),
+            Val::Text(s) if s.is_empty() => None,
+            _ => return Err("track_info: a BPM that isn't a number".into()),
+        };
+        let cam = match f("key") {
+            Val::Null => key_camelot(None),
+            Val::Text(k) => key_camelot(Some(k)),
+            _ => return Err("track_info: a key name that isn't text".into()),
+        };
+        let path = match f("path") {
+            Val::Text(p) => p,
+            _ => return Err("track_info: a path that isn't text".into()),
+        };
+        if !path.is_empty() && (bpm.is_some() || cam.is_some()) {
+            let k = norm_path(path, windows);
+            match at.get(&k) {
+                Some(&i) => out[i].1 = (bpm, cam),
+                None => {
+                    at.insert(k.clone(), out.len());
+                    out.push((k, (bpm, cam)));
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::*;
+
+    #[test]
+    fn key_camelot_as_python() {
+        // expectations from rekordbox.key_camelot (Python, after its folded-minor fix)
+        let cases: &[(&str, Option<&str>)] = &[
+            ("8A", Some("8A")), ("8a", Some("8A")), (" 12 B ", Some("12B")), ("1m", Some("8A")), ("1D", Some("8B")),
+            ("7d", Some("2B")), ("10m", Some("5A")), ("13m", None), ("0A", None), ("Am", Some("8A")),
+            ("A m", Some("8A")), ("Amin", Some("8A")), ("AMINOR", Some("8A")), ("Amaj", Some("11B")), ("C#", Some("3B")),
+            ("Db m", Some("12A")), ("Bbm", Some("3A")), ("bb", Some("6B")), ("BB", None), ("ABM", None),
+            ("E♭m", Some("2A")), ("F♯", Some("2B")), ("Hm", None), ("", None), ("A minor x", None), ("1 2m", None),
+            ("B#", Some("8B")), ("Cb", Some("1B")), ("Fb min", Some("9A")), ("Amİn", Some("8A")), ("Amın", Some("8A")),
+            ("A\u{2003}m", Some("8A")), ("12M", Some("7A")),
+        ];
+        for (k, want) in cases {
+            assert_eq!(key_camelot(Some(k)).as_deref(), *want, "{k:?}");
+        }
+        assert_eq!(key_camelot(None), None);
+        assert_eq!(camelot_pitch("8A"), Some((9, true)));
+        assert_eq!(camelot_pitch("11B"), Some((9, false)));
+    }
+
+    #[test]
+    fn rb_local_forms() {
+        use crate::rbwrite::rb_local;
+        // zoneless: the wall time as written (spaces stripped as pyrekordbox's fallback does)
+        assert_eq!(rb_local("2026-01-15 21:00:00"), Some(([2026, 1, 15, 21, 0, 0], 0)));
+        assert_eq!(rb_local(" 2026-01-15 21:00:00.5 "), Some(([2026, 1, 15, 21, 0, 0], 500000)));
+        // zoned: "Z", "+HH:MM" and Rekordbox's " +00:00" after the milliseconds name the same moment
+        let a = rb_local("2026-01-15 21:00:00.123 +00:00").unwrap();
+        assert_eq!(rb_local("2026-01-15T21:00:00.123Z").unwrap(), a);
+        assert_eq!(rb_local("2026-01-15 23:00:00.123+02:00").unwrap(), a);
+        assert_eq!(a.1, 123000);
+        assert_eq!(rb_local("yesterday"), None);
+        assert_eq!(rb_local("2026-01-15 21:00:00.123 +0x:00"), None);
+    }
+}

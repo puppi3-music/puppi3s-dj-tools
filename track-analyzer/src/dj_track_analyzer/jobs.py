@@ -321,14 +321,17 @@ def _launch(action: str, label: str, args: list[str], dry_run: bool = False) -> 
     if action in TOUCHES_TRAKTOR and not dry_run and library.running_state() is None:
         library.check_closed()  # ask the page now, not the job later
         env[traktor.CLOSED_ENV] = "1"
+    # started before the job is recorded: a program that won't start (a tool removed since) left a job "running"
+    # forever before, and the page busy until it was restarted (docs/notes/bugs.md)
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            env=env, cwd=str(Path(__file__).resolve().parents[2]), **_own_group())
     _seq += 1
     _job = {"id": _seq, "action": action, "label": label, "command": command_line(args), "dry_run": dry_run,
             "writes": writes, "undo": UNDO.get(action), "started": time.time(), "ended": None, "running": True,
             "returncode": None, "lines": [], "dropped": 0, "progress": None, "live": None, "result": None, "error": None,
             "stopping": False, "stage": None,
             "steps": [x for x in STEPS.get(action, ()) if "--tracklist" in args or "tracklist" not in x]}
-    _proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                             env=env, cwd=str(Path(__file__).resolve().parents[2]), **_own_group())
+    _proc = proc
     job, proc = _job, _proc
     out: list[str] = []
     readers = [threading.Thread(target=_read_err, args=(job, proc), daemon=True),
@@ -738,7 +741,6 @@ def setup_status(say=lambda part: None) -> dict:
                     "folder": str(analysis.MODELS_DIR)}
     st["tools"] = {"ffmpeg": bool(_tool("ffmpeg")), "rubberband": bool(_tool("rubberband"))}
     st["mac"] = sys.platform == "darwin"
-    st["container"] = traktor.CONTAINER  # the page says Docker is experimental
     st["install_hint"] = {t: analysis.install_hint(t) for t in st["tools"]}  # shown when there's no install button
     st["install"] = {t: _installer(t) for t in st["tools"]}
     real, steps = say, [0]

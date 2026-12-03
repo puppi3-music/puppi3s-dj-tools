@@ -69,6 +69,18 @@ def test_crates(rb):
     assert _playlists(rb["db"])["Warm-up"] == (setplan.CRATE_FOLDER, [rb["files"][1]])
 
 
+def test_playlist_filter_reads_rekordbox(rb, monkeypatch):
+    """set/crates --playlist with Rekordbox chosen read Rekordbox's playlists (they read Traktor's collection)."""
+    from dj_track_analyzer import traktor
+
+    files = rb["files"]
+    rekordbox.write_playlists({"Warmers": [files[2], files[0]]}, "My lists")
+    monkeypatch.setattr(traktor, "find_collection", lambda *a: pytest.fail("read Traktor's collection"))
+    assert setplan.playlist_paths("warmers") == {files[0], files[2]}
+    with pytest.raises(SystemExit, match="No Rekordbox playlist called 'nope'"):
+        setplan.playlist_paths("nope")
+
+
 def _add_history(db, ids, start):
     import sqlalchemy as sa
     import sqlcipher3
@@ -96,6 +108,27 @@ def test_history_plays(rb):
     a, b = h["plays"]
     assert a["path"] == rb["files"][1] and b["path"] == rb["files"][0]
     assert a["start"] == start and a["seconds"] == 300 and b["seconds"] > 0
+
+
+def test_history_play_before_a_row_without_a_time(rb, monkeypatch):
+    # a row without created_at gave the play before it 0 s, so it was never placed (docs/notes/bugs.md)
+    t = datetime(2026, 11, 1, 22, 0)
+    rows = [("h", "2026-11-01", [
+        {"artist": None, "title": "a", "path": rb["files"][0], "bpm": 12600, "key": "8A", "track_no": 1, "created": t},
+        {"artist": None, "title": "b", "path": rb["files"][1], "bpm": 12600, "key": "Am", "track_no": 2, "created": None},
+        {"artist": None, "title": "c", "path": rb["files"][1], "bpm": None, "key": None, "track_no": 3,
+         "created": t + timedelta(minutes=6)}])]
+    monkeypatch.setattr(rekordbox, "_history_rows", lambda db, python: rows)
+    (h,) = rekordbox.histories()
+    a, c = h["plays"]
+    assert (a["title"], c["title"]) == ("a", "c") and a["seconds"] == 360 and c["seconds"] == 420
+    assert a["key"] == ("A", "minor") and a["bpm"] == 126
+
+
+def test_key_camelot_folded_minor():
+    # re.I matched "mİn" as min, and .lower() then missed it: read as A major (docs/notes/bugs.md)
+    assert rekordbox.key_camelot("Amİn") == rekordbox.key_camelot("Amin") == "8A"
+    assert rekordbox.key_camelot("AMAJ") == "11B" and rekordbox.key_camelot("A") == "11B"
 
 
 def test_tempo_view_swap_and_back(rb, monkeypatch, tmp_path):

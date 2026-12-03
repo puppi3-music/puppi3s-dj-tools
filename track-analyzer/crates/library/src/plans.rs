@@ -1,6 +1,6 @@
 //! The pure parts of the sync (docs/RUST.md stage 10c): trackfiles.py's `plan` and `stats`, and sync.py's
 //! `_sorted_out` (on the folders Python found), `_listed` and `text`. Paths and names follow Python's string rules:
-//! `unicodedata.normalize("NFC")`, `str.casefold`, `os.path.basename`, `PurePosixPath.is_relative_to`, `sorted`
+//! `unicodedata.normalize("NFC")`, `str.casefold`, `os.path.basename` and `Path.is_relative_to` of this system, `sorted`
 //! (code point order, which is UTF-8's byte order).
 
 use std::collections::{HashMap, HashSet};
@@ -22,15 +22,9 @@ pub fn casefold(s: &str) -> String {
     out
 }
 
-/// `os.path.basename`: after the last "/" (Windows: "/" or "\\", after the drive).
+/// `os.path.basename` on this system.
 pub fn basename(p: &str) -> &str {
-    if cfg!(windows) {
-        let b = p.as_bytes();
-        let p = if b.len() >= 2 && b[1] == b':' { &p[2..] } else { p };
-        p.rsplit(['/', '\\']).next().unwrap_or("")
-    } else {
-        p.rsplit('/').next().unwrap_or("")
-    }
+    crate::pathpy::basename(p, cfg!(windows))
 }
 
 /// One planned sync: moves as (index into missing, index into tracks), adds as indexes into tracks (by path),
@@ -78,29 +72,9 @@ pub fn examples(moves: &[(String, String)], adds: &[String]) -> Vec<String> {
         .chain(adds.iter().take(10).map(|a| format!("+ {a}"))).collect()
 }
 
-/// PurePosixPath's parts: the root ("/", or "//" for exactly two leading slashes) then the names, "" and "." left out.
-fn parts(p: &str) -> Vec<&str> {
-    let mut out = vec![];
-    let rest = if p.starts_with("//") && !p.starts_with("///") {
-        out.push("//");
-        &p[2..]
-    } else if p.starts_with('/') {
-        out.push("/");
-        p.trim_start_matches('/')
-    } else {
-        p
-    };
-    out.extend(rest.split('/').filter(|s| !s.is_empty() && *s != "."));
-    out
-}
-
-/// `PurePosixPath(p).is_relative_to(d)` (Python 3.11).
+/// `Path(p).is_relative_to(d)` on this system (Python 3.11).
 pub fn is_relative_to(p: &str, d: &str) -> bool {
-    let (p, d) = (parts(p), parts(d));
-    if d.is_empty() {
-        return !p.first().is_some_and(|s| s.starts_with('/'));
-    }
-    p.len() >= d.len() && p[..d.len()] == d[..]
+    crate::pathpy::is_relative_to(p, d, cfg!(windows))
 }
 
 /// sync._sorted_out on the folders Python found: (tracks, samples, recordings left out), sorted.

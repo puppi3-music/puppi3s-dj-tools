@@ -22,6 +22,11 @@ MIN_MARGIN = 0.15  # ... and this far above the best spot elsewhere in the mix (
 VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"}
 
 
+class SoundError(ValueError):
+    """A file whose sound ffmpeg can't read (a clip with no audio track, say): `main` says it, no traceback
+    (docs/notes/bugs.md)."""
+
+
 def _rs(name: str, python: bool, *args):
     """crates/library's mixtools.rs version (docs/RUST.md stage 12a-2a), or _NO: the Python below then runs."""
     return _tl_rs(name, python, *args, prefix="mixtools_")
@@ -44,7 +49,7 @@ def decode(path: Path, sr: int = MATCH_SR, channels: int = 1, start: float | Non
            "-f", "f32le", "pipe:1"]
     res = subprocess.run(cmd, capture_output=True)
     if res.returncode:
-        raise ValueError(f"can't read the sound of {path.name}: {res.stderr.decode(errors='replace').strip()[-200:]}")
+        raise SoundError(f"can't read the sound of {path.name}: {res.stderr.decode(errors='replace').strip()[-200:]}")
     y = np.frombuffer(res.stdout, dtype=np.float32)
     return y.reshape(-1, channels) if channels > 1 else y
 
@@ -300,7 +305,10 @@ def main(args, python: bool = False) -> None:
         except TypeError as e:
             if getattr(e, "rust_started", False):  # raised after Rust started printing and running: not a fallback
                 raise
-    report = describe(analysis, clips, recording, offset, at)
+    try:
+        report = describe(analysis, clips, recording, offset, at)
+    except SoundError as e:
+        raise SystemExit(f"clips describe: {e}") from None
     if args.save:
         save(analysis, report)
     if args.json:

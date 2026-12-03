@@ -166,6 +166,20 @@ def test_samples_traktor(scanned, tmp_path):
     assert nml.read_bytes() == before
 
 
+def test_samples_and_copy_say_when_the_library_is_gone(scanned, monkeypatch, tmp_path):
+    """Only "nothing to add" is worded as "already in": the library not found says so (it read "every saved sample is
+    already in Traktor" before)."""
+    _saved_samples(tmp_path / "Samples")
+    monkeypatch.setattr(traktor, "find_collection", lambda nml=None: (_ for _ in ()).throw(SystemExit("No collection.nml here")))
+    out = sync.run(None, dry_run=True, steps=["samples"])["steps"]["samples"]
+    assert out["skipped"] == "No collection.nml here"
+    gone = tmp_path / "rekordbox" / "master.db"
+    monkeypatch.setattr(rekordbox, "find_collection", lambda d=None: (_ for _ in ()).throw(SystemExit(f"{gone} isn't there any more")))
+    monkeypatch.setattr(library, "app", lambda: "rekordbox")
+    out = sync.run(None, dry_run=True, steps=["samples"])["steps"]["samples"]
+    assert out["skipped"] == f"{gone} isn't there any more"
+
+
 def test_samples_rekordbox(scanned, monkeypatch, tmp_path):
     db = make_master_db(tmp_path / "rekordbox", scanned["files"])
     monkeypatch.setattr(rekordbox, "running_state", lambda: False)
@@ -387,3 +401,68 @@ def test_copy_samples_rekordbox_into_traktor(scanned, monkeypatch, tmp_path):
     prev = sync.run(str(scanned["nml"]), dry_run=True, steps=["tracks", "samples"], copy=True)["steps"]
     assert "skipped" in prev["tracks"], prev["tracks"]
     assert prev["samples"]["added"] == 1, prev["samples"]
+
+
+def test_undo_puts_back_the_crates(scanned, monkeypatch):
+    """The crates step's backup is setplan's (collection.nml.before-set-…): the undo used to look for traktor's only
+    and stopped ("Undo stopped: restored …, expected the sync's …")."""
+    from dj_track_analyzer import setplan
+
+    if traktor.running_state():
+        pytest.skip("Traktor is running on this computer")
+    nml = scanned["nml"]
+    tracks = [{"path": str(f)} for f in scanned["files"][:2]]
+    monkeypatch.setattr(setplan, "crates", lambda **k: {"library": "each track at its own tempo",
+                                                         "crates": [{"crate": "Peak", "tracks": tracks}]})
+    before = nml.read_bytes()
+    out = sync.run(str(nml), steps=["hype", "crates"])
+    assert [s for s, r in out["steps"].items() if r.get("backup")] == ["hype", "crates"]
+    assert setplan.BACKUP_PREFIX in out["steps"]["crates"]["backup"]
+    assert sync.undo(str(nml))["undone"] == ["crates", "hype"]
+    assert nml.read_bytes() == before
+
+
+def test_text_tells_a_step_that_ran_from_a_skipped_one():
+    """The cues and grids steps list the tracks they left alone under "skipped": the text read that as the step
+    being skipped ("cues: skipped ([])")."""
+    d = {"app": "Traktor", "dry_run": False, "changed": True,
+         "steps": {"cues": {"changed": True, "skipped": []}, "grids": {"changed": False, "skipped": ["a.mp3: grid changed"]},
+                   "hype": {"skipped": "Nothing to do"}}}
+    for python in (True, False):
+        assert sync.text(d, python=python).splitlines()[1:] == [
+            "  cues: changes", "  grids: nothing to change", "  hype: skipped (Nothing to do)"]
+
+
+def test_copy_cues_count_the_free_slots_of_the_collection_given(monkeypatch):
+    """--nml: the slots free in that collection count, not in the one chosen on the Setup tab (a copy with --nml
+    once compared Rekordbox's cues against the chosen collection's)."""
+    from pathlib import Path
+
+    from dj_track_analyzer import cues
+
+    p = "/music/a.mp3"
+    monkeypatch.setattr(library, "app", lambda: "traktor")
+    monkeypatch.setattr(cues, "PENDING_TRACKS", [])
+    monkeypatch.setattr(rekordbox, "grids", lambda db=None, ungridded=False: {p: {"bpm": 120.0, "cues": [
+        {"ms": 1000.0, "type": "cue", "hotcue": 0, "bars": None, "name": "Drop"}]}})
+    monkeypatch.setattr(traktor, "find_collection", lambda nml=None: Path(nml or "/chosen/collection.nml"))
+    held = [{"ms": 500.0, "type": "cue", "hotcue": 0}]
+    monkeypatch.setattr(cues, "grids", lambda nml=None, ungridded=False: {p: {
+        "bpm": 120.0, "grid_ms": 0.0, "all_cues": held if nml == str(Path("/chosen/collection.nml")) else []}})
+    assert not cues.other_app_plans()  # slot 1 taken in the chosen collection
+    got = cues.other_app_plans("/other/collection.nml")
+    assert [a["name"] for a in got[p]["plan"]["add"]] == ["Drop"]
+
+
+def test_rekordbox_backups_in_time_order(tmp_path, monkeypatch):
+    """Eleven writes within one second: X, X-2 ... X-11. The latest is X-11 (a name sort put X-10 first and X-9 last,
+    so undo restored the wrong one), on both sides; the prune keeps the newest."""
+    db = tmp_path / "rb" / "master.db"
+    db.parent.mkdir()
+    db.write_bytes(b"x")
+    monkeypatch.setattr(rekordbox, "BACKUPS", tmp_path / "bk")
+    made = [rekordbox.backup(db, "20261130-120000", python=py) for py in [False, True] * 5 + [False]]
+    assert [b.name for b in made] == ["20261130-120000"] + [f"20261130-120000-{n}" for n in range(2, 12)]
+    for py in (False, True):
+        got = rekordbox._backups(db, python=py)
+        assert [b.name for b in got] == [b.name for b in made[1:]]  # the oldest pruned: 10 kept

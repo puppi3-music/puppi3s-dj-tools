@@ -13,7 +13,7 @@ from (a stable install has none). Dev offers it whenever that commit isn't the i
 never downgrades: a dev build keeps the version of the release it's based on, so it waits for the next one.
 
 A git clone is updated with `git pull --ff-only` on main, only without local changes; undo goes back to the commit
-it was on. In Docker the image is rebuilt instead.
+it was on.
 
 Some releases need a step after updating (genres again, a rescan, new models): AFTER lists them by version, and the
 Setup tab offers each as a button once, until you've done it or said it's fine (`pending_steps`).
@@ -38,7 +38,9 @@ from pathlib import Path
 from . import analysis
 from .analysis import HOME, log
 
-APP = Path(__file__).resolve().parents[2]  # the track-analyzer folder: pyproject.toml, launchers, src/
+# the track-analyzer folder: pyproject.toml, launchers, src/. TRACK_ANALYZER_APP (the native gate, dsp/check_native.py):
+# another folder to update instead, a stand-in app
+APP = Path(os.environ.get("TRACK_ANALYZER_APP") or Path(__file__).resolve().parents[2])
 # The repo is being renamed puppi3s-dj-tools → puppi3s-track-analyzer: asked in this order, the first that answers
 # wins (GitHub also redirects the old name, as long as nobody takes it). The old name goes once everyone has this.
 REPOS = ("puppi3-music/puppi3s-dj-tools", "puppi3-music/puppi3s-track-analyzer")
@@ -103,11 +105,7 @@ def installed_version(app: Path = APP) -> str:
 
 
 def install_kind(app: Path = APP) -> str:
-    """'container' (Docker), 'git' (a clone) or 'zip' (a release zip, unpacked)."""
-    from . import traktor
-
-    if traktor.CONTAINER:
-        return "container"
+    """'git' (a clone) or 'zip' (a release zip, unpacked)."""
     if any((d / ".git").exists() for d in (app, app.parent)) and shutil.which("git"):
         return "git"
     return "zip"
@@ -137,6 +135,14 @@ def _get(url: str, timeout: float = 15) -> bytes:
         return p.stdout
 
 
+def _releases_json(repo: str) -> bytes:
+    """GitHub's release list for a repo. TRACK_ANALYZER_RELEASES (the web gate, dsp/check_native.py): a folder holding
+    each repo's answer as <owner>__<name>.json instead; a repo without its file can't be reached."""
+    if fixture := os.environ.get("TRACK_ANALYZER_RELEASES"):
+        return (Path(fixture) / (repo.replace("/", "__") + ".json")).read_bytes()
+    return _get(RELEASES_API.format(repo))
+
+
 def _asset(r: dict) -> dict | None:
     zips = [a for a in r.get("assets") or [] if a.get("name", "").endswith(".zip")]
     return {"name": zips[0]["name"], "url": zips[0]["browser_download_url"], "size": zips[0].get("size"),
@@ -164,7 +170,7 @@ def releases(dev: bool = False) -> list[dict]:
     err: Exception | None = None
     for repo in REPOS:
         try:
-            data = json.loads(_get(RELEASES_API.format(repo)))
+            data = json.loads(_releases_json(repo))
             if not isinstance(data, list):  # GitHub's {"message": …} (a rate limit, say, or "Not Found")
                 raise ValueError(f"GitHub answered: {data.get('message') if isinstance(data, dict) else data!r}")
         except (OSError, ValueError) as e:  # json's errors are ValueErrors too
@@ -219,9 +225,7 @@ def check(app: Path = APP, rel: list[dict] | None = None, chan: str | None = Non
               published=newest["published"], target=target,
               notes=[{"version": r.get("label") or r["version"], "notes": r["notes"], "url": r["url"]} for r in shown])
     st["can_update"], st["why_not"] = True, None
-    if kind == "container":
-        st["can_update"], st["why_not"] = False, "In Docker: build the image again (docker compose build) to update."
-    elif kind == "git":
+    if kind == "git":
         why = _git_blocker(app)
         if why:
             st["can_update"], st["why_not"] = False, why
@@ -329,7 +333,16 @@ def _replace(dest: Path, data: bytes, mode: int | None) -> None:
         tmp.write_bytes(data)
         if mode and sys.platform != "win32":
             os.chmod(tmp, mode)
-        os.replace(tmp, dest)
+        try:
+            os.replace(tmp, dest)
+        except PermissionError:
+            if sys.platform != "win32" or not dest.exists():
+                raise
+            # Windows can't replace a running program (the web page's own binary) but can rename it: move it aside
+            old = dest.with_name(dest.name + ".old")
+            old.unlink(missing_ok=True)
+            os.replace(dest, old)
+            os.replace(tmp, dest)
     except BaseException:
         tmp.unlink(missing_ok=True)  # else a later update would list it in src/ as a file to remove
         raise
@@ -520,8 +533,6 @@ def _moved_to_root(app: Path) -> dict:
 def update(dry_run: bool = False, app: Path = APP) -> dict:
     """Install the newest release (a clone: pull main). Dry run: what would change, nothing written."""
     kind = install_kind(app)
-    if kind == "container":
-        raise SystemExit("In Docker the app is updated by building the image again (docker compose build).")
     if kind == "git":
         res = _git_update(app, dry_run)
     else:

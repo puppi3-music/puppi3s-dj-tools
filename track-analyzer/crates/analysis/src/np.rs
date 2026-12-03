@@ -46,6 +46,33 @@ pub fn pairwise_sum_f32(a: &[f32]) -> f32 {
     }
 }
 
+/// numpy's pairwise sum of a float64 array of up to 128 values (as `probs.sum()` of KeyCNN's 24).
+pub fn pairwise_sum_f64(a: &[f64]) -> f64 {
+    let n = a.len();
+    if n < 8 {
+        return a.iter().fold(0.0, |r, v| r + v);
+    }
+    if n > 128 {
+        let mut n2 = n / 2;
+        n2 -= n2 % 8;
+        return pairwise_sum_f64(&a[..n2]) + pairwise_sum_f64(&a[n2..]);
+    }
+    let mut r = [a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]];
+    let mut i = 8;
+    while i < n - n % 8 {
+        for j in 0..8 {
+            r[j] += a[i + j];
+        }
+        i += 8;
+    }
+    let mut res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
+    while i < n {
+        res += a[i];
+        i += 1;
+    }
+    res
+}
+
 /// `x.mean()` of a 1-D float32 array (NaN when empty, as numpy gives with a warning).
 pub fn mean_f32(a: &[f32]) -> f32 {
     (sum_f32(a) as f64 / a.len() as f64) as f32

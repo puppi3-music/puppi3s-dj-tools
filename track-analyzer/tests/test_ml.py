@@ -1,6 +1,7 @@
 """ml.py and crates/ml (docs/RUST.md stage 6): saved models as JSON, predicted in Rust like sklearn.
 dsp/check.py --steps ml is the full check (every estimator, the real bundles); this keeps the loader honest."""
 import os
+import sys
 
 import joblib
 import numpy as np
@@ -121,5 +122,8 @@ def test_cue_fits_in_rust_save_the_json_sklearn_would(tmp_path, n_classes):
     assert ml.to_json({"m": mine}) == ml.to_json({"m": ref})
     ml.save(tmp_path / "my_cues.json", {"m": mine})
     back = ml.load(ml.saved(tmp_path / "my_cues.json"))["m"]
-    np.testing.assert_array_equal(back.predict_proba(X), ref.predict_proba(X))
+    if sys.platform == "darwin":  # both sides' exp is the Mac's libm
+        np.testing.assert_array_equal(back.predict_proba(X), ref.predict_proba(X))
+    else:  # Rust's exp is the C runtime's, scipy's expit its own build's: 1 ulp apart now and then (same model, above)
+        np.testing.assert_allclose(back.predict_proba(X), ref.predict_proba(X), rtol=1e-15, atol=1e-15)
     np.testing.assert_array_equal(back.predict(X), ref.predict(X))

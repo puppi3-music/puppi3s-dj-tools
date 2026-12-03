@@ -481,6 +481,7 @@ def export(bpm: float = DEFAULT_BPM, out: Path | None = None, con: sqlite3.Conne
 
 def report(bpm: float = DEFAULT_BPM, limit: int = 15, python: bool = False, con: sqlite3.Connection | None = None,
            native: dict | None = None) -> dict:
+    limit = max(limit, 0)  # below 0 the slices showed all but the last tracks (docs/notes/bugs.md)
     pairs = _view_rows(bpm, con, native)
     rs = _rs("report", python, bpm, limit, _joined(pairs))
     if rs is None:

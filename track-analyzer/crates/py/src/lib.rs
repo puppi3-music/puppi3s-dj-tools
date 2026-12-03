@@ -446,8 +446,30 @@ fn ffmpeg_version() -> String {
 fn nets_err(e: nets::Error) -> PyErr {
     match e {
         nets::Error::NotFound(s) => pyo3::exceptions::PyFileNotFoundError::new_err(s),
-        nets::Error::Other(s) => pyo3::exceptions::PyRuntimeError::new_err(s),
+        nets::Error::NotLoaded(s) | nets::Error::Other(s) => pyo3::exceptions::PyRuntimeError::new_err(s),
     }
+}
+
+/// The TensorFlow library opened once (stage 15-5a): TRACK_ANALYZER_TENSORFLOW (the file) when set, else the one in
+/// the installed tensorflow package's folder, the file Python TensorFlow loads too.
+#[cfg(feature = "tf")]
+fn tensorflow(py: Python<'_>) -> PyResult<()> {
+    if nets::loaded().is_some() {
+        return Ok(());
+    }
+    let lib = match std::env::var_os("TRACK_ANALYZER_TENSORFLOW") {
+        Some(p) => std::path::PathBuf::from(p),
+        None => {
+            let spec = py.import("importlib.util")?.call_method1("find_spec", ("tensorflow",))?;
+            if spec.is_none() {
+                return Err(pyo3::exceptions::PyRuntimeError::new_err("no tensorflow package to take its library from"));
+            }
+            let init: std::path::PathBuf = spec.getattr("origin")?.extract()?;
+            let dir = init.parent().unwrap_or(std::path::Path::new("")).to_path_buf();
+            if cfg!(windows) { dir.join("python").join(nets::LIBRARY) } else { dir.join(nets::LIBRARY) }
+        }
+    };
+    py.detach(|| nets::load(&lib)).map_err(nets_err)
 }
 
 /// A frozen graph (.pb) in a TensorFlow 2.15 C session, as `analysis._session` makes one on Python TensorFlow.
@@ -460,6 +482,7 @@ struct TfSession(nets::Session);
 impl TfSession {
     #[new]
     fn new(py: Python<'_>, pb: std::path::PathBuf) -> PyResult<Self> {
+        tensorflow(py)?;
         py.detach(|| nets::Session::load(&pb)).map(TfSession).map_err(nets_err)
     }
 
@@ -488,8 +511,9 @@ impl TfSession {
 /// The TensorFlow C library's version.
 #[cfg(feature = "tf")]
 #[pyfunction]
-fn tf_version() -> String {
-    nets::version()
+fn tf_version(py: Python<'_>) -> PyResult<String> {
+    tensorflow(py)?;
+    nets::version().map_err(nets_err)
 }
 
 #[pymodule]

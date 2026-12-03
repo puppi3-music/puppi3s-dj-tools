@@ -1,4 +1,4 @@
-# Core modules: analysis.py, cli.py, mcp_server.py, collection.py, traktor.py
+# Core modules: analysis.py, cli.py, collection.py, traktor.py
 
 Detail moved out of CLAUDE.md so it loads only when needed. Code is the source of truth.
 
@@ -6,8 +6,7 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
   folders), `install_hint()` (brew on a Mac, apt on Linux), `rubberband()` (refuses < 3.0: the R3 engine).
   `color_model()` aliases `sys.modules["colors"]` because bundles trained before the package move pickled
   `colors.BlockWeights` under that name.
-- `cli.py`: argparse CLI (`main`). `mcp_server.py`: `build_mcp()` (mcp SDK **2.x**:
-  `from mcp.server.mcpserver import MCPServer`) + `protect_stdout()`.
+- `cli.py`: argparse CLI (`main`; no command prints the help). The MCP server (`serve`) was dropped 2026-12-01.
   No Essentia at run time (stage 7): `essentia-tensorflow` is only in the `check` dependency group, for dsp/check.py.
 - `collection.py`: `scan` (resumable, parallel spawn workers, SQLite `collection.db`), CSV export,
   `tag`/`untag` (crates/tags, mutagen's bytes; mutagen with python=True; originals backed up in `original_tags` table), search, mix suggestions, `regenre`

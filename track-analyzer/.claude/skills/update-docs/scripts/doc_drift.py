@@ -1,11 +1,10 @@
-"""Compare the CLI and MCP surface in the code with what README.md, docs/GUIDE.html and docs/IDEAS.md mention.
+"""Compare the CLI surface in the code with what README.md, docs/GUIDE.html and docs/IDEAS.md mention.
 
 Run from the project root:  uv run python .claude/skills/update-docs/scripts/doc_drift.py
 Read-only. Prints the real CLI (commands, options, defaults), then what each doc is missing,
 broken in-page anchors/links in docs/GUIDE.html, and docs mentioning options that no longer exist.
 """
 import argparse
-import ast
 import re
 import sys
 from pathlib import Path
@@ -57,20 +56,38 @@ def surface(parser):
     return out
 
 
-def mcp_tools() -> list[str]:
-    tree = ast.parse((ROOT / "src/dj_track_analyzer/mcp_server.py").read_text())
-    names = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef):
-            for d in node.decorator_list:
-                if isinstance(d, ast.Call) and getattr(d.func, "attr", "") == "tool":
-                    names.append(node.name)
-    return names
+def rust_surface() -> dict | None:
+    """The Rust CLI's commands and options (crates/app, docs/RUST.md stage 14) in surface()'s form, or None when
+    the binary isn't built (cargo build --release -p app)."""
+    import json
+    import os
+    import subprocess
+
+    exe = ROOT / "target/release" / ("dj-track-analyzer.exe" if sys.platform == "win32" else "dj-track-analyzer")
+    if not exe.exists():
+        return None
+    out = subprocess.run([str(exe)], env={**os.environ, "DJTA_DUMP_SPEC": "1"}, capture_output=True, text=True,
+                         check=True).stdout
+    return {cmd: [(s, c, d, h) for s, c, d, h in opts] for cmd, opts in json.loads(out).items()}
+
+
+def cli_differences(py: dict, rs: dict) -> list[str]:
+    """What one CLI has and the other lacks, or has differently (choices, default, help)."""
+    out = [f"{cmd}: only in {side}" for side, a, b in (("Python", py, rs), ("Rust", rs, py)) for cmd in a if cmd not in b]
+    for cmd in py.keys() & rs.keys():
+        p = {s: (list(c) if c else None, d, h) for strings, c, d, h in py[cmd] for s in strings}
+        r = {s: (list(c) if c else None, d, h) for strings, c, d, h in rs[cmd] for s in strings}
+        out += [f"{cmd} {s}: only in Python" for s in p if s not in r]
+        out += [f"{cmd} {s}: only in Rust" for s in r if s not in p]
+        for s in p.keys() & r.keys():
+            for what, x, y in zip(("choices", "default", "help"), p[s], r[s]):
+                if x != y:
+                    out.append(f"{cmd} {s}: {what} {x!r} in Python, {y!r} in Rust")
+    return sorted(out)
 
 
 def main() -> None:
     cli = surface(cli_parser())
-    tools = mcp_tools()
     docs = {d: (ROOT / d).read_text() if (ROOT / d).exists() else "" for d in DOCS}
 
     print("== CLI in the code ==")
@@ -81,7 +98,14 @@ def main() -> None:
             if default not in (None, False, [], argparse.SUPPRESS):
                 extra += f" default={default}"
             print(f"  {', '.join(strings):28}{extra}  {help_}")
-    print("\n== MCP tools ==\n  " + ", ".join(tools))
+
+    rs = rust_surface()
+    print("\n== Rust CLI vs Python CLI (until stage 15 removes Python) ==")
+    if rs is None:
+        print("  not built: cargo build --release -p app")
+    else:
+        diff = cli_differences(cli, rs)
+        print("  " + ("\n  ".join(diff) if diff else "the same commands and options"))
 
     print("\n== Missing from docs (README = reference, so it should have everything) ==")
     for d in ("README.md", "docs/GUIDE.html"):
@@ -98,8 +122,6 @@ def main() -> None:
                     forms = [cmd] + [s for s in strings if s.startswith("--")]  # `tempo load` or `--use mine`
                     if not any(re.search(rf"{re.escape(f)} {re.escape(str(c))}\b", text) for f in forms):
                         miss.append(f"{cmd} {c}")
-        if d == "README.md":
-            miss += [f"tool {t}" for t in tools if t not in text]
         print(f"\n{d}: {len(miss)}")
         for m in miss:
             print(f"  - {m}")

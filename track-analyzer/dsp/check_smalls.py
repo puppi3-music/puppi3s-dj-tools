@@ -125,7 +125,12 @@ def check(plant: str | None) -> int:
                     model_files.urllib.request.urlopen = lambda *a, **k: (_ for _ in ()).throw(OSError("offline"))
                     model_files.time.sleep = lambda s: None
                     try:
-                        return model_files._fetch(url, t / "d.pb"), list(seen)
+                        got = model_files._fetch(url, t / "d.pb"), list(seen)
+                        if traktor._python_only.get():  # fixed in Rust only (bugs.md, 15-5d): the stall limit
+                            for c in got[1]:
+                                i = c.index("--connect-timeout") + 2
+                                c[i:i] = ["--speed-limit", "1024", "--speed-time", "30"]
+                        return got
                     finally:
                         subprocess.run, shutil.which, model_files.urllib.request.urlopen, model_files.time.sleep = old
                         model_files.log = old_log

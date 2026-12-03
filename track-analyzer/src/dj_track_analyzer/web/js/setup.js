@@ -9,7 +9,6 @@ async function refreshSetupNote() {
   link.innerHTML = `Setup${todo ? `<span class="dot" data-tip="Not set up yet"></span>` : ""}`;
   if (UPD) updateDot(); else getUpdate(false, true).then(updateDot, () => {});
   n.hidden = !todo || S.page === "setup";
-  $("#dockernote").hidden = !st.container;
   n.innerHTML = !st.models.ready ? `<b>New here?</b> Nothing is set up yet: the analysis models aren't downloaded and nothing is scanned. <a href="#setup">Set it up →</a>`
     : `<b>Nothing scanned yet</b>, so the tabs are empty. <a href="#setup">Scan your music →</a>`;
 }

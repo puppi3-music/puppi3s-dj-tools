@@ -395,12 +395,7 @@ def train(nml: str | None = None, progress=log, deep: bool = True, workers: int 
     per_colour = {COLOR_NAMES[c - 1]: {"exact": round(float((hard[y == c] == c).mean()), 2),
                                        "within_one": round(float((np.abs(hard[y == c] - c) <= 1).mean()), 2)}
                   for c in used}
-    disagreements = sorted(
-        ({"file": Path(p).name, "path": p, "your_colour": COLOR_NAMES[a - 1],
-          "sounds_like": analysis.describe_position(ps)["color"], "position": round(float(ps), 2),
-          "gap": round(abs(float(ps) - a), 2)}
-         for p, a, ps in zip(paths, y, pos) if abs(ps - a) >= 1.5),
-        key=lambda d: -d["gap"])
+    disagreements = _disagreements(paths, y, pos)
 
     # Check that Traktor's colour numbers run Red → Magenta the way we assume: these averages
     # should move steadily along the scale.
@@ -463,6 +458,17 @@ def train(nml: str | None = None, progress=log, deep: bool = True, workers: int 
         "predictions_updated": updated, "saved_to": str(ml.saved(COLOR_MODEL)),
         **({"tempo_views_refreshed": views} if views else {}),
     }
+
+
+def _disagreements(paths: list[str], y: np.ndarray, pos: np.ndarray) -> list[dict]:
+    """Your coloured tracks whose cross-validated position is 1.5 colours or more from yours, biggest gap first. Plain
+    numbers: the gap was a numpy float (y's colours are numpy ints), saved tagged as one in the bundle (docs/notes/bugs.md)."""
+    return sorted(
+        ({"file": Path(p).name, "path": p, "your_colour": COLOR_NAMES[int(a) - 1],
+          "sounds_like": analysis.describe_position(ps)["color"], "position": round(float(ps), 2),
+          "gap": round(abs(float(ps) - int(a)), 2)}
+         for p, a, ps in zip(paths, y, pos) if abs(ps - a) >= 1.5),
+        key=lambda d: -d["gap"])
 
 
 def measure_switch(paths: list[str], y: np.ndarray, mine: np.ndarray, raws: list[tuple], progress=log) -> dict | None:
@@ -970,6 +976,37 @@ def _artists(credit: str | None) -> list[str]:
     return [a.strip().lower() for a in parts if a.strip()]
 
 
+def _history_colours(hroot, colour_of) -> list[int]:
+    """The colours of one Traktor History file's plays, in play order: the HISTORY playlist's entries (their start
+    in EXTENDEDDATA; the file's own COLLECTION lists each track once, with no times), public plays only, a track
+    repeated back to back once, as setplan's learned arc reads them (tracklist.read_history). A play's colour comes
+    from the history's collection entry for its KEY, else from the KEY itself."""
+    coll = hroot.find("COLLECTION")
+    locs = {}
+    for e in (coll.iter("ENTRY") if coll is not None else []):
+        loc = e.find("LOCATION")
+        if loc is not None:
+            locs[loc.get("VOLUME", "") + loc.get("DIR", "") + loc.get("FILE", "")] = loc.attrib
+    plays = []
+    for e in hroot.iter("ENTRY"):
+        pk, ext = e.find("PRIMARYKEY"), e.find("EXTENDEDDATA")
+        if pk is None or ext is None or ext.get("STARTTIME") is None or ext.get("PLAYEDPUBLIC") == "0":
+            continue
+        try:
+            t = (int(ext.get("STARTDATE", 0)), int(ext.get("STARTTIME")))  # year << 16 | month << 8 | day; seconds
+        except ValueError:
+            continue
+        key = pk.get("KEY", "")
+        if c := colour_of(locs.get(key) or _key_location(key)):
+            plays.append((t, key, c))
+    plays.sort(key=lambda p: p[0])
+    seq = []
+    for _t, key, c in plays:
+        if not seq or seq[-1][0] != key:
+            seq.append((key, c))
+    return [c for _k, c in seq]
+
+
 def explain(nml: str | None = None, workers: int | None = None, progress=log, extract: bool = True) -> dict:
     """Per-colour profile of the user's coloured tracks: sound, energy, DJ-app usage, playlists,
     position in sets and artists. Read-only for Traktor's files. extract=False skips the deep listening
@@ -1094,22 +1131,11 @@ def explain(nml: str | None = None, workers: int | None = None, progress=log, ex
             hroot = ET.parse(f).getroot()
         except ET.ParseError:
             continue
-        coll = hroot.find("COLLECTION")
-        if coll is None:
-            continue
-        seq = []
-        for n, e in enumerate(coll.iter("ENTRY")):
-            loc, ext = e.find("LOCATION"), e.find("EXTENDEDDATA")
-            c = colour_of(loc.attrib) if loc is not None else None
-            if c:
-                t = (float(ext.get("STARTDATE", 0) or 0) * 86400 + float(ext.get("STARTTIME", 0) or 0)
-                     if ext is not None else n)
-                seq.append((t, c))
+        seq = _history_colours(hroot, colour_of)
         if len(seq) < 8:
             continue
         sessions += 1
-        seq.sort()
-        for i, (_t, c) in enumerate(seq):
+        for i, c in enumerate(seq):
             pos[c].append(i / (len(seq) - 1))
     for seq in rb_sets:  # Rekordbox History playlists, already in play order
         if len(seq) < 8:

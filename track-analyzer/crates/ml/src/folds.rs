@@ -84,6 +84,159 @@ impl RandomState {
     }
 }
 
+/// numpy's `np.random.default_rng(seed)` for an int seed: PCG64 (XSL-RR 128/64) seeded through `SeedSequence(seed)`,
+/// with its buffered 32-bit draws. Only `shuffle` / `permutation` (Generator's: `random_interval` from the end).
+#[derive(Clone)]
+pub struct Generator {
+    state: u128,
+    inc: u128,
+    half: Option<u32>,
+}
+
+impl Generator {
+    pub fn new(seed: u32) -> Generator {
+        // SeedSequence(seed).generate_state(4, np.uint64): the pool mixed from the entropy words, 8 words out
+        const INIT_A: u32 = 0x43b0_d7e5;
+        const MULT_A: u32 = 0x931e_8875;
+        const INIT_B: u32 = 0x8b51_f9dd;
+        const MULT_B: u32 = 0x58f3_8ded;
+        const MIX_L: u32 = 0xca01_f9dd;
+        const MIX_R: u32 = 0x4973_f715;
+        let mut ha = INIT_A;
+        let mut hashmix = |v: u32| {
+            let mut v = v ^ ha;
+            ha = ha.wrapping_mul(MULT_A);
+            v = v.wrapping_mul(ha);
+            v ^ (v >> 16)
+        };
+        let mix = |x: u32, y: u32| {
+            let r = MIX_L.wrapping_mul(x).wrapping_sub(MIX_R.wrapping_mul(y));
+            r ^ (r >> 16)
+        };
+        let entropy = [seed];
+        let mut pool = [0u32; 4];
+        for (i, m) in pool.iter_mut().enumerate() {
+            *m = hashmix(entropy.get(i).copied().unwrap_or(0));
+        }
+        for src in 0..4 {
+            for dst in 0..4 {
+                if src != dst {
+                    let h = hashmix(pool[src]);
+                    pool[dst] = mix(pool[dst], h);
+                }
+            }
+        }
+        let mut hb = INIT_B;
+        let mut w = [0u32; 8];
+        for (i, out) in w.iter_mut().enumerate() {
+            let mut v = pool[i % 4] ^ hb;
+            hb = hb.wrapping_mul(MULT_B);
+            v = v.wrapping_mul(hb);
+            *out = v ^ (v >> 16);
+        }
+        let u = |i: usize| (w[2 * i] as u64) | ((w[2 * i + 1] as u64) << 32);
+        let (initstate, initseq) = (((u(0) as u128) << 64) | u(1) as u128, ((u(2) as u128) << 64) | u(3) as u128);
+        // pcg_setseq_128_srandom_r
+        let mut g = Generator { state: 0, inc: (initseq << 1) | 1, half: None };
+        g.step();
+        g.state = g.state.wrapping_add(initstate);
+        g.step();
+        g
+    }
+
+    fn step(&mut self) {
+        const MULT: u128 = 0x2360_ed05_1fc6_5da4_4385_df64_9fcc_f645;
+        self.state = self.state.wrapping_mul(MULT).wrapping_add(self.inc);
+    }
+
+    pub fn next_u64(&mut self) -> u64 {
+        self.step();
+        let (hi, lo) = ((self.state >> 64) as u64, self.state as u64);
+        (hi ^ lo).rotate_right((hi >> 58) as u32)
+    }
+
+    /// pcg64_next32: the low half now, the high half next time.
+    pub fn next_u32(&mut self) -> u32 {
+        if let Some(h) = self.half.take() {
+            return h;
+        }
+        let n = self.next_u64();
+        self.half = Some((n >> 32) as u32);
+        n as u32
+    }
+
+    /// numpy's `random_interval`: uniform on [0, max] by masked rejection.
+    pub fn interval(&mut self, max: u64) -> u64 {
+        if max == 0 {
+            return 0;
+        }
+        let mut mask = max;
+        for s in [1, 2, 4, 8, 16, 32] {
+            mask |= mask >> s;
+        }
+        loop {
+            let v = if max <= 0xffff_ffff { self.next_u32() as u64 & mask } else { self.next_u64() & mask };
+            if v <= max {
+                return v;
+            }
+        }
+    }
+
+    /// numpy's `random_bounded_uint64(0, max)` for max below 2^32 - 1: Lemire's method on 32-bit draws.
+    pub fn bounded(&mut self, max: u64) -> u64 {
+        if max == 0 {
+            return 0;
+        }
+        assert!(max < 0xffff_ffff, "bounded: up to 2^32 - 2");
+        let excl = max + 1;
+        let mut m = self.next_u32() as u64 * excl;
+        let mut left = m & 0xffff_ffff;
+        if left < excl {
+            let threshold = (0xffff_ffff - max) % excl;
+            while left < threshold {
+                m = self.next_u32() as u64 * excl;
+                left = m & 0xffff_ffff;
+            }
+        }
+        m >> 32
+    }
+
+    /// `Generator.choice(n, size, replace=False)` (shuffle on): the chosen indices, sorted (the order numpy's last
+    /// shuffle gives them is left out: callers sort them). Floyd's algorithm, or above 10000 with `size` over n // 50
+    /// a shuffle of the tail of arange(n).
+    pub fn choice_sorted(&mut self, n: usize, size: usize) -> Vec<usize> {
+        assert!(size <= n, "Cannot take a larger sample than population when replace is False");
+        let mut out = if n > 10000 && size > n / 50 {
+            let mut idx: Vec<usize> = (0..n).collect();
+            for i in (std::cmp::max(n - size, 1)..n).rev() {
+                let j = self.bounded(i as u64) as usize;
+                idx.swap(i, j);
+            }
+            idx[n - size..].to_vec()
+        } else {
+            let mut set = std::collections::HashSet::with_capacity(size);
+            let mut v = Vec::with_capacity(size);
+            for j in n - size..n {
+                let val = self.bounded(j as u64) as usize;
+                let x = if set.contains(&val) { j } else { val };
+                set.insert(x);
+                v.push(x);
+            }
+            v
+        };
+        out.sort_unstable();
+        out
+    }
+
+    /// `Generator.shuffle` of a 1-d array (Fisher-Yates from the end); `permutation(x)` is this on a copy.
+    pub fn shuffle<T>(&mut self, x: &mut [T]) {
+        for i in (1..x.len()).rev() {
+            let j = self.interval(i as u64) as usize;
+            x.swap(i, j);
+        }
+    }
+}
+
 /// One split: (train rows, test rows), both ascending, as `BaseCrossValidator.split` gives them.
 pub type Split = (Vec<usize>, Vec<usize>);
 
@@ -158,7 +311,7 @@ pub fn stratified_kfold(y: &[usize], n_splits: usize, shuffle: bool, seed: Optio
     let mut rng = if shuffle { Some(RandomState::new(seed.ok_or("a shuffled StratifiedKFold needs a seed")?)) } else { None };
     let mut fold_of = vec![0usize; n];
     for k in 0..n_classes {
-        let mut folds: Vec<usize> = (0..n_splits).flat_map(|f| std::iter::repeat_n(f, alloc[f][k])).collect();
+        let mut folds: Vec<usize> = alloc.iter().enumerate().flat_map(|(f, a)| std::iter::repeat_n(f, a[k])).collect();
         if let Some(r) = rng.as_mut() {
             r.shuffle(&mut folds);
         }
@@ -387,4 +540,46 @@ where
         return Err("cross_val_predict only works for partitions".into());
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn choice_as_numpy() {
+        // numpy 1.26.4: np.sort(default_rng(0).choice(n, k, replace=False)): its sum, sum(r * arange(k) % 1000003), head
+        for (n, k, sum, mix, head) in [(3000, 1500, 2268391usize, 599240505usize, [0usize, 4, 7, 8, 10]),
+                                       (1501, 1500, 1124608, 539346234, [0, 1, 2, 3, 4]),
+                                       (20000, 1500, 15373990, 703244794, [5, 49, 54, 68, 94]),
+                                       (80000, 1500, 61738180, 735155893, [23, 212, 215, 279, 388]),
+                                       (40, 7, 92, 404, [1, 3, 9, 11, 18])] {
+            let r = Generator::new(0).choice_sorted(n, k);
+            assert_eq!(r.iter().sum::<usize>(), sum, "{n} {k}");
+            assert_eq!(r.iter().enumerate().map(|(i, v)| v * i % 1000003).sum::<usize>(), mix, "{n} {k}");
+            assert_eq!(&r[..5], &head, "{n} {k}");
+        }
+    }
+
+    #[test]
+    fn default_rng_as_numpy() {
+        // numpy 1.26.4: default_rng(0)'s state, random_raw(3), permutation(arange(10)), then arange(300)'s head
+        let g = Generator::new(0);
+        assert_eq!((g.state, g.inc), (35399562948360463058890781895381311971, 87136372517582989555478159403783844777));
+        let mut g = Generator::new(0);
+        assert_eq!([g.next_u64(), g.next_u64(), g.next_u64()], [11749869230777074271, 4976686463289251617, 755828109848996024]);
+        let mut g = Generator::new(0);
+        let mut a: Vec<usize> = (0..10).collect();
+        g.shuffle(&mut a);
+        assert_eq!(a, [4, 6, 2, 7, 3, 5, 9, 0, 8, 1]);
+        let mut b: Vec<usize> = (0..300).collect();
+        g.shuffle(&mut b);
+        assert_eq!(b[..12], [36, 231, 218, 107, 78, 297, 94, 140, 0, 215, 164, 5]);
+        for _ in 0..5 {
+            g.shuffle(&mut [0; 7]);
+        }
+        let mut c: Vec<usize> = (0..5).collect();
+        g.shuffle(&mut c);
+        assert_eq!(c, [3, 2, 0, 1, 4]);
+    }
 }

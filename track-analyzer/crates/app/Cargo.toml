@@ -1,0 +1,50 @@
+[package]
+name = "app"
+version = "0.5.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+# The Rust shell (docs/RUST.md stage 14): the `dj-track-analyzer` binary, linking the crates directly.
+[[bin]]
+name = "dj-track-analyzer"
+path = "src/main.rs"
+
+[dependencies]
+library = { path = "../library" }
+store = { path = "../store" }
+analysis = { path = "../analysis" }
+ml = { path = "../ml" }
+tags = { path = "../tags" }
+dsp = { path = "../../dsp" }
+features = { path = "../features" }
+audio = { path = "../audio", optional = true }
+nets = { path = "../nets", optional = true }
+# Demucs htdemucs on ONNX Runtime (stage 14-3c-3b): cues' loop parts and --standalone-separate, with the decoder
+demucs = { path = "../demucs", optional = true }
+flate2 = "=1.1.11"
+regex = "=1.13.2"
+realfft = "=3.5.0"
+libc = "=0.2.191"
+rayon = "=1.12.0"
+sha1_smol = "=1.0.1"
+unicode-normalization = "=0.1.24"
+# `web` (stage 14-4): web.py's Starlette server
+axum = { version = "=0.8.4", default-features = false, features = ["http1", "tokio"] }
+tokio = { version = "=1.47.1", features = ["rt-multi-thread", "net", "signal", "time", "fs", "io-util", "sync"] }
+futures-core = "=0.3.34"
+
+[features]
+# the decoder (crates/audio, FFmpeg 8.1 through FFMPEG_DIR): scripts/dsp-rust-mac.sh builds the binary with it.
+# Without it the commands that listen to tracks (keys, ...) are handed to Python.
+ffmpeg = ["dep:audio", "dep:demucs"]
+# the model graphs on TensorFlow C (crates/nets, the library opened at run time) and the analysis pipeline: `scan` and
+# `analyze`
+tf = ["ffmpeg", "dep:nets", "analysis/core"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+rusqlite = { version = "=0.40.0", features = ["bundled-sqlcipher", "backup"] }
+[target.'cfg(target_os = "linux")'.dependencies]
+rusqlite = { version = "=0.40.0", features = ["bundled-sqlcipher", "backup"] }
+[target.'cfg(windows)'.dependencies]
+rusqlite = { version = "=0.40.0", features = ["bundled-sqlcipher-vendored-openssl", "backup"] }

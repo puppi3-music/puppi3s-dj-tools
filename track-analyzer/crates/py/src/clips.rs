@@ -11,16 +11,13 @@ use pyo3::exceptions::{PySystemExit, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyString};
 use std::collections::HashMap;
-use std::path::{Path, MAIN_SEPARATOR};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use store::pyjson::{self, Json};
 
-const PREVIEW_HEIGHT: i64 = 720;
-const PREVIEW_BITRATE: &str = "4M";
-const MOTION_W: usize = 64;
-const MOTION_H: usize = 36;
-const MOTION_FPS: i64 = 2;
+pub(crate) use library::clipcore::{join, text};
+use library::clipcore::{self as cc, movement, preview_name, which_in, PREVIEW_BITRATE, PREVIEW_HEIGHT};
 
 pub(crate) fn te<E: std::fmt::Display>(e: E) -> PyErr {
     PyTypeError::new_err(e.to_string())
@@ -57,66 +54,6 @@ pub(crate) fn say(py: Python<'_>, line: &str, err: bool) -> PyResult<()> {
     Ok(())
 }
 
-/// `Path(dir) / name` as pathlib prints it.
-pub(crate) fn join(dir: &str, name: &str) -> String {
-    if dir == "." {
-        name.to_string()
-    } else if dir.ends_with(MAIN_SEPARATOR) || dir.ends_with('/') {
-        format!("{dir}{name}")
-    } else {
-        format!("{dir}{MAIN_SEPARATOR}{name}")
-    }
-}
-
-fn executable(p: &Path) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        p.metadata().map(|m| !m.is_dir() && m.permissions().mode() & 0o111 != 0).unwrap_or(false)
-    }
-    #[cfg(not(unix))]
-    {
-        p.metadata().map(|m| !m.is_dir()).unwrap_or(false)
-    }
-}
-
-/// shutil.which over one search path (os.pathsep-separated).
-fn which_in(name: &str, path: &str) -> Option<String> {
-    let sep = if cfg!(windows) { ';' } else { ':' };
-    if name.contains('/') || (cfg!(windows) && name.contains('\\')) {
-        return executable(Path::new(name)).then(|| name.to_string());
-    }
-    let mut dirs: Vec<String> = vec![];
-    if cfg!(windows) {
-        dirs.push(".".into());
-    }
-    for d in path.split(sep) {
-        if !dirs.iter().any(|x| x == d) {
-            dirs.push(d.to_string());
-        }
-    }
-    let names: Vec<String> = if cfg!(windows) {
-        let exts = std::env::var("PATHEXT").unwrap_or(".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC".into());
-        let exts: Vec<String> = exts.split(';').filter(|e| !e.is_empty()).map(|e| e.to_lowercase()).collect();
-        if exts.iter().any(|e| name.to_lowercase().ends_with(e.as_str())) {
-            vec![name.to_string()]
-        } else {
-            exts.iter().map(|e| format!("{name}{e}")).collect()
-        }
-    } else {
-        vec![name.to_string()]
-    };
-    for d in &dirs {
-        for n in &names {
-            let f = if d.is_empty() { n.clone() } else { join(d, n) };
-            if executable(Path::new(&f)) {
-                return Some(f);
-            }
-        }
-    }
-    None
-}
-
 /// clips._tool: analysis.find_tool (PATH, then analysis.TOOL_DIRS), else the bare name.
 fn tool(py: Python<'_>, name: &str, tool_dirs: &[String]) -> PyResult<String> {
     let environ = py.import("os")?.getattr("environ")?;
@@ -146,11 +83,6 @@ pub(crate) fn run(py: Python<'_>, argv: &[String]) -> PyResult<Done> {
     }
 }
 
-/// text=True's universal newlines (errors="replace", see docs/notes/bugs.md).
-pub(crate) fn text(b: &[u8]) -> String {
-    String::from_utf8_lossy(b).replace("\r\n", "\n").replace('\r', "\n")
-}
-
 static ENCODERS: Mutex<Option<HashMap<String, Vec<String>>>> = Mutex::new(None);
 
 /// clips._encoder: hardware H.264 (VideoToolbox) when this ffmpeg has it, else software x264; once per ffmpeg.
@@ -159,75 +91,22 @@ fn encoder(py: Python<'_>, ffmpeg: &str) -> PyResult<Vec<String>> {
         return Ok(v.clone());
     }
     let out = run(py, &[ffmpeg.into(), "-hide_banner".into(), "-encoders".into()])?;
-    let v: Vec<String> = if text(&out.stdout).contains("h264_videotoolbox") {
-        vec!["-c:v".into(), "h264_videotoolbox".into()]
-    } else {
-        vec!["-c:v".into(), "libx264".into(), "-preset".into(), "fast".into()]
-    };
+    let v = cc::encoder_args(&text(&out.stdout));
     ENCODERS.lock().unwrap().get_or_insert_with(HashMap::new).insert(ffmpeg.into(), v.clone());
     Ok(v)
 }
 
 /// clips._duration (a duration that isn't a finite number is "no duration", see docs/notes/bugs.md).
 fn duration(py: Python<'_>, video: &str, ffprobe: &str) -> PyResult<f64> {
-    let argv: Vec<String> = [ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", video]
-        .iter().map(|s| s.to_string()).collect();
+    let argv = cc::duration_argv(ffprobe, video);
     let out = run(py, &argv)?;
-    match pyrules::float(pyrules::strip(&text(&out.stdout))) {
-        Some(x) if x.is_finite() => Ok(x),
-        _ => {
+    match cc::duration_of(&out.stdout) {
+        Some(x) => Ok(x),
+        None => {
             let err = text(&out.stderr);
             let err = pyrules::strip(&err);
             Err(exit(format!("Couldn't read {video} with ffprobe: {}", if err.is_empty() { "no duration" } else { err })))
         }
-    }
-}
-
-/// clips._movement: numpy's `np.abs(np.diff(frames, axis=0)).mean()` over float32 frames (whole frames only):
-/// the first difference plus the pairwise sum of the rest in float32, divided in float64, rounded to float32.
-pub fn movement(raw: &[u8]) -> f64 {
-    let fs = MOTION_W * MOTION_H;
-    let n = raw.len() / fs;
-    if n < 2 {
-        return 0.0;
-    }
-    let d: Vec<f32> = (fs..n * fs).map(|i| (raw[i] as f32 - raw[i - fs] as f32).abs()).collect();
-    // numpy's reduction runs in buffers of 8192: the first starts from its element 0, the rest are added in turn
-    let mut s = d[0] + pairwise(&d[1..d.len().min(8192)]);
-    for c in d[d.len().min(8192)..].chunks(8192) {
-        s += pairwise(c);
-    }
-    ((s as f64) / (d.len() as f64)) as f32 as f64
-}
-
-/// numpy's pairwise_sum for float32 (blocks of 128, eight accumulators).
-fn pairwise(a: &[f32]) -> f32 {
-    let n = a.len();
-    if n < 8 {
-        let mut r = -0.0f32;
-        for &x in a {
-            r += x;
-        }
-        r
-    } else if n <= 128 {
-        let mut r = [0f32; 8];
-        r.copy_from_slice(&a[..8]);
-        let mut i = 8;
-        while i < n - n % 8 {
-            for k in 0..8 {
-                r[k] += a[i + k];
-            }
-            i += 8;
-        }
-        let mut res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
-        for &x in &a[i..] {
-            res += x;
-        }
-        res
-    } else {
-        let mut n2 = n / 2;
-        n2 -= n2 % 8;
-        pairwise(&a[..n2]) + pairwise(&a[n2..])
     }
 }
 
@@ -240,25 +119,8 @@ struct Ctx {
 #[allow(clippy::too_many_arguments)]
 fn cut(py: Python<'_>, cx: &Ctx, start: f64, end: f64, dest: &str, name: &str, height: i64, bitrate: &str,
        audio: &str, measure: bool) -> PyResult<Option<f64>> {
-    let mut clip: Vec<String> = vec!["-c:a".into(), "aac".into(), "-b:a".into(), audio.into()];
-    clip.extend(encoder(py, &cx.ffmpeg)?);
-    clip.extend(["-b:v".into(), bitrate.into(), "-movflags".into(), "+faststart".into(), dest.into()]);
-    let mut cmd: Vec<String> = vec![cx.ffmpeg.clone(), "-v".into(), "error".into(), "-y".into(), "-ss".into(),
-        t::fmt_f(start, 3, false), "-t".into(), t::fmt_f(end - start, 3, false)];
-    if cfg!(target_os = "macos") {
-        cmd.extend(["-hwaccel".into(), "videotoolbox".into()]);
-    }
-    cmd.extend(["-i".into(), cx.video.clone()]);
-    if measure {
-        let graph = format!("[0:v]split[a][b];[a]scale=-2:{height},fps=30[v];\
-                             [b]fps={MOTION_FPS},scale={MOTION_W}:{MOTION_H}:flags=area,format=gray[m]");
-        cmd.extend(["-filter_complex".into(), graph, "-map".into(), "[v]".into(), "-map".into(), "0:a?".into()]);
-        cmd.extend(clip);
-        cmd.extend(["-map".into(), "[m]".into(), "-f".into(), "rawvideo".into(), "pipe:1".into()]);
-    } else {
-        cmd.extend(["-vf".into(), format!("scale=-2:{height},fps=30")]);
-        cmd.extend(clip);
-    }
+    let enc = encoder(py, &cx.ffmpeg)?;
+    let cmd = cc::cut_argv(&cx.ffmpeg, &cx.video, &enc, start, end, dest, height, bitrate, audio, measure);
     let done = run(py, &cmd)?;
     if done.code != Some(0) {
         if let Err(e) = std::fs::remove_file(dest) {
@@ -371,27 +233,6 @@ fn check_fits(clips: &[Json], length: f64) -> PyResult<()> {
         Some(m) => Err(exit(m)),
         None => Ok(()),
     }
-}
-
-/// clips.PREVIEW_NAME.fullmatch: `(#\d+ )?\.?clip-\d+.*\.mp4`.
-pub fn preview_name(s: &str) -> bool {
-    let dig = |c: char| pyrules::decimal(c).is_some();
-    let mut r = s;
-    if let Some(x) = r.strip_prefix('#') {
-        let k = x.find(|c: char| !dig(c)).unwrap_or(x.len());
-        if k > 0 && x[k..].starts_with(' ') {
-            r = &x[k + 1..];
-        }
-    }
-    let r = r.strip_prefix('.').unwrap_or(r);
-    let Some(r) = r.strip_prefix("clip-") else { return false };
-    let mut ch = r.chars();
-    match ch.next() {
-        Some(c) if dig(c) => {}
-        _ => return false,
-    }
-    let rest = ch.as_str();
-    rest.ends_with(".mp4") && !rest.contains('\n')
 }
 
 fn is_dir(p: &str) -> bool {

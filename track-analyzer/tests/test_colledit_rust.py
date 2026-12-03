@@ -8,6 +8,7 @@ import contextlib
 import re
 import shutil
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -60,7 +61,7 @@ def test_writes_same_both_sides(library, fake_analysis, monkeypatch, tmp_path):
         with traktor.python_only() if py else contextlib.nullcontext():
             res.append(collection.summary())
             res.append(collection.search(genre="", order="color"))
-            res.append(collection.hold_matching("genre", paths[0].rsplit("/", 1)[1]))
+            res.append(collection.hold_matching("genre", Path(paths[0]).name))  # "\\" on Windows
             res.append(collection.holds_list())
             collection.set_manual(paths[1], "hype", "9")
             collection.set_manual(paths[1], "genre", "Mine")

@@ -94,6 +94,9 @@ fn delete_paths(sql: &mut dyn Sql, paths: &[String]) -> Result<()> {
     commit(sql)
 }
 
+/// load_traktor_info's (path, BPM, Camelot).
+pub type TkInfo = Vec<(String, Value, Value)>;
+
 /// What the pool hands back next.
 pub enum Next {
     End,
@@ -111,7 +114,7 @@ pub trait ScanHooks {
     /// traktor.recording_dirs.
     fn recording_dirs(&mut self) -> Result<Vec<String>>;
     /// load_traktor_info: its (path, bpm, camelot) and whether every entry crossed (if not, `store_py` stores it).
-    fn traktor_info(&mut self) -> Result<(Vec<(String, Value, Value)>, bool)>;
+    fn traktor_info(&mut self) -> Result<(TkInfo, bool)>;
     /// store_traktor_info (Python's), for a dict that didn't cross whole.
     fn store_py(&mut self) -> Result<()>;
     fn prune(&mut self) -> Result<i64>;
@@ -161,8 +164,10 @@ pub struct ScanOpts<'a> {
     pub cpu_count: Option<i64>,
 }
 
+/// `str(Path(os.path.expanduser(p)).resolve())`; a result that isn't UTF-8 as Python's str of it (only compared:
+/// no file in collection.db is under it).
 fn resolve_user(p: &str) -> Result<String> {
-    pathpy::resolve(&pathpy::expanduser(p, false)?)
+    Ok(pathpy::py_show(&pathpy::resolve_os(&pathpy::expanduser(p, WIN)?)?))
 }
 
 /// _score_hype.
@@ -182,12 +187,10 @@ fn summary(sql: &mut dyn Sql, h: &mut dyn ScanHooks, o: &ScanOpts<'_>) -> Result
 
 /// scan() after its model check and db(): the summary (with `this_run` when anything was analysed).
 pub fn scan(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &ScanOpts<'_>) -> Result<Json> {
-    if WIN {
-        return unsup("scan on Windows");
-    }
     // find_audio first: it writes nothing, and a name Rust can't take sends the whole scan to Python before the
     // duplicate cleanup below (which Python runs first: the order doesn't change what either does)
-    let (mut files, not_found) = if o.roots.is_empty() { (vec![], vec![]) } else { c::find_audio(o.roots, o.exts, MAC, WIN)? };
+    // (a file whose path isn't UTF-8 is carried as Python's str of it through the filters below, as Python does)
+    let (mut files, not_found, bad) = if o.roots.is_empty() { (vec![], vec![], vec![]) } else { c::find_audio_os(o.roots, o.exts, MAC, WIN)? };
     let skip_user: Vec<String> = o.exclude.iter().map(|d| resolve_user(d)).collect::<Result<_>>()?;
     let roots_abs: Vec<String> = o.roots.iter().map(|r| resolve_user(r)).collect::<Result<_>>()?;
     let n = c::drop_decomposed_duplicates(sql)?;
@@ -204,9 +207,7 @@ pub fn scan(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &Scan
             m += &format!(", {tk_missing} listed but missing (moved or on a disconnected drive)");
         }
         h.log(&m)?;
-        let mut all: Vec<String> = files.into_iter().chain(tk_files).collect::<HashSet<_>>().into_iter().collect();
-        c::sort_paths(&mut all, WIN)?;
-        files = all;
+        files = c::path_union(files, tk_files, WIN)?;
     }
     let mut conflict = Vec::new();
     for f in &files {
@@ -255,6 +256,13 @@ pub fn scan(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &Scan
     }
     let mut todo: Vec<String> = Vec::new();
     for f in &files {
+        if let Some((_, p)) = bad.iter().find(|(s, _)| s == f) {
+            // never in collection.db: to analyse when it can be stat'ed (Python's f.stat())
+            if std::fs::metadata(p).is_ok() {
+                todo.push(f.clone());
+            }
+            continue;
+        }
         let Ok((size, mtime)) = c::stat(f) else { continue };
         let same = known.get(f).is_some_and(|(s, m)| py_eq(s, &Value::Int(size)) && py_eq(m, &Value::Int(mtime)));
         if o.rescan || !same {
@@ -299,6 +307,11 @@ pub fn scan(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &Scan
     let workers = 1.max(workers.min(todo.len() as i64)) as usize;
     h.log(&format!("Using {workers} worker{}. Ctrl-C stops safely; run the same command to resume.\n",
                    if workers > 1 { "s" } else { "" }))?;
+    // Python analyses a file whose path isn't UTF-8 and fails storing it (UnicodeEncodeError): this stops before
+    // the first analysis, with Python's error and the file's name
+    if let Some((_, p)) = bad.iter().find(|(s, _)| todo.contains(s)) {
+        return pathpy::not_utf8(p);
+    }
     let jobs: Vec<(String, Value)> = todo.iter().map(|p| (p.clone(), tk.get(p).map_or(Value::Null, |v| v.0.clone()))).collect();
     let t0 = now();
     let (mut done, mut errors) = (0usize, 0i64);
@@ -395,6 +408,39 @@ pub fn scan(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &Scan
         ])));
     }
     Ok(out)
+}
+
+/// How many files `scan` with no folders would analyse, read without writing anything: the DJ apps' `files`, Syncthing
+/// conflict copies and anything under `skip_dirs` left out, against the rows that stay after the duplicate cleanup (a
+/// decomposed spelling whose composed one has a row goes). For `colors apply`, which runs natively only when it's 0.
+pub fn todo_count(sql: &mut dyn Sql, files: &[String], skip_dirs: &[String], rescan: bool) -> Result<usize> {
+    let all = known_all(sql)?;
+    let paths: HashSet<&String> = all.iter().collect();
+    let dupes: HashSet<&String> = all.iter().filter(|p| {
+        let n = crate::text::nfc(p);
+        n != **p && paths.contains(&n)
+    }).collect();
+    let mut known: HashMap<String, (Value, Value)> = HashMap::new();
+    for mut r in q(sql, "SELECT path, size, mtime FROM tracks WHERE error IS NULL OR error LIKE 'tags:%'", &[])? {
+        let mtime = r.pop().unwrap_or(Value::Null);
+        let size = r.pop().unwrap_or(Value::Null);
+        if let Some(Value::Text(p)) = r.pop()
+            && !dupes.contains(&p)
+        {
+            known.insert(p, (size, mtime));
+        }
+    }
+    let files: HashSet<&String> = files.iter().collect();
+    let mut n = 0;
+    for f in files {
+        if c::sync_conflict(f, WIN)? || skip_dirs.iter().any(|d| under(f, d, WIN)) {
+            continue;
+        }
+        let Ok((size, mtime)) = c::stat(f) else { continue };
+        let same = known.get(f).is_some_and(|(s, m)| py_eq(s, &Value::Int(size)) && py_eq(m, &Value::Int(mtime)));
+        n += (rescan || !same) as usize;
+    }
+    Ok(n)
 }
 
 /// `fold_bpm`, a BPM that isn't finite left as it is (Python's looped forever on infinity).
@@ -502,7 +548,7 @@ pub fn regenre(sql: &mut dyn Sql, h: &mut dyn GenreHooks, bpm_sql: &str) -> Resu
     h.refresh()?;
     h.export_csv()?;
     let total: i64 = changed.iter().map(|e| e.1).sum();
-    changed.sort_by(|a, b| b.1.cmp(&a.1)); // Counter.most_common: by count, ties in first-seen order (a stable sort)
+    changed.sort_by_key(|e| std::cmp::Reverse(e.1)); // Counter.most_common: by count, ties in first-seen order (a stable sort)
     Ok(Json::Object(vec![
         ("tracks".into(), Json::Int(rows.len() as i64 - missing)), ("not_in_cache".into(), Json::Int(missing)),
         ("top_genre_changed".into(), Json::Int(total)),
@@ -567,11 +613,7 @@ pub fn my_genres_preview(sql: &mut dyn Sql, mode: &str, limit: i64, hand: &HashS
 pub fn scan_fields(text: &str) -> Result<Vec<String>> {
     let mut fields = Vec::new();
     for f in text.split(',') {
-        let s = py::strip(f);
-        if !s.is_ascii() {
-            return unsup("a non-ASCII field (str.lower's Unicode tables)");
-        }
-        fields.push(s.to_ascii_lowercase());
+        fields.push(py::lower(py::strip(f)));
     }
     let mut bad: Vec<&str> = Vec::new();
     for f in &fields {

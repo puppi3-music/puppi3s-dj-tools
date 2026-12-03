@@ -13,6 +13,8 @@ use crate::traktor::{Error, Result};
 use store::pyjson::{self, Json};
 use store::{Sql, Value};
 
+const WIN: bool = cfg!(windows);
+
 fn uns<T>(what: &str) -> Result<T> {
     Err(Error::Unsupported(what.into()))
 }
@@ -77,22 +79,23 @@ fn iterate(v: &Json) -> Result<Vec<Json>> {
     })
 }
 
-/// `str(Path(s).expanduser())`.
+/// `str(Path(s).expanduser())` (this OS's flavour).
 fn expand(s: &str) -> Result<String> {
-    let p = pp::path_str(s, false)?;
+    let p = pp::path_str(s, WIN)?;
     if !p.starts_with('~') {
         return Ok(p);
     }
-    pp::path_str(&pp::expanduser(&p, false)?, false)
+    pp::path_str(&pp::expanduser(&p, WIN)?, WIN)
 }
 
+/// `Path(p).is_absolute()`: a root, and on Windows a drive too.
 fn is_abs(p: &str) -> bool {
-    p.starts_with('/')
+    pp::parse(p, WIN).is_ok_and(|(d, r, _)| !r.is_empty() && (!WIN || !d.is_empty()))
 }
 
 /// pathlib's `name`, `suffix` and `stem` of a `str(Path)`.
-fn name(p: &str) -> &str {
-    if p == "/" || p == "." { "" } else { p.rsplit('/').next().unwrap_or("") }
+fn name(p: &str) -> String {
+    pp::name(p, WIN).unwrap_or_default()
 }
 
 fn suffix_at(n: &str) -> Option<usize> {
@@ -100,14 +103,14 @@ fn suffix_at(n: &str) -> Option<usize> {
     (i > 0 && i < n.len() - 1).then_some(i)
 }
 
-fn suffix(p: &str) -> &str {
+fn suffix(p: &str) -> String {
     let n = name(p);
-    suffix_at(n).map_or("", |i| &n[i..])
+    suffix_at(&n).map_or(String::new(), |i| n[i..].to_string())
 }
 
-fn stem(p: &str) -> &str {
+fn stem(p: &str) -> String {
     let n = name(p);
-    suffix_at(n).map_or(n, |i| &n[..i])
+    suffix_at(&n).map_or(n.clone(), |i| n[..i].to_string())
 }
 
 fn digits(s: &str, min: usize, max: usize) -> bool {
@@ -147,6 +150,8 @@ fn is_clock(s: &str) -> bool {
 pub struct Ctx {
     pub app_name: String,
     pub brew: Option<String>,
+    /// jobs.WINGET (Windows)
+    pub winget: Option<String>,
     pub audio_exts: Vec<String>,
     pub mix_dir: String,
     /// analysis.install_hint(tool) for ffmpeg and rubberband
@@ -265,7 +270,7 @@ fn analyze_mix(o: &[(String, Json)], ctx: &Ctx) -> Result<Vec<String>> {
         return value_err(format!("{} isn't an audio file", name(&p)));
     }
     std::fs::create_dir_all(&ctx.mix_dir).map_err(Error::Io)?;
-    let out = format!("{}/{}.json", ctx.mix_dir.trim_end_matches('/'), stem(&p));
+    let out = pp::path_join(&ctx.mix_dir, &format!("{}.json", stem(&p)), WIN)?;
     let start = py::strip(&str_or_empty(o, "start")?).to_string();
     if !start.is_empty() && !is_start(&start) {
         return value_err(format!("Start time as YYYY-MM-DD HH:MM(:SS), not {}", repr(&start)?));
@@ -370,6 +375,13 @@ fn tool_install(o: &[(String, Json)], ctx: &Ctx) -> Result<Vec<String>> {
     if let Some(b) = &ctx.brew {
         return Ok(vec![b.clone(), "install".into(), tool]);
     }
+    if WIN && tool == "rubberband" {
+        return Ok(vec!["install".into(), "rubberband".into()]); // its own build (`install rubberband`)
+    }
+    if let Some(w) = &ctx.winget {
+        return Ok([w.as_str(), "install", "--id", "Gyan.FFmpeg", "--exact", "--silent", "--disable-interactivity",
+                   "--accept-source-agreements", "--accept-package-agreements"].map(String::from).to_vec());
+    }
     let hint = ctx.hints.iter().find(|(t, _)| *t == tool).map(|(_, h)| h.clone())
         .ok_or_else(|| Error::Unsupported("no install hint given".into()))?;
     value_err(format!("Homebrew isn't installed. In a terminal: {hint}"))
@@ -428,9 +440,6 @@ fn s(v: &[&str]) -> Vec<String> {
 
 /// `ACTIONS[action][1](options)`: the CLI arguments of a job, or the ValueError the page shows.
 pub fn build(action: &str, o: &Json, ctx: &Ctx) -> Result<Vec<String>> {
-    if cfg!(windows) {
-        return uns("Windows: Python's");
-    }
     let Json::Object(o) = o else { return uns("options that aren't a dict") };
     let o = o.as_slice();
     let flag = |key: &str, f: &str| if truthy(get(o, key)) { vec![f.to_string()] } else { vec![] };
@@ -511,6 +520,7 @@ pub fn command_line(args: &[String], brew: Option<&str>, winget: Option<&str>) -
 
 /// collection.db's numbers for the Setup tab: the scanned paths, how many changed on disk since their scan
 /// (`_changed`), with hype, with an error that isn't a tag error, with a colour, and the files with original tags.
+#[derive(Default)]
 pub struct ScanCounts {
     pub scanned: Vec<String>,
     pub changed: i64,
@@ -542,24 +552,20 @@ fn eq_int(v: &Value, i: i64) -> bool {
 
 /// `jobs._changed(path, size, mtime)`: os.stat follows links; st_mtime is sec + nsec * 1e-9 as a double, then int().
 fn changed(path: &str, size: &Value, mtime: &Value) -> Result<bool> {
-    use std::os::unix::fs::MetadataExt;
     if path.contains('\0') {
         return uns("a NUL in a path: Python raises ValueError");
     }
     let Ok(m) = std::fs::metadata(path) else { return Ok(false) };
-    let st_mtime = m.mtime() as f64 + m.mtime_nsec() as f64 * 1e-9;
+    let Ok(st_mtime) = pp::st_mtime(&m) else { return Ok(false) };
     let mt = st_mtime.trunc();
     if !(-9.2e18..9.2e18).contains(&mt) {
         return uns("an mtime past i64");
     }
-    Ok(!(eq_int(size, m.size() as i64) && eq_int(mtime, mt as i64)))
+    Ok(!(eq_int(size, m.len() as i64) && eq_int(mtime, mt as i64)))
 }
 
 /// The collection.db part of `setup_status` (the connection Python opened on collection.NATIVE_DB).
 pub fn scan_counts(sql: &mut dyn Sql) -> Result<ScanCounts> {
-    if cfg!(windows) {
-        return uns("Windows: Python's");
-    }
     let mut c = ScanCounts { scanned: vec![], changed: 0, hyped: 0, errors: 0, predicted: 0, tagged: 0 };
     let cols = sql.query("PRAGMA table_info(tracks)", &[]).map_err(raised)?;
     if cols.iter().any(|r| matches!(r.get(1), Some(Value::Text(n)) if n == "path")) {
@@ -624,31 +630,38 @@ pub fn coloured(text: &str) -> usize {
 /// collection.nml's coloured INFO tags, read as `read_text(encoding="utf-8")` (not UTF-8: Python's error).
 pub fn coloured_file(path: &str) -> Result<usize> {
     let Ok(bytes) = std::fs::read(path) else { return uns("an error opening it: Python's own text") };
-    let text = String::from_utf8(bytes).map_err(|_| Error::Unsupported("not UTF-8: Python's UnicodeDecodeError".into()))?;
-    Ok(coloured(&text))
-}
-
-/// The names in `folder` that `glob(prefix + "*")` gives, sorted (Path order = the names' code points).
-fn glob_prefix(folder: &str, prefix: &str) -> Result<Vec<String>> {
-    let Ok(rd) = std::fs::read_dir(folder) else { return Ok(vec![]) };
-    let mut out = vec![];
-    for e in rd.flatten() {
-        let n = e.file_name();
-        match n.to_str() {
-            Some(s) if s.starts_with(prefix) => out.push(s.to_string()),
-            Some(_) => {}
-            None => return uns("a name that isn't UTF-8"),
+    match String::from_utf8(bytes) {
+        Ok(text) => Ok(coloured(&text)),
+        Err(e) => {
+            let at = e.utf8_error().valid_up_to();
+            Err(Error::Decode(e.into_bytes(), at))
         }
     }
-    out.sort();
-    Ok(out)
+}
+
+/// The names in `folder` that `glob(prefix + "*")` gives, sorted (Path order = the names' code points, a byte that
+/// isn't UTF-8 as its surrogate). A name that isn't UTF-8 comes as Err(the path).
+fn glob_prefix(folder: &str, prefix: &str) -> Vec<std::result::Result<String, std::ffi::OsString>> {
+    let Ok(rd) = std::fs::read_dir(folder) else { return vec![] };
+    let mut out: Vec<(Vec<u32>, std::result::Result<String, std::ffi::OsString>)> = vec![];
+    for e in rd.flatten() {
+        let n = e.file_name();
+        if !n.as_encoded_bytes().starts_with(prefix.as_bytes()) || n.as_encoded_bytes().starts_with(b".") {
+            continue;
+        }
+        let key = pp::py_key(&n);
+        out.push((key, n.into_string().map_err(|_| e.path().into_os_string())));
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out.into_iter().map(|x| x.1).collect()
 }
 
 /// `setup_status`'s tempo views: `float(d.name[3:])` of each `at-*` folder in HOME with a collection.db, a name of
 /// digits and dots only. A name `float` can't read ("at-1.2.3", "at-.") is left out (it raised before 13-5).
 pub fn tempo_views(home: &str) -> Result<Vec<f64>> {
     let mut out = vec![];
-    for n in glob_prefix(home, "at-")? {
+    for n in glob_prefix(home, "at-") {
+        let Ok(n) = n else { continue }; // re.fullmatch(r"at-[\d.]+") never takes a surrogate
         if !pp::exists(&format!("{}/{n}/collection.db", home.trim_end_matches('/')))? {
             continue;
         }
@@ -665,15 +678,22 @@ pub fn tempo_views(home: &str) -> Result<Vec<f64>> {
 
 /// The newest Traktor backup's name next to collection.nml (`setup_status`'s traktor_backup), or None.
 pub fn latest_backup(folder: &str, prefix: &str, skip: &[&str]) -> Result<Option<String>> {
-    Ok(glob_prefix(folder, prefix)?.into_iter().filter(|n| !skip.iter().any(|s| n.ends_with(s))).next_back())
+    // the newest one's name goes into the page's JSON, which Python can't encode when it isn't UTF-8
+    let last = glob_prefix(folder, prefix).into_iter().filter(|n| match n {
+        Ok(n) => !skip.iter().any(|s| n.ends_with(s)),
+        Err(p) => !skip.iter().any(|s| p.as_encoded_bytes().ends_with(s.as_bytes())),
+    }).next_back();
+    match last {
+        Some(Ok(n)) => Ok(Some(n)),
+        Some(Err(p)) => pp::not_utf8(&p),
+        None => Ok(None),
+    }
 }
 
 /// `jobs._sync_undoable`: the sync record's "app" is the chosen app. A file that can't be read or isn't JSON is
-/// no; so is JSON that isn't an object (that raised AttributeError before 13-5).
+/// no; so is JSON that isn't an object (that raised AttributeError before 13-5). Read as UTF-8 everywhere: Python
+/// reads it in the locale's encoding, the ANSI code page on Windows (docs/notes/bugs.md; sync.py writes it ASCII).
 pub fn sync_undoable(file: &str, app: &str) -> Result<bool> {
-    if cfg!(windows) {
-        return uns("Windows: the locale's encoding");
-    }
     let Ok(bytes) = std::fs::read(file) else { return Ok(false) };
     let Ok(text) = String::from_utf8(bytes) else { return Ok(false) };
     Ok(match pyjson::loads(&text) {
@@ -695,6 +715,16 @@ mod tests {
     }
 
     #[test]
+    fn sync_record_read_as_utf8() {
+        // "Á" is C3 81 in UTF-8: the ANSI code page (cp1252) has no 0x81, so Python on Windows said "nothing to undo"
+        let f = std::env::temp_dir().join(format!("sync-last-{}.json", std::process::id()));
+        std::fs::write(&f, "{\"app\": \"traktor\", \"steps\": [], \"note\": \"\u{c1}\"}").unwrap();
+        assert!(sync_undoable(f.to_str().unwrap(), "traktor").unwrap());
+        assert!(!sync_undoable(f.to_str().unwrap(), "rekordbox").unwrap());
+        std::fs::remove_file(f).unwrap();
+    }
+
+    #[test]
     fn colour_count() {
         assert_eq!(coloured(r#"<INFO COLOR="3"><INFO a COLOR="9"><INFOX COLOR="1"><INFO x COLOR="2" y COLOR="5">"#), 2);
         assert_eq!(coloured("<INFO\nCOLOR=\"7\""), 1);
@@ -710,7 +740,8 @@ mod tests {
 
     #[test]
     fn paths() {
-        assert_eq!((name("/a/b.tar.gz"), suffix("/a/b.tar.gz"), stem("/a/b.tar.gz")), ("b.tar.gz", ".gz", "b.tar"));
-        assert_eq!((suffix("/a/.flac"), stem("/a/.flac"), suffix("/a/x.")), ("", ".flac", ""));
+        let t = |a: &str, b: &str, c: &str| (a.to_string(), b.to_string(), c.to_string());
+        assert_eq!((name("/a/b.tar.gz"), suffix("/a/b.tar.gz"), stem("/a/b.tar.gz")), t("b.tar.gz", ".gz", "b.tar"));
+        assert_eq!((suffix("/a/.flac"), stem("/a/.flac"), suffix("/a/x.")), t("", ".flac", ""));
     }
 }

@@ -85,19 +85,9 @@ fn from_json(j: &Json) -> Result<Value> {
 
 /// `time.strftime(fmt)` in local time: "%Y-%m-%d %H:%M" or, `seconds`, "%Y-%m-%d %H:%M:%S".
 pub fn now(seconds: bool) -> Result<String> {
-    #[cfg(unix)]
-    unsafe {
-        let t = libc::time(std::ptr::null_mut());
-        let mut tm: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&t, &mut tm);
-        let m = format!("{:04}-{:02}-{:02} {:02}:{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min);
-        Ok(if seconds { format!("{m}:{:02}", tm.tm_sec) } else { m })
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = seconds;
-        unsup("strftime on Windows")
-    }
+    let [y, mo, d, h, mi, s] = crate::localtime::local_now();
+    let m = format!("{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}");
+    Ok(if seconds { format!("{m}:{s:02}") } else { m })
 }
 
 /// A row by column name (`dict(sqlite3.Row)`), in the table's order.
@@ -298,16 +288,18 @@ pub fn manual_rows(sql: &mut dyn Sql) -> Result<Vec<Vec<Value>>> {
 }
 
 /// _is_native: the connection's file is NATIVE_DB.
-fn is_native(sql: &mut dyn Sql, native_db: &str) -> Result<bool> {
-    if WIN {
-        return unsup("Path.resolve on Windows");
-    }
+pub fn is_native(sql: &mut dyn Sql, native_db: &str) -> Result<bool> {
     let f = match q(sql, "PRAGMA database_list", &[])?.first().map(|r| r[2].clone()) {
         Some(Value::Text(f)) => f,
         Some(Value::Null) => return Ok(false),
         _ => return unsup("database_list"),
     };
-    Ok(!f.is_empty() && pathpy::resolve(&f)? == pathpy::resolve(native_db)?)
+    if f.is_empty() {
+        return Ok(false);
+    }
+    // Path == Path: on Windows the parts compared through str.lower
+    let fold = |p: String| if WIN { crate::py::lower(&p) } else { p };
+    Ok(fold(pathpy::resolve(&f)?) == fold(pathpy::resolve(native_db)?))
 }
 
 /// apply_manual(con): how many rows got their hand values back.
@@ -664,10 +656,7 @@ fn backup_originals(sql: &mut dyn Sql, p: &str, f: &tags::TagFile) -> std::resul
 fn roots_abs(roots: Option<&[String]>) -> Result<Option<Vec<String>>> {
     match roots {
         Some(r) if !r.is_empty() => {
-            if WIN {
-                return unsup("Path.resolve on Windows");
-            }
-            Ok(Some(r.iter().map(|r| pathpy::resolve(&pathpy::expanduser(r, false)?)).collect::<Result<_>>()?))
+            Ok(Some(r.iter().map(|r| pathpy::resolve(&pathpy::expanduser(r, WIN)?)).collect::<Result<_>>()?))
         }
         _ => Ok(None),
     }
@@ -683,6 +672,31 @@ fn under_any(p: &Value, roots: &Option<Vec<String>>) -> Result<bool> {
 fn refresh_stat(sql: &mut dyn Sql, p: &str) -> Result<()> {
     let (size, mtime) = stat(p)?;
     x(sql, "UPDATE tracks SET size=?, mtime=? WHERE path=?", &[Value::Int(size), Value::Int(mtime), t(p)])
+}
+
+/// names._set_tags: set (None: remove) the fields in the file's tags; its cached analysis and collection row follow.
+/// Err: the text Python's `except Exception as err` logs.
+pub fn set_tags(sql: &mut dyn Sql, cx: &mut Ctx<'_>, p: &str, fields: &[(&str, Option<&str>)]) -> std::result::Result<(), String> {
+    let old = store::cache_key(p, cx.version).map_err(|e| e.to_string())?;
+    let mut f = open_tags(p)?;
+    for (k, v) in fields {
+        match f.set(k, *v) {
+            Ok(()) => {}
+            Err(tags::Error::Io(e)) => return Err(e.to_string()),
+            Err(e) => return Err(tag_err_text(&e)),
+        }
+    }
+    f.save(std::path::Path::new(p)).map_err(|e| tag_err_text(&e))?;
+    rekey_cache(cx, &old, p);
+    let et = |e: BoxError| (cx.errtext)(&e);
+    for (k, v) in fields {
+        sql.execute(&format!("UPDATE tracks SET {k}=? WHERE path=?"), &[v.map_or(Value::Null, t), t(p)]).map_err(et)?;
+    }
+    if !sql.query("SELECT 1 FROM tracks WHERE path=?", &[t(p)]).map_err(et)?.is_empty() {
+        let (size, mtime) = stat(p).map_err(|e| match e { Error::Io(e) => e.to_string(), e => format!("{e:?}") })?;
+        sql.execute("UPDATE tracks SET size=?, mtime=? WHERE path=?", &[Value::Int(size), Value::Int(mtime), t(p)]).map_err(et)?;
+    }
+    sql.commit().map_err(et)
 }
 
 struct Stats(Vec<(String, i64)>);

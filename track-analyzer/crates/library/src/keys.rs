@@ -1,5 +1,5 @@
 //! keys.py's pure parts (docs/RUST.md stage 13-6): `index_of`, `relation`, `compare`, `report`, `report_text`.
-//! The CNN backfill (worker processes, audio) stays in Python.
+//! The CNN backfill (worker processes, audio) is crates/app's (stage 14-3a-1: native.rs keys, media.rs, workers.rs).
 
 use crate::pathpy as pp;
 use crate::py;
@@ -118,7 +118,7 @@ pub fn report(sql: &mut dyn Sql, show: usize) -> Result<Json> {
     let mut lc = vec![];
     for r in least.into_iter().take(show) {
         lc.push(Json::Object(vec![
-            ("track".into(), Json::Str(pp::name(&r.path, false)?)), ("cnn".into(), opt(&r.cnn)),
+            ("track".into(), Json::Str(pp::name(&r.path, pp::WIN)?)), ("cnn".into(), opt(&r.cnn)),
             ("cnn_confidence".into(), Json::Float(r.conf)), ("essentia".into(), opt(&r.cam)), ("traktor".into(), opt(&r.tk)),
         ]));
     }

@@ -1,8 +1,8 @@
 # <img src="../puppi3-icon.png" alt="" width="40" align="center"> Puppi3's Track Analyzer
 
-Local music analysis for a DJ's Mac, Windows or Linux computer: BPM, key, subgenre, mood, your own Traktor colour scale and a hype score, synced into **Traktor Pro 4** (and optionally Lexicon). An MCP server lets a local LLM search your collection. Fully offline, no length limit, free.
+Local music analysis for a DJ's Mac, Windows or Linux computer: BPM, key, subgenre, mood, your own Traktor colour scale and a hype score, synced into **Traktor Pro 4** (and optionally Lexicon). Fully offline, no length limit, free.
 
-> **Already installed?** Day-to-day use is in the **[guide](https://puppi3-music.github.io/puppi3s-dj-tools/track-analyzer/)** (also in the project as `docs/GUIDE.html`). It takes each task in the web page step by step, with how to read the result and how to undo it, and gives every command its own section. This README is the full reference.
+> **Already installed?** Day-to-day use is in the **[guide](https://puppi3-music.github.io/puppi3s-dj-tools/track-analyzer/)** (also in the project as `docs/GUIDE.html`). It takes each task in the web page step by step, with how to read the result and how to undo it, and gives every command its own section. This README is the full reference. How much faster 2.0 is: [docs/SPEED.md](docs/SPEED.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/cues-dark.png">
@@ -39,9 +39,8 @@ When a track is in your Traktor collection, Traktor's own BPM and key are stored
 5. [Hype (1–10), sets and crates](#5-hype-110-sets-and-crates)
 6. [Your catalogue at your play tempo](#6-your-catalogue-at-your-play-tempo-tempo-view)
 7. [How the analysis works](#7-how-the-analysis-works)
-8. [Ask a local LLM](#8-ask-a-local-llm-lm-studio-open-webui)
-9. [Optional: learn your own genres](#9-optional-learn-your-own-genres)
-10. [All commands](#10-all-commands) · [Settings](#settings) · [Project layout](#project-layout) · [Good to know](#good-to-know)
+8. [Optional: learn your own genres](#8-optional-learn-your-own-genres)
+9. [All commands](#9-all-commands) · [Settings](#settings) · [Project layout](#project-layout) · [Good to know](#good-to-know)
 
 Every command runs from the project folder and starts with `uv run dj-track-analyzer` (it used to be `uv run server.py`; see [Project layout](#project-layout)). Anything that changes your files or Traktor has a `--dry-run` that shows what would happen and changes nothing.
 
@@ -75,11 +74,10 @@ Keep the Terminal window open while you use the page; close it to stop. Double-c
 
 To check, the page asks GitHub for the newest release at most every 6 hours, and nothing else is sent. Untick **check when the page opens** to turn that off (**Check now** still works).
 
-**Stable or Dev.** The same card has an **Updates: Stable / Dev** switch. Stable (the default) installs only finished releases. Dev installs the newest work in progress, rebuilt after every change to the app: new things arrive first, but may have bugs. Switching back to Stable never goes back a version: you keep the dev build until the next release is out. (A git clone follows `main` anyway; Docker is rebuilt.) Other ways to update:
+**Stable or Dev.** The same card has an **Updates: Stable / Dev** switch. Stable (the default) installs only finished releases. Dev installs the newest work in progress, rebuilt after every change to the app: new things arrive first, but may have bugs. Switching back to Stable never goes back a version: you keep the dev build until the next release is out. (A git clone follows `main` anyway.) Other ways to update:
 
 - In a terminal: `uv run dj-track-analyzer update` (`--check`, `--dry-run`, `--undo`), then start the launcher again.
 - A clone: `git pull` (only on `main` without local changes of your own). If a pull moves the app from `track-analyzer/` to the top of the folder, the update moves `data/`, `logs/` and your own untracked files after it; start the app again from there.
-- Docker: build the image again.
 
 Each release's notes are in [CHANGELOG.md](CHANGELOG.md).
 
@@ -125,7 +123,7 @@ Under `genre_basis` it should say `"models": "EffNet + MAEST"`. If it says only 
 
 ### Linux
 
-Everything that works on your music files works on Linux (x86_64 only: the Rust module is built for that): scanning, BPM, key, genres, moods, hype, tags, search, mix checks, clips, the tempo view, the web page and the MCP server. Without Traktor, scans use the analyzer's own BPM and key.
+Everything that works on your music files works on Linux (x86_64 only: the Rust module is built for that): scanning, BPM, key, genres, moods, hype, tags, search, mix checks, clips, the tempo view, and the web page. Without Traktor, scans use the analyzer's own BPM and key.
 
 Traktor and Rekordbox don't run on Linux, so the steps that read or write a DJ app's library don't apply:
 
@@ -156,24 +154,6 @@ Good to know:
 - A drive letter that isn't plugged in keeps its tracks in the database, as an unplugged drive does on a Mac.
 - Paths longer than 260 characters need Windows' long path support turned on.
 - Windows on Arm runs the x64 build emulated (untested).
-
-### Docker (Linux) — experimental
-
-> **Experimental.** The Docker version is new and much less tested than the launcher above. Back up your Traktor collection (`Documents/Native Instruments/Traktor <version>/collection.nml`) before writing to it from Docker, check each change in Traktor, and prefer the launcher where you can. Problems: open an issue.
-
-The same Linux build in a container, with ffmpeg and Rubber Band included, so nothing else needs installing. Run it from the project folder:
-
-```bash
-MUSIC=~/Music docker compose up -d       # the web page on http://127.0.0.1:8766; its Setup tab downloads the models
-docker compose run --rm app dj-track-analyzer scan ~/Music    # any command, in the same container
-docker compose down                      # stop it
-```
-
-- `MUSIC` is mounted at the same path inside the container, so paths in the database are your real ones. Data (database, models, backups) goes in `data-docker/` (or `TRACK_ANALYZER_DATA`), separate from a native install's `data/`.
-- `TRAKTOR_DIR` mounts the folder holding `Traktor <version>` (your `Documents/Native Instruments`). The container can't see whether Traktor is open, so every write to Traktor asks you to confirm it's closed. The page asks in a dialog, a command asks y/N in a terminal, and without a terminal it needs `TRACK_ANALYZER_TRAKTOR_CLOSED=1`. Traktor on Windows stores `C:` paths, which the analyzer doesn't read yet ([docs/WINDOWS.md](docs/WINDOWS.md)); until then, scan folders rather than `scan --traktor`.
-- The page answers only `127.0.0.1` and `localhost`. To open it from another device, publish the port on more than localhost in `compose.yaml` and list the names in `TRACK_ANALYZER_HOSTS`.
-- Docker runs x86_64 only. On a Mac use the launcher above: it runs natively and much faster.
-- `docker compose run --rm test` checks everything end to end on a few synthetic tracks (`scripts/make_fixtures.py`, `scripts/docker_smoke.py`), as CI does.
 
 ### Checking a recorded mix
 
@@ -264,7 +244,7 @@ uv run dj-track-analyzer scan --traktor ~/Music/Incoming   # both
 
 **Results:**
 - `data/collection.csv`, a spreadsheet for Numbers or Excel (column guide in [the guide](https://puppi3-music.github.io/puppi3s-dj-tools/track-analyzer/#results)). Write it again any time with `uv run dj-track-analyzer export [file]`.
-- A database that the hype, colour and LLM tools read.
+- A database that the hype and colour tools read.
 - `uv run dj-track-analyzer stats`: tracks per genre with average BPM, common keys, a BPM histogram, tracks per colour.
 
 ### Browse it all in a web page
@@ -509,7 +489,7 @@ uv run dj-track-analyzer tag --multi               # 2. write the genre tag
 | `--max-genres 3` | With `--multi`: most genres per track | 3 |
 | `--fields genre,bpm,camelot` | Also write BPM and key. Fields: `genre`, `bpm`, `key` (Am, F#…) or `camelot` (8A…), not both | `genre` |
 | `--min-score 0.3` | Skip weak guesses (see `genre_score` in the CSV); those keep their current genre | 0 |
-| `--use-my-genre` | Write your trained genres instead, where one fits (section 9; **Genres used** on Both or Mine only does this always) | off |
+| `--use-my-genre` | Write your trained genres instead, where one fits (section 8; **Genres used** on Both or Mine only does this always) | off |
 | `--dry-run` | Preview the first 15 changes | off |
 
 With `--multi`, clear-cut tracks keep one genre, and a runner-up that overlaps a chosen genre (Hard Trance + Trance) is left out so Smartlists can still tell them apart. **Navidrome** splits on `;`, lists the track under each genre, and picks the change up on its next library scan.
@@ -651,7 +631,7 @@ If you colour-code tracks in Traktor, the app learns your system from the tracks
 
 **Red** (1) → **Orange** → **Yellow** → **Green** → **Blue** → **Violet** → **Magenta** (7)
 
-It works best when your colours mean something that runs in that order. The labels and the LLM tools assume Red = hardest/darkest and Magenta = softest/prettiest; the model itself just learns whatever order you use.
+It works best when your colours mean something that runs in that order. The labels assume Red = hardest/darkest and Magenta = softest/prettiest; the model itself just learns whatever order you use.
 
 **Starter scale.** Until you train your own, the app uses a starter model that ships with it. It learned from one DJ's colours on a test collection of about 470 tracks (Red = hard, heavy … Magenta = peaceful, pretty). Scans predict colours with it and `colors apply` can write them. `colors review` waits for your own model, since it compares your colours with what it learned from them. After `colors train`, colours come from the starter, yours or Both (a mix: 25%, 50% or 75% yours, whichever came
 closest). Training tries all three on your coloured tracks, the starter only on tracks it didn't learn from, and
@@ -963,13 +943,13 @@ The models use Discogs' style names, and some DJ terms don't exist there: "Acid 
 - Outside the BPM range a genre is scored down gradually, not excluded. Traktor's BPM is used when it has one.
 - The top 3 come back as `dj_genre`.
 
-There are 45 DJ genres, from Deep House to Speedcore. Psytrance is split by tempo into Psytrance (135-150), Darkpsy (150-165) and Hi-Tech (165-200). **Ambient** has no tempo range, so a beatless track isn't pushed out by a BPM reading. Discogs' "Neo Trance" style counts towards Melodic House & Techno, not Trance: the models give it to modern melodic house. Left out on purpose: **Electro House** (the models give Discogs' 2010s "Electro House" to most modern melodic and peak-time house). Big Room, Future House, Afro House, Organic House, Melodic Techno, Future Bass and Hard Groove don't exist as Discogs styles; train them from examples instead (section 9).
+There are 45 DJ genres, from Deep House to Speedcore. Psytrance is split by tempo into Psytrance (135-150), Darkpsy (150-165) and Hi-Tech (165-200). **Ambient** has no tempo range, so a beatless track isn't pushed out by a BPM reading. Discogs' "Neo Trance" style counts towards Melodic House & Techno, not Trance: the models give it to modern melodic house. Left out on purpose: **Electro House** (the models give Discogs' 2010s "Electro House" to most modern melodic and peak-time house). Big Room, Future House, Afro House, Organic House, Melodic Techno, Future Bass and Hard Groove don't exist as Discogs styles; train them from examples instead (section 8).
 
 > **The built-in genres don't know hyperpop.** The genre models learned a fixed list of Discogs styles, taken when they were trained, and Hyperpop isn't on it (Discogs has the style now, but the models never saw it). So none of the 45 DJ names is Hyperpop. The same goes for scenes close to it, like digicore and glitchcore. Trans and queer artists built hyperpop, and many trans listeners call it home, so the gap hits them hardest.
 >
 > It says nothing about the music. Out of the box, a hyperpop track gets spread over the nearest styles the models do know (usually Glitch, Bubblegum, Dance-pop, Synth-pop, Experimental or Trap) and may come out as IDM or a pop genre. You can teach it:
 > - **One track at a time:** type **Hyperpop** as the genre in a track's **✎ Edit**. It's kept from then on, through rescans and in Traktor.
-> - **Your whole collection:** learn your own genres (section 9) from a Hyperpop folder of 20–50 example tracks plus at least one other genre, then set **Genres used** to **Both**. Only tracks that clearly sound like hyperpop get it; the rest keep their built-in genre.
+> - **Your whole collection:** learn your own genres (section 8) from a Hyperpop folder of 20–50 example tracks plus at least one other genre, then set **Genres used** to **Both**. Only tracks that clearly sound like hyperpop get it; the rest keep their built-in genre.
 
 **To change the genres:** copy `dj_genres.json` to `data/dj_genres.json` (so updates don't overwrite it), edit it, run `uv run dj-track-analyzer styles` to list all 400 style names and check for typos, then `regenre`.
 
@@ -985,74 +965,7 @@ These feed the colour model and `colors explain`, and appear in `analyze` and th
 
 ---
 
-## 8. Ask a local LLM (LM Studio, Open WebUI)
-
-### LM Studio
-
-In LM Studio open the **Program** tab in the right sidebar, choose **Install → Edit mcp.json**, and add:
-
-```json
-{
-  "mcpServers": {
-    "track-analyzer": {
-      "command": "/Users/YOUR_NAME/.local/bin/uv",
-      "args": ["run", "--directory", "/Users/YOUR_NAME/puppi3s-dj-tools/track-analyzer", "dj-track-analyzer"]
-    }
-  }
-}
-```
-
-- On Linux the paths start with `/home/YOUR_NAME/` instead. On Windows `command` is `C:\\Users\\YOUR_NAME\\.local\\bin\\uv.exe` (`where uv` in a Command Prompt gives it), with every `\` written as `\\` in JSON. `which uv` in a terminal gives the exact path for `command`; LM Studio doesn't always see your shell's PATH.
-- Use a model that's good at tool calling, such as Qwen3, Mistral Small or gpt-oss.
-
-### Open WebUI
-
-Start the server in HTTP mode and leave the terminal window open:
-
-```bash
-uv run dj-track-analyzer serve --http                      # Open WebUI on this computer
-uv run dj-track-analyzer serve --http --host 0.0.0.0       # Open WebUI in Docker or on another machine
-```
-
-`--port` changes the port (default 8765). In Open WebUI: **Admin Settings → External Tools → +**, type **MCP (Streamable HTTP)**, with the URL for your setup:
-
-| Open WebUI runs… | URL |
-|---|---|
-| on the same computer | `http://127.0.0.1:8765/mcp` |
-| in Docker on that computer | `http://host.docker.internal:8765/mcp` |
-| on a NAS / another machine | `http://<this computer's LAN IP>:8765/mcp` |
-
-> **Note** The HTTP server has no password: only use `0.0.0.0` on your home network and never port-forward it. File paths are paths **on the computer running the analyzer**, so a NAS can only analyse files that computer can see (e.g. a share mounted at `/Volumes/music/` on a Mac).
-
-### What to ask
-
-> How many acid trance tracks do I have, and what BPM are they mostly at?
->
-> Find hard trance between 145 and 150 BPM that mixes harmonically with 8A.
->
-> What could I play after "Insomnia"?
->
-> Give me magenta acid trance around 145 BPM.
->
-> Break down the mix at ~/Music/Mixes/acid-set.mp3: where does the tempo change?
-
-Tip: in Finder, hold **Option**, right-click a file and choose **Copy "…" as Pathname**. On Windows, hold **Shift**, right-click the file and choose **Copy as path**. On Linux, copy the file in the file manager and paste it as text, or drag it into a terminal window.
-
-### Tools the LLM gets
-
-| Tool | What it does |
-|---|---|
-| `search_collection(genre, bpm_min, bpm_max, camelot, harmonic, text, color, order, include_mixes, limit)` | Instant search of the scanned collection. `harmonic` adds compatible keys (±1 on the wheel, relative major/minor). `color` matches your colour, else the predicted one. `order`: bpm, genre, key, loudness, artist, recent or color. |
-| `mix_suggestions(track, bpm_tolerance_pct=4, same_genre=true, limit=20)` | Tracks that mix with one you name: close BPM, compatible key, by default the same subgenre (exactly that genre name, as the genre Smartlists). |
-| `collection_stats()` | Tracks per subgenre with average BPM, common keys, BPM histogram, tracks per colour. |
-| `analyze_track(path, segment_seconds?)` | Full analysis of one file; long files get a mix timeline. |
-| `analyze_folder(folder, limit=25)` | One line per track in a folder: BPM, Camelot, LUFS, top style, your genre. |
-| `train_genres(folder)` | Same as `train`. Best for small sets; big ones can hit the chat app's tool timeout. |
-| `list_genres()` | Which of your own genres are trained, and how many examples each has. |
-
----
-
-## 9. Optional: learn your own genres
+## 8. Optional: learn your own genres
 
 For genres the built-in ones don't have (Hyperpop, Afro House, Big Room, …) or your own way of splitting them. The pretrained models still do the heavy lifting; you teach a small layer on top.
 
@@ -1100,13 +1013,13 @@ Then pick which genres are used:
 | **Both** | Your genre where one clearly fits, the built-in genre everywhere else |
 | **Mine only** | The closest of your genres on every track, also tracks that sound like none of them (best when your genres cover all your music) |
 
-Picking **Both** or **Mine only** first lists every track that would change. **Switch to …** then puts those genres in the Tracks tab, mix suggestions, sets and the LLM. They reach your files and Traktor the next time you write genres ([section 3](#3-genres-in-your-files-and-in-traktor)), with a Smartlist per genre. **Starter** goes back. Genres you set by hand always stay. Both and Mine only need 30 example tracks with at least 10 in each genre. From a terminal: `train --use starter|both|mine`.
+Picking **Both** or **Mine only** first lists every track that would change. **Switch to …** then puts those genres in the Tracks tab, mix suggestions and sets. They reach your files and Traktor the next time you write genres ([section 3](#3-genres-in-your-files-and-in-traktor)), with a Smartlist per genre. **Starter** goes back. Genres you set by hand always stay. Both and Mine only need 30 example tracks with at least 10 in each genre. From a terminal: `train --use starter|both|mine`.
 
 Add examples to weak genres and learn again; analysis is cached, so only new tracks are processed. Pick clear, typical examples, keep genres balanced, and aim for 20 (usable) to 50+ (better) per genre.
 
 ---
 
-## 10. All commands
+## 9. All commands
 
 | Command | What it does | Changes |
 |---|---|---|
@@ -1134,9 +1047,8 @@ Add examples to weak genres and learn again; analysis is cached, so only new tra
 | `crates [--tempo 145] [--traktor] [--remove]` | Warm-up, peak and closing crates from colour and hype (section 5) | nothing; `--traktor`: **Traktor** (undo: `crates --remove`) |
 | `set [--arc …] [--tracks 20] [--tempo 145] …` | Plan a set along an arc of colour and hype, with keys that mix (section 5) | nothing; `--traktor`: **Traktor** (undo: `set --remove NAME`) |
 | `tempo scan\|report\|export\|nml\|refresh\|status\|load\|native` | The tempo view, 145 by default (section 6) | `load`, `native`: **Traktor** (and Lexicon) |
-| `train <folder>` | Your own genres (section 9); or `--traktor-playlist PLAYLIST` / `--traktor-genre GENRE` (repeat) from Traktor; `--use starter\|both\|mine` = **Genres used** (`--use starter`: built-in genres only; `--use both`: yours where one fits, built-in elsewhere; `--use mine`: the nearest of yours on every track) | app files |
-| `serve [--http] [--host] [--port]` | MCP server; stdio for LM Studio, HTTP for Open WebUI | nothing |
-| `web [--port 8766] [--logs DIR] [--no-open] [--export FILE.html]` | Everything in a local web page, or a snapshot file to share (see [Browse it all in a web page](#browse-it-all-in-a-web-page)) | the hold list only |
+| `train <folder>` | Your own genres (section 8); or `--traktor-playlist PLAYLIST` / `--traktor-genre GENRE` (repeat) from Traktor; `--use starter\|both\|mine` = **Genres used** (`--use starter`: built-in genres only; `--use both`: yours where one fits, built-in elsewhere; `--use mine`: the nearest of yours on every track) | app files |
+| `web [--host 127.0.0.1] [--port 8766] [--logs DIR] [--no-open] [--export FILE.html]` | Everything in a local web page, or a snapshot file to share (see [Browse it all in a web page](#browse-it-all-in-a-web-page)) | the hold list only |
 | `cues train\|scan\|show\|switch [track] [--workers N] [--rescan] [--use MODE]` | Cue points and a mix loop per track, learned from the cues you set yourself (see [Browse it all in a web page](#browse-it-all-in-a-web-page)) | app database and model file |
 | `cues apply [--dry-run]` | Write the cues and corrections you approved in the web page | **Traktor** (undo: `traktor --undo`) |
 | `grids check\|show\|apply [track] [--workers N] [--rescan] [--dry-run]` | Check that Traktor's beat grids sit on the kicks; `apply` moves the grids you approved in the web page, with their cues (see [Browse it all in a web page](#browse-it-all-in-a-web-page)) | `check`: app cache; `apply`: **Traktor** (undo: `traktor --undo`) |
@@ -1147,7 +1059,7 @@ Add examples to weak genres and learn again; analysis is cached, so only new tra
 
 ## Settings
 
-Environment variables, in your shell or in an `"env": {}` block in `mcp.json`:
+Environment variables, set in your shell:
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -1170,7 +1082,6 @@ dj-track-analyzer/
 ├── scripts/                make_starter.py (starter models), readme_shots.py (the screenshots, names made up)
 ├── src/dj_track_analyzer/  the code (a Python package)
 │   ├── cli.py              the `dj-track-analyzer` command
-│   ├── mcp_server.py       MCP tools for LM Studio / Open WebUI
 │   ├── analysis.py         models, cache and the analysis of one track
 │   ├── collection.py       scan, database, CSV, tag/untag, search, mix suggestions
 │   ├── traktor.py          collection.nml edits, Smartlists, undo
@@ -1190,7 +1101,7 @@ dj-track-analyzer/
 
 `python -m dj_track_analyzer …` works too. Your data (models, caches, databases, colour model) stays in `data`, outside the project folder.
 
-**Coming from `uv run server.py`?** Run `uv sync` once, then use `uv run dj-track-analyzer` instead. In LM Studio's `mcp.json`, change the last item of `args` from `"server.py"` to `"dj-track-analyzer"` and the folder path to the project's new location (see [section 8](#8-ask-a-local-llm-lm-studio-open-webui)). Colour models trained before the move keep working.
+**Coming from `uv run server.py`?** Run `uv sync` once, then use `uv run dj-track-analyzer` instead. Colour models trained before the move keep working.
 
 ## Good to know
 

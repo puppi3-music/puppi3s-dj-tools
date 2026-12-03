@@ -5,6 +5,9 @@ on tracks it didn't learn from, else Mine only), and the anonymous track hashes 
 Models are tiny stand-ins written where the app looks for them; no audio, no Traktor."""
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 import joblib
 import numpy as np
 import pytest
@@ -40,6 +43,11 @@ def home(monkeypatch, tmp_path):
 
 def write(path, bundle: dict) -> None:
     joblib.dump(bundle, path)
+    # a later write than the JSON ml.saved exported from the last one: Windows' file clock ticks every ~16 ms, so
+    # the two can share a time, and saved() takes the .joblib only when it's newer
+    js = Path(path).with_suffix(".json")
+    if js.exists() and Path(path).stat().st_mtime_ns <= (t := js.stat().st_mtime_ns):
+        os.utime(path, ns=(t + 1_000_000, t + 1_000_000))
 
 
 # ---------------------------------------------------------------- which choice applies
@@ -236,3 +244,13 @@ def test_page_switches_colours_as_a_job_and_cues_at_once(home, monkeypatch):
     monkeypatch.setattr(jobs, "busy", lambda: False)
     assert client.post("/api/cues/use", json={"mode": "starter"}).json()["chosen"] == "starter"  # needs no training of yours
     assert client.post("/api/cues/use", json={"mode": "mine"}).status_code >= 400  # nothing of yours to use yet
+
+
+def test_disagreements_are_plain_numbers():
+    """The gap was a numpy float (y's colours are numpy ints), so the bundle saved it tagged as one."""
+    from dj_track_analyzer import ml
+
+    d = colors._disagreements(["/a.mp3", "/b.mp3", "/c.mp3"], np.array([1, 7, 4]), np.array([4.6, 5.2, 4.2]))
+    assert [x["file"] for x in d] == ["a.mp3", "b.mp3"] and [x["gap"] for x in d] == [3.6, 1.8]
+    assert all(type(x["gap"]) is float and type(x["position"]) is float for x in d)
+    assert "__np__" not in ml.to_json({"disagreements": d})

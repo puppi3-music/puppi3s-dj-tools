@@ -502,7 +502,7 @@ The Local API itself (localhost:48624) is the same.
 ## Using the computer while it scans
 
 Each scan worker runs TensorFlow and the Rust code on every core, so a scan takes the whole CPU. On Windows every
-command except `web` and `serve` runs at below-normal priority (`cli.lower_priority`; its workers inherit it), so
+command except `web` runs at below-normal priority (`cli.lower_priority`; its workers inherit it), so
 whatever you're doing comes first and the scan gets the rest. Results don't change. Measured 2026-11-02 on two
 tracks: the analysis is bit-identical with TensorFlow and Rust on 1 thread or on all 10 (only the time differs), so
 giving each worker its share of the cores is safe too. Measured on a 10-core M1 Pro (10 tracks, real scan workers):

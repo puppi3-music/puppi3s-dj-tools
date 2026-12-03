@@ -17,7 +17,7 @@ from pathlib import Path
 
 from . import analysis, library
 from .analysis import log
-from .trackfiles import _NO, _rs
+from .trackfiles import _NO, NothingToSync, _rs
 
 LAST = "sync-last.json"  # in data/
 COPY_LAST = "copy-last.json"
@@ -84,7 +84,7 @@ def _samples(nml, dry_run):
             + ". Samples already in the other DJ app aren't copied by this step")
     try:
         r = _add_samples(files, nml, dry_run, RB_SAMPLES)
-    except SystemExit:
+    except NothingToSync:
         raise SystemExit(f"every saved sample is already in {library.app_name()}"
                          + (f"; {len(gone)} gone, forgotten" if gone else "")) from None
     return out | r
@@ -194,7 +194,7 @@ def _copy_tracks(nml, dry_run):
     tracks = [{"path": p, "title": Path(p).stem, "artist": None, "size": Path(p).stat().st_size} for p in files]
     try:
         r = library.sync_tracks(nml, dry_run=dry_run, tracks=tracks, relink=False)
-    except SystemExit:
+    except NothingToSync:
         raise SystemExit(f"every track in {other_name()} is already in {library.app_name()}"
                          + (f" ({n_rec} recordings left out)" if n_rec else "")) from None
     return r | ({"recordings_left_out": n_rec} if n_rec else {})
@@ -207,7 +207,7 @@ def _copy_samples(nml, dry_run):
         raise SystemExit(f"{other_name()} has no samples in its collection")
     try:
         return _add_samples(samples, nml, dry_run, f"From {other_name()}")
-    except SystemExit:
+    except NothingToSync:
         raise SystemExit(f"every sample in {other_name()} is already in {library.app_name()}") from None
 
 
@@ -380,8 +380,15 @@ def undo(nml: str | None = None, force: bool = False, copy: bool = False) -> dic
         # only the newest step is checked for changes made by the DJ app: the older ones are this sync's own writes,
         # one after another. Their fingerprints can still differ (Rekordbox's master.db changes bytes when a
         # step that ends up changing nothing opens and closes it), so they're always forced.
-        r = gridfix.undo_write(nml) if w["step"] == "grids" and not copy else library.undo(
-            nml, force=force or i > 0 or len(todo) < len(last["steps"]))
+        f_ = force or i > 0 or len(todo) < len(last["steps"])
+        if w["step"] == "grids" and not copy:
+            r = gridfix.undo_write(nml)
+        elif w["step"] == "crates" and library.app() == "traktor":  # setplan's backup (collection.nml.before-set-…)
+            from . import setplan, traktor
+
+            r = traktor.undo(nml, force=f_, prefix=setplan.BACKUP_PREFIX)
+        else:
+            r = library.undo(nml, force=f_)
         if r.get("restored_from") != w["backup"]:
             raise SystemExit(f"Undo stopped: restored {r.get('restored_from')}, expected the sync's {w['backup']} "
                              f"(another write happened since). Restored so far: {len(restored) + 1}.")
@@ -390,15 +397,20 @@ def undo(nml: str | None = None, force: bool = False, copy: bool = False) -> dic
     return {"undone": restored, "app": library.app_name()}
 
 
+def _skipped(r: dict) -> bool:
+    """A step run.skipped: {"skipped": why}. The cues and grids steps' own "skipped" is their list of tracks left alone."""
+    return isinstance(r.get("skipped"), str)
+
+
 def text(d: dict, python: bool = False) -> str:
     rs = _rs("text", python, d["app"], d.get("from") or None, bool(d["dry_run"]),
-             [(s, str(r["skipped"]) if "skipped" in r else None, bool(r.get("changed"))) for s, r in d["steps"].items()],
+             [(s, r["skipped"] if _skipped(r) else None, bool(r.get("changed"))) for s, r in d["steps"].items()],
              str(d["undo"]) if d.get("undo") else None)
     if rs is not _NO:
         return rs
     lines = [(f"Copy from {d['from']} to {d['app']}" if d.get("from") else f"Sync to {d['app']}") + (" (preview, nothing written)" if d["dry_run"] else "") + ":"]
     for s, r in d["steps"].items():
-        lines.append(f"  {s}: " + (f"skipped ({r['skipped']})" if "skipped" in r
+        lines.append(f"  {s}: " + (f"skipped ({r['skipped']})" if _skipped(r)
                                    else ("changes" if r.get("changed") else "nothing to change")))
     if d.get("undo"):
         lines.append(f"Undo all of it: {d['undo']}")

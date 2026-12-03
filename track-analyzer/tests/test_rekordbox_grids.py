@@ -117,3 +117,15 @@ def test_grid_fix_page_side_for_rekordbox(rb, monkeypatch):
     assert out["traktor_running"] is True and out["tracks"] == 1 and out["tempo_changes"] == [Path(p2).name]
     js = (Path(web.__file__).parent / "web/js/tracks.js").read_text(encoding="utf-8")
     assert "Writing grid fixes isn't available for Rekordbox" not in js  # the button is on for Rekordbox
+
+
+def test_page_undo_puts_back_rekordbox(rb, monkeypatch):
+    """The page's Undo after a write with Rekordbox chosen restores master.db (it restored Traktor's collection.nml)."""
+    from dj_track_analyzer import traktor
+
+    p1 = rb["paths"][0]
+    gridfix.set_plan(p1, rb["grids"][p1]["bpm"], rb["grids"][p1]["grid_ms"], 20)
+    assert gridfix.apply()["changed"] and _cue_rows(rb["db"]) == [(2520, -1), (4520, 6520)]
+    monkeypatch.setattr(traktor, "undo", lambda *a, **k: pytest.fail("Traktor's undo with Rekordbox chosen"))
+    out = web.undo_write()
+    assert out["restored_from"] and out["collection"] == str(rb["db"]) and _cue_rows(rb["db"]) == [(2500, -1), (4500, 6500)]

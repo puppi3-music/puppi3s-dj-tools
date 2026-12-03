@@ -422,8 +422,19 @@ fn ml_stratified_group_kfold(y: Vec<usize>, groups: Vec<usize>, n_splits: usize,
     ml::folds::stratified_group_kfold(&y, &groups, n_splits, shuffle, seed).map_err(err)
 }
 
+/// ml.to_json(joblib.load(file)) from the file's bytes (stage 15-2); ValueError "Unsupported: ..." where ml.to_json
+/// raises ml.Unsupported, "Invalid: ..." where joblib.load would raise.
+#[pyfunction]
+fn ml_joblib_json(data: &[u8]) -> PyResult<String> {
+    ml::joblib::to_json(data).map_err(|e| match e {
+        ml::joblib::Error::Unsupported(m) => PyValueError::new_err(format!("Unsupported: {m}")),
+        ml::joblib::Error::Invalid(m) => PyValueError::new_err(format!("Invalid: {m}")),
+    })
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<MlModel>()?;
+    m.add_function(wrap_pyfunction!(ml_joblib_json, m)?)?;
     m.add_function(wrap_pyfunction!(ml_mt_u32, m)?)?;
     m.add_function(wrap_pyfunction!(ml_shuffle, m)?)?;
     m.add_function(wrap_pyfunction!(ml_kfold, m)?)?;

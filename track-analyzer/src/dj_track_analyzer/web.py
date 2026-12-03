@@ -604,13 +604,14 @@ def write_cues(dry_run: bool) -> dict:
 
 
 def undo_write() -> dict:
-    """Put back the collection from before the last write (`traktor --undo`) and the approvals it used."""
-    from . import cues, traktor
+    """Put back the DJ app's library from before the last write (`traktor --undo`, Rekordbox's master.db when it's the
+    chosen app) and the approvals it used."""
+    from . import cues, rekordbox, traktor
 
     if jobs.busy():
         raise ValueError(f"Busy with: {jobs.state()['job']['label']}. Wait for it to finish first.")
     try:
-        out = traktor.undo()
+        out = rekordbox.undo() if jobs.library.app() == "rekordbox" else traktor.undo()
     except traktor.ConfirmClosed:  # the page asks and sends it again
         raise
     except SystemExit as e:
@@ -2098,8 +2099,6 @@ def serve(host: str = "127.0.0.1", port: int = 8766, logs: list[str] | None = No
     dirs = [Path(d).expanduser().resolve() for d in (logs or [])] or [LOGS]
     url = f"http://{host}:{port}/"
     log(f"Puppi3's Track Analyzer web page on {url}  (Ctrl-C to stop)")
-    if traktor.CONTAINER:
-        log("Running in Docker, which is experimental: back up your Traktor collection and check each change before relying on it.")
     # numpy's OpenBLAS on one thread for good: forking a subprocess (ffmpeg, Rubber Band) runs its atfork handler,
     # which waits for its worker threads, and with a matrix product running in another request those never came
     # back; the fork holds the GIL meanwhile, so the whole page hung. Same bits (checked at 1 vs 10 threads).

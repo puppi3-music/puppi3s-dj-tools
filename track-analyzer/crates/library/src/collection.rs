@@ -142,30 +142,50 @@ pub fn missing_for_good(path: &str, platform: &str) -> Result<bool> {
 
 /// pathlib's ordering (3.11: the parts, lower-cased on Windows).
 pub fn sort_paths(v: &mut Vec<String>, windows: bool) -> Result<()> {
+    // (sorted Paths: on Windows by their parts through str.lower, so "a" and "A" tie)
     let mut keyed: Vec<(Vec<String>, String)> = v.drain(..).map(|p| {
         let k = parts(&p, windows)?;
-        Ok((if windows { k.iter().map(|s| s.to_lowercase()).collect() } else { k }, p))
+        Ok((if windows { k.iter().map(|s| crate::py::lower(s)).collect() } else { k }, p))
     }).collect::<Result<_>>()?;
     keyed.sort_by(|a, b| a.0.cmp(&b.0));
     v.extend(keyed.into_iter().map(|x| x.1));
     Ok(())
 }
 
-fn utf8(s: std::ffi::OsString) -> Result<String> {
-    s.into_string().map_err(|_| Error::Unsupported("a name that isn't UTF-8".into()))
+/// `sorted(set(a) | set(b))` of Paths: equal Paths (on Windows the same but for case) kept once, the first one met.
+pub fn path_union(a: Vec<String>, b: Vec<String>, windows: bool) -> Result<Vec<String>> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for p in a.into_iter().chain(b) {
+        let k = parts(&p, windows)?;
+        let k: Vec<String> = if windows { k.iter().map(|s| crate::py::lower(s)).collect() } else { k };
+        if seen.insert(k) {
+            out.push(p);
+        }
+    }
+    sort_paths(&mut out, windows)?;
+    Ok(out)
 }
 
+/// Files `find_audio` found whose path isn't UTF-8: (Python's str of it, `\udcXX` for each byte that isn't, the
+/// path). Python carries them on and fails when the scan stores one (see [`pathpy::not_utf8`]).
+pub type NotUtf8 = Vec<(String, std::ffi::OsString)>;
+
 /// os.walk(root) (top down, links to folders not followed, errors skipped), hidden folders pruned; the audio files.
-fn walk(dir: &str, exts: &[String], darwin: bool, windows: bool, out: &mut Vec<String>) -> Result<()> {
+/// A name that isn't UTF-8 is tested as Python tests its surrogates (never a dot, never an audio extension) and
+/// carried on.
+fn walk(dir: &std::ffi::OsStr, exts: &[String], darwin: bool, windows: bool, out: &mut Vec<String>, bad: &mut NotUtf8)
+    -> Result<()> {
     let Ok(rd) = std::fs::read_dir(dir) else { return Ok(()) };
     let mut dirs = Vec::new();
     for e in rd {
         let Ok(e) = e else { break };
-        let name = utf8(e.file_name())?;
-        let is_dir = std::fs::metadata(e.path()).map(|m| m.is_dir()).unwrap_or(false);
+        let raw = e.file_name();
+        let name = raw.to_string_lossy();
+        let is_dir = pathpy::entry_is_dir(&e);
         if is_dir {
             if !name.starts_with('.') {
-                dirs.push(name);
+                dirs.push(raw);
             }
             continue;
         }
@@ -177,34 +197,59 @@ fn walk(dir: &str, exts: &[String], darwin: bool, windows: bool, out: &mut Vec<S
             _ => String::new(),
         };
         if exts.iter().any(|x| *x == ext) {
-            out.push(nfc(&pathpy::path_join(dir, &name, windows)?, darwin, windows)?);
+            match (dir.to_str(), raw.to_str()) {
+                (Some(d), Some(n)) => out.push(nfc(&pathpy::path_join(d, n, windows)?, darwin, windows)?),
+                _ => {
+                    let p = pathpy::os_join_os(dir, &raw);
+                    out.push(pathpy::py_show(&p));
+                    bad.push((pathpy::py_show(&p), p));
+                }
+            }
         }
     }
     for d in dirs {
-        let sub = pathpy::os_join(dir, &[&d], windows);
-        let link = std::fs::symlink_metadata(&sub).map(|m| m.file_type().is_symlink()).unwrap_or(false);
-        if !link {
-            walk(&sub, exts, darwin, windows, out)?;
+        let sub = pathpy::os_join_os(dir, &d);
+        if !pathpy::islink(&sub) {
+            walk(&sub, exts, darwin, windows, out, bad)?;
         }
     }
     Ok(())
 }
 
-/// find_audio: (files sorted as Paths, the roots skipped as "not found").
+/// find_audio: (files sorted as Paths, the roots skipped as "not found"); a file whose path isn't UTF-8 stops it
+/// with Python's UnicodeEncodeError naming the file ([`find_audio_os`] carries them).
 pub fn find_audio(roots: &[String], exts: &[String], darwin: bool, windows: bool) -> Result<(Vec<String>, Vec<String>)> {
-    let (mut files, mut skipped) = (Vec::new(), Vec::new());
+    let (files, skipped, bad) = find_audio_os(roots, exts, darwin, windows)?;
+    match bad.first() {
+        Some((_, p)) => pathpy::not_utf8(p),
+        None => Ok((files, skipped)),
+    }
+}
+
+/// find_audio with the files whose path isn't UTF-8 carried: in the list as Python's str of them, and in the third
+/// part (in Python's order).
+pub fn find_audio_os(roots: &[String], exts: &[String], darwin: bool, windows: bool) -> Result<(Vec<String>, Vec<String>, NotUtf8)> {
+    let (mut files, mut skipped, mut bad) = (Vec::new(), Vec::new(), NotUtf8::new());
     for r in roots {
-        let root = pathpy::resolve(&pathpy::expanduser(r, windows)?)?;
-        if pathpy::is_file(&root)? {
-            files.push(nfc(&root, darwin, windows)?);
-        } else if !pathpy::is_dir(&root)? {
-            skipped.push(root);
+        let root = pathpy::resolve_os(&pathpy::expanduser(r, windows)?)?;
+        if pathpy::os_is(&root, false)? {
+            match root.to_str() {
+                Some(s) => files.push(nfc(s, darwin, windows)?),
+                None => {
+                    files.push(pathpy::py_show(&root));
+                    bad.push((pathpy::py_show(&root), root));
+                }
+            }
+        } else if !pathpy::os_is(&root, true)? {
+            skipped.push(pathpy::py_show(&root));
         } else {
-            walk(&root, exts, darwin, windows, &mut files)?;
+            walk(&root, exts, darwin, windows, &mut files, &mut bad)?;
         }
     }
     sort_paths(&mut files, windows)?;
-    Ok((files, skipped))
+    bad.sort_by_cached_key(|(_, p)| p.as_encoded_bytes().split(|&c| c == b'/' || (windows && c == b'\\')).filter(|x| !x.is_empty())
+        .map(|x| pathpy::py_key(&pathpy::os(x.to_vec()))).collect::<Vec<_>>());
+    Ok((files, skipped, bad))
 }
 
 fn get<'a>(o: &'a Json, k: &str) -> Option<&'a Json> {
@@ -308,32 +353,14 @@ fn duration_sec(d: &Json) -> Result<i64> {
 /// The stat a row records: (size, int(st_mtime)).
 pub fn stat(p: &str) -> Result<(i64, i64)> {
     let m = std::fs::metadata(p).map_err(Error::Io)?;
-    #[cfg(unix)]
-    let mt = {
-        use std::os::unix::fs::MetadataExt;
-        m.mtime() as f64 + m.mtime_nsec() as f64 * 1e-9
-    };
-    #[cfg(not(unix))]
-    let mt = match m.modified().map_err(Error::Io)?.duration_since(std::time::UNIX_EPOCH) {
-        Ok(d) => d.as_secs_f64(),
-        Err(e) => -e.duration().as_secs_f64(),
-    };
+    let mt = pathpy::st_mtime(&m).map_err(Error::Io)?;
     Ok((m.len() as i64, mt as i64))
 }
 
 /// `time.strftime("%Y-%m-%d %H:%M")`, local time.
 pub fn now_minute() -> Result<String> {
-    #[cfg(unix)]
-    unsafe {
-        let t = libc::time(std::ptr::null_mut());
-        let mut tm: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&t, &mut tm);
-        Ok(format!("{:04}-{:02}-{:02} {:02}:{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min))
-    }
-    #[cfg(not(unix))]
-    {
-        unsup("strftime on Windows")
-    }
+    let [y, mo, d, h, mi, _] = crate::localtime::local_now();
+    Ok(format!("{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}"))
 }
 
 /// read_tags: artist, title, album and genre from the tags (none on any error).
@@ -580,6 +607,36 @@ fn csv_line(fields: &[String], out: &mut String) {
     out.push_str("\r\n");
 }
 
+/// tempo.export's text: export_csv's columns, then `extra_head`, each row's extra fields from `extra(path, source_bpm)`.
+pub fn export_csv_extra(sql: &mut dyn Sql, extra_head: &[&str],
+                        extra: &mut dyn FnMut(&str, &Value) -> Result<Vec<String>>) -> Result<String> {
+    let names = names();
+    let rows = sql.query(&format!("SELECT {}, path, source_bpm FROM tracks ORDER BY folder, filename", names.join(", ")), &[])
+        .map_err(sql_err)?;
+    let cols: Vec<&str> = names.iter().copied().filter(|c| !matches!(*c, "size" | "mtime")).collect();
+    let gi = cols.iter().position(|c| *c == "genre").unwrap();
+    let mut out = String::new();
+    let mut head: Vec<String> = cols.iter().map(|s| s.to_string()).collect();
+    head.insert(gi, "genres_multi".into());
+    head.extend(extra_head.iter().map(|s| s.to_string()));
+    csv_line(&head, &mut out);
+    for r in rows {
+        let at = |c: &str| r[names.iter().position(|n| *n == c).unwrap()].clone();
+        let mut vals = cols.iter().map(|c| csv_text(c, &at(c))).collect::<Result<Vec<_>>>()?;
+        vals.insert(gi, multi_genre(&at)?.unwrap_or_default());
+        let n = names.len();
+        let Value::Text(path) = &r[n] else { return unsup("a path that isn't text") };
+        vals.extend(extra(path, &r[n + 1])?);
+        csv_line(&vals, &mut out);
+    }
+    Ok(out)
+}
+
+/// `str()` of a value for csv.writer, as tempo.export's extra columns give it (source_bpm rounded as csv_value).
+pub fn csv_field(col: &str, v: &Value) -> Result<String> {
+    csv_text(col, v)
+}
+
 /// export_csv's text: every row by folder, filename, without size/mtime, genres_multi before genre.
 pub fn export_csv_text(sql: &mut dyn Sql) -> Result<String> {
     let names = names();
@@ -603,6 +660,15 @@ pub fn export_csv_text(sql: &mut dyn Sql) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn path_union_as_windows_paths() {
+        // sorted(set(files) | set(tk_files)): on Windows Paths equal but for case are one (the walk's kept)
+        let v = |x: &[&str]| x.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(path_union(v(&["C:\\M\\b.mp3", "C:\\M\\A.mp3"]), v(&["c:\\m\\a.MP3", "C:\\M\\c.mp3"]), true).unwrap(),
+                   v(&["C:\\M\\A.mp3", "C:\\M\\b.mp3", "C:\\M\\c.mp3"]));
+        assert_eq!(path_union(v(&["/m/b", "/m/A"]), v(&["/m/a", "/m/b"]), false).unwrap(), v(&["/m/A", "/m/a", "/m/b"]));
+    }
 
     #[test]
     fn helpers() {

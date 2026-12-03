@@ -106,7 +106,7 @@ pub fn find_track(sql: &mut dyn Sql, text: &str) -> Result<String> {
         1 => Ok(hits[0].clone()),
         0 => Err(Error::Py(format!("SystemExit: No scanned track has \"{text}\" in its path."))),
         n => {
-            let names: Vec<String> = hits.iter().take(5).map(|p| pp::name(p, false)).collect::<Result<_>>()?;
+            let names: Vec<String> = hits.iter().take(5).map(|p| pp::name(p, pp::WIN)).collect::<Result<_>>()?;
             Err(Error::Py(format!("SystemExit: \"{text}\" matches {n} tracks; use more of the name: {}{}",
                                   names.join(", "), if n > 5 { "…" } else { "" })))
         }

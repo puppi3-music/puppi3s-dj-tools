@@ -28,7 +28,7 @@ Don't copy long passages between docs; link instead (GUIDE ↔ README sections, 
 uv run python .claude/skills/update-docs/scripts/doc_drift.py 2>/dev/null
 ```
 
-It prints the real CLI (every command, option, choice, default, help text) and the MCP tools, then:
+It prints the real CLI (every command, option, choice, default, help text), then:
 commands/options/choices each doc doesn't mention, options the docs mention that no longer exist,
 and broken anchors/file links.
 

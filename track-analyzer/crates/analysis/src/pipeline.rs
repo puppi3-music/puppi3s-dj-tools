@@ -340,33 +340,6 @@ fn tempo_window(o: &Opts) -> (i32, i32) {
     (lo as i32, hi as i32)
 }
 
-/// numpy's pairwise sum of a float64 array of up to 128 values (as `probs.sum()` of KeyCNN's 24).
-fn pairwise_sum_f64(a: &[f64]) -> f64 {
-    let n = a.len();
-    if n < 8 {
-        return a.iter().fold(0.0, |r, v| r + v);
-    }
-    if n > 128 {
-        let mut n2 = n / 2;
-        n2 -= n2 % 8;
-        return pairwise_sum_f64(&a[..n2]) + pairwise_sum_f64(&a[n2..]);
-    }
-    let mut r = [a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]];
-    let mut i = 8;
-    while i < n - n % 8 {
-        for j in 0..8 {
-            r[j] += a[i + j];
-        }
-        i += 8;
-    }
-    let mut res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
-    while i < n {
-        res += a[i];
-        i += 1;
-    }
-    res
-}
-
 /// key_cnn(mono44): cnn_key, cnn_camelot, cnn_confidence (the winner's softmax, 3 places).
 fn key_cnn<H: Hooks>(h: &H, m: &Models, mono44: &[f32], result: &mut Out<H::Obj>) -> Result<(), CoreError<H::Error>> {
     let z = match m.keynet.map(|net| net.logits(mono44)) {
@@ -375,7 +348,7 @@ fn key_cnn<H: Hooks>(h: &H, m: &Models, mono44: &[f32], result: &mut Out<H::Obj>
     };
     let top = z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let probs: Vec<f64> = z.iter().map(|v| (v - top).exp()).collect();
-    let sum = pairwise_sum_f64(&probs);
+    let sum = crate::np::pairwise_sum_f64(&probs);
     // np.argmax: the first of the highest
     let i = z.iter().enumerate().fold(0, |best, (k, v)| if *v > z[best] { k } else { best });
     let (name, cam) = &m.keys[i];
@@ -595,6 +568,122 @@ fn num<O>(v: Option<&Out<O>>) -> Option<f64> {
     }
 }
 
+/// analysis.track_embedding's work on a cache miss: load_audio's mono 16 kHz signal, then pooled_effnet's means.
+/// (seconds at 16 kHz, emb_mean, acts_mean) for cache_put, or the error as Python's `str(err)`.
+pub fn track_embedding(path: &Path, styles: &Result<Styles, String>, main_section_db: f64) -> Result<(f64, Vec<f32>, Vec<f32>), String> {
+    let d = audio::decode(path).map_err(|e| e.to_string())?;
+    let sr = d.sample_rate as f64;
+    let mono = mono_mix(&d.stereo, d.channels);
+    drop(d);
+    let mono16 = resample_linear::<()>(&mono, sr, 16000.0).map_err(|e| err_text(&e))?;
+    drop(mono);
+    let styles = styles.as_ref().map_err(Clone::clone)?;
+    let (emb, ew) = effnet_embeddings(&mono16, &styles.embed).map_err(|e| err_text(&e))?;
+    let (acts, aw) = styles.head.head(&emb, ew).map_err(|e| err_text(&e))?;
+    let rows = acts.len() / aw;
+    let mut mask = main_section_mask(&window_energy_db(&mono16, rows, EFFNET_HOP, EFFNET_WIN), main_section_db);
+    if !mask.iter().any(|&k| k) {
+        mask.iter_mut().for_each(|k| *k = true);
+    }
+    Ok((mono16.len() as f64 / 16000.0, masked_rows_mean(&emb, ew, &mask), masked_rows_mean(&acts, aw, &mask)))
+}
+
+/// What the heads on EffNet's embeddings give: (mood_patches, run_moods, run_instruments, run_extras).
+type HeadsOut<O> = (Vec<(String, Vec<f32>)>, Out<O>, Option<Out<O>>, Out<O>);
+
+/// mood_patches + run_moods, run_instruments and run_extras on EffNet's embeddings (`short`: the short-term loudness
+/// for the energy arc), in Python's order; a head that fails on this track is logged and left out, as its `except`.
+fn run_heads<O, E>(m: &Models, emb: &[f32], ew: usize, mask: &[bool], short: &[f32], log: &dyn Fn(&str) -> Result<(), E>)
+    -> Result<HeadsOut<O>, E> {
+    let mut patches = Vec::new();
+    for (name, net, idx) in &m.moods {
+        match net.head(emb, ew).and_then(|(p, w)| column(&p, w, *idx)) {
+            Ok(p) => patches.push((name.clone(), p)),
+            Err(e) => log(&format!("mood model {name} failed on this track ({})", err_text(&e)))?,
+        }
+    }
+    let mut moods = Out::map();
+    for (name, p) in &patches {
+        moods.set(name, float(py_round(masked_mean(p, mask) as f64, 3)));
+    }
+    let mut inst = Out::map();
+    if let Some((net, classes)) = &m.instruments {
+        match net.head(emb, ew) {
+            Ok((p, w)) => {
+                let means = masked_rows_mean(&p, w, mask);
+                for (c, v) in classes.iter().zip(means) {
+                    inst.set(c, float(py_round(v as f64, 3)));
+                }
+            }
+            Err(e) => log(&format!("instrument model failed on this track ({})", err_text(&e)))?,
+        }
+    }
+    if let Some((net, idx)) = &m.voice {
+        match net.head(emb, ew).and_then(|(p, w)| column(&p, w, *idx)) {
+            Ok(v) => {
+                inst.set("vocals", float(py_round(mean_f32(&v) as f64, 3)));
+                inst.set("vocal_share", float(py_round(share_above(&v, 0.5), 3)));
+            }
+            Err(e) => log(&format!("vocals model failed on this track ({})", err_text(&e)))?,
+        }
+    }
+    let instruments = (!inst.is_empty_map()).then_some(inst);
+    let mut extra = Out::map();
+    for (k, v) in ARC_FEATURES.iter().zip(energy_arc(short)) {
+        extra.set(k, opt_float(v));
+    }
+    for (name, net) in &m.extras {
+        match net.head(emb, ew).and_then(|(p, w)| column(&p, w, 0)) {
+            Ok(v) => extra.set(name, float(py_round(mean_f32(&v) as f64, 3))),
+            Err(e) => log(&format!("{name} model failed on this track ({})", err_text(&e)))?,
+        }
+    }
+    Ok((patches, moods, instruments, extra))
+}
+
+/// What analysis.deep_features measures on a cache miss: the moods, instruments and extras (as stored), and MAEST's
+/// (style scores, embedding) when it was asked for: None when not, Err(str(err)) when it failed on this track.
+pub struct Deep {
+    pub moods: store::pyjson::Json,
+    pub instruments: Option<store::pyjson::Json>,
+    pub extra: store::pyjson::Json,
+    pub maest: Option<Result<(Vec<f32>, Vec<f32>), String>>,
+}
+
+/// analysis.deep_features after its cache lookup: load_audio, pooled_effnet, cache_put (`put_emb`: seconds at
+/// 16 kHz, emb_mean, acts_mean), run_moods, run_instruments, run_extras on the short-term loudness and, with
+/// `maest` given (maest_model(), asked for when run_maest runs, and TRACK_ANALYZER_MAEST_BLOCKS), run_maest; None
+/// from maest_model() is run_maest's (None, None). The caller writes deep_put.
+#[allow(clippy::type_complexity)]
+pub fn deep_features<'m, E>(path: &Path, m: &Models, maest: Option<(&dyn Fn() -> Option<Maest<'m>>, usize)>, main_section_db: f64,
+                        put_emb: &mut dyn FnMut(f64, &[f32], &[f32]) -> Result<(), E>,
+                        log: &dyn Fn(&str) -> Result<(), E>) -> Result<Deep, CoreError<E>> {
+    let d = audio::decode(path).map_err(CoreError::Audio)?;
+    let sr = d.sample_rate as f64;
+    let mono16 = {
+        let mono = mono_mix(&d.stereo, d.channels);
+        resample_linear(&mono, sr, 16000.0)?
+    };
+    let styles = m.styles.as_ref().map_err(|e| CoreError::Runtime(e.clone()))?;
+    let (emb, ew) = effnet_embeddings(&mono16, &styles.embed).map_err(lift)?;
+    let (acts, aw) = styles.head.head(&emb, ew).map_err(lift)?;
+    let rows = acts.len() / aw;
+    let mut mask = main_section_mask(&window_energy_db(&mono16, rows, EFFNET_HOP, EFFNET_WIN), main_section_db);
+    if !mask.iter().any(|&k| k) {
+        mask.iter_mut().for_each(|k| *k = true);
+    }
+    put_emb(mono16.len() as f64 / 16000.0, &masked_rows_mean(&emb, ew, &mask), &masked_rows_mean(&acts, aw, &mask))
+        .map_err(CoreError::Hook)?;
+    let (short, _, _) = loudness::<E>(&d.stereo, sr)?;
+    drop(d);
+    let (_, moods, instruments, extra) = run_heads::<(), E>(m, &emb, ew, &mask, &short, log).map_err(CoreError::Hook)?;
+    let maest = match maest {
+        Some((model, blocks)) => model().map(|model| maest_run(&mono16, &model, blocks).map_err(|e| err_text(&e))),
+        None => None,
+    };
+    Ok(Deep { moods: moods.to_json(), instruments: instruments.as_ref().map(Out::to_json), extra: extra.to_json(), maest })
+}
+
 /// The `try:` block of analyze_file: EffNet, MAEST, styles, genres, moods, instruments, extras, the cache rows and
 /// the colour.
 #[allow(clippy::too_many_arguments)]
@@ -685,54 +774,8 @@ fn style_step<H: Hooks>(h: &H, o: &Opts, m: &Models, mono16: &[f32], short: &[f3
         result.set("my_genre_nearest", Out::Obj(v));
     }
     let (emb, ew) = st.emb.as_ref().expect("set above");
-    // mood_patches
-    let mut patches = Vec::new();
-    for (name, net, idx) in &m.moods {
-        match net.head(emb, *ew).and_then(|(p, w)| column(&p, w, *idx)) {
-            Ok(p) => patches.push((name.clone(), p)),
-            Err(e) => h.log(&format!("mood model {name} failed on this track ({})", err_text(&e))).map_err(hook)?,
-        }
-    }
+    let (patches, moods, instruments, extra) = run_heads(m, emb, *ew, &mask, short, &|s: &str| h.log(s)).map_err(hook)?;
     st.mood_patches = Some(patches);
-    // run_moods
-    let mut moods = Out::map();
-    for (name, p) in st.mood_patches.as_ref().expect("just set") {
-        moods.set(name, float(py_round(masked_mean(p, &mask) as f64, 3)));
-    }
-    // run_instruments
-    let mut inst = Out::map();
-    if let Some((net, classes)) = &m.instruments {
-        match net.head(emb, *ew) {
-            Ok((p, w)) => {
-                let means = masked_rows_mean(&p, w, &mask);
-                for (c, v) in classes.iter().zip(means) {
-                    inst.set(c, float(py_round(v as f64, 3)));
-                }
-            }
-            Err(e) => h.log(&format!("instrument model failed on this track ({})", err_text(&e))).map_err(hook)?,
-        }
-    }
-    if let Some((net, idx)) = &m.voice {
-        match net.head(emb, *ew).and_then(|(p, w)| column(&p, w, *idx)) {
-            Ok(v) => {
-                inst.set("vocals", float(py_round(mean_f32(&v) as f64, 3)));
-                inst.set("vocal_share", float(py_round(share_above(&v, 0.5), 3)));
-            }
-            Err(e) => h.log(&format!("vocals model failed on this track ({})", err_text(&e))).map_err(hook)?,
-        }
-    }
-    let instruments = (!inst.is_empty_map()).then_some(inst);
-    // run_extras
-    let mut extra = Out::map();
-    for (k, v) in ARC_FEATURES.iter().zip(energy_arc(short)) {
-        extra.set(k, opt_float(v));
-    }
-    for (name, net) in &m.extras {
-        match net.head(emb, *ew).and_then(|(p, w)| column(&p, w, 0)) {
-            Ok(v) => extra.set(name, float(py_round(mean_f32(&v) as f64, 3))),
-            Err(e) => h.log(&format!("{name} model failed on this track ({})", err_text(&e))).map_err(hook)?,
-        }
-    }
     if !moods.is_empty_map() {
         result.set("mood", moods_copy(&moods));
     }
@@ -1069,7 +1112,7 @@ mod tests {
     fn pairwise_f64_like_numpy() {
         let x: Vec<f64> = (0..24).map(|i| (i as f64 * 0.7).exp() * 1e-3).collect();
         let r: Vec<f64> = (0..8).map(|j| x[j] + x[j + 8] + x[j + 16]).collect();
-        assert_eq!(pairwise_sum_f64(&x), ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7])));
+        assert_eq!(crate::np::pairwise_sum_f64(&x), ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7])));
     }
 
     #[test]

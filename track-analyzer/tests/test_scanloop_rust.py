@@ -4,9 +4,11 @@ dsp/check_scanloop.py runs the same on the real data."""
 from __future__ import annotations
 
 import contextlib
+import gc
 import shutil
 import sqlite3
 import types
+from pathlib import Path
 
 import pytest
 
@@ -35,6 +37,9 @@ def _both(tmp_path, monkeypatch, run):
         with traktor.python_only() if py else contextlib.nullcontext():
             out = run(d)
         outs.append((out, [ln for ln in logs if "left]" not in ln], _dump(d / "collection.db")))
+        # 3.11's sqlite3 connections sit in a cycle with their statement cache: one never close()d is closed by the
+        # cycle collector, and Windows won't delete an open file
+        gc.collect()
         shutil.rmtree(d)
     return outs
 
@@ -107,4 +112,5 @@ def test_traktor_info_not_finite_is_none(monkeypatch):
     monkeypatch.setattr(collection, "manual", lambda: {})
     for ctx in (contextlib.nullcontext(), traktor.python_only()):
         with ctx:
-            assert collection.load_traktor_info() == {"/a.mp3": (None, "8A"), "/b.mp3": (None, None), "/c.mp3": (126, "1B")}
+            k = lambda p: str(Path(p))  # noqa: E731  (str(Path): "\\a.mp3" on Windows, in Python and Rust alike)
+            assert collection.load_traktor_info() == {k("/a.mp3"): (None, "8A"), k("/b.mp3"): (None, None), k("/c.mp3"): (126, "1B")}

@@ -34,6 +34,8 @@ and Linux x86_64). Run after any change to dsp/, decode or the model graphs:
     .venv/bin/python dsp/check.py --steps edits          # names, keys, edit, mygenres' pure parts (stage 13-6)
     .venv/bin/python dsp/check.py --steps smalls         # with_hype, model_files, _warnings (stage 13-7)
     .venv/bin/python dsp/check.py --steps collection     # collection.py's scan side (stage 13-2)
+    .venv/bin/python dsp/check.py --steps cli            # the Rust CLI (crates/app) against cli.py (stage 14-1)
+    .venv/bin/python dsp/check.py --steps native         # commands run by the Rust binary against Python (14-2)
     .venv/bin/python dsp/check.py --steps fullscan       # stage 13's closing gate: a full rescan, 8 workers, on copies
                                                          # (slow: ~40 min; --fullscan-root DIR for a smoke run)
     .venv/bin/python dsp/check.py --steps rb   # Rekordbox (crates/library) against rekordbox.py on pyrekordbox:
@@ -68,13 +70,13 @@ import numpy as np
 # signals): the mels in float steps, EffNet's embeddings and the key's strength in absolute value.
 TOL = {"mel": 1, "effnet": 1e-5, "key": 1e-5}
 STEPS = ("loudness", "mono", "resample", "linear", "decode", "mel", "effnet", "nets", "key", "bpm", "keycnn", "groove",
-         "glue", "cache", "analyze", "tags", "ml", "train", "cv", "nml", "rb", "find-library", "collection", "colledit", "scanloop", "jobs", "edits", "smalls", "tempo", "tracklist", "tracklist-history", "tracklist-check", "tracklist-real", "mixtools", "mixreport", "clips", "clipdesc", "groove", "standalone", "standalone-real", "fullscan")
+         "glue", "cache", "analyze", "tags", "ml", "train", "cv", "nml", "rb", "find-library", "collection", "colledit", "scanloop", "jobs", "edits", "smalls", "tempo", "tracklist", "tracklist-history", "tracklist-check", "tracklist-real", "mixtools", "mixreport", "clips", "clipdesc", "groove", "standalone", "standalone-real", "fullscan", "cli", "native")
 # keycnn / groove (docs/RUST.md stage 3): the Rust spectrogram and every groove feature within FEAT_TOL of the reference
 # (relative above 1), the same KeyCNN key. FEATURE_STATS=<file> appends each file's largest differences as JSON lines.
 FEAT_TOL = 1e-5
 FEATURE_STEPS = {"keycnn", "groove", "glue"}
 # glue / cache (docs/RUST.md stage 4a): identical, no tolerance. cache needs no audio and runs once, in this process.
-STAGE4_STEPS = {"glue", "cache", "analyze", "tags", "ml", "train", "cv", "nml", "rb", "find-library", "collection", "colledit", "scanloop", "jobs", "edits", "smalls", "tempo", "tracklist", "tracklist-history", "tracklist-check", "tracklist-real", "mixtools", "mixreport", "clips", "clipdesc", "groove", "standalone", "standalone-real", "fullscan"}  # no test signals here (tags makes its own files)
+STAGE4_STEPS = {"glue", "cache", "analyze", "tags", "ml", "train", "cv", "nml", "rb", "find-library", "collection", "colledit", "scanloop", "jobs", "edits", "smalls", "tempo", "tracklist", "tracklist-history", "tracklist-check", "tracklist-real", "mixtools", "mixreport", "clips", "clipdesc", "groove", "standalone", "standalone-real", "fullscan", "cli", "native"}  # no test signals here (tags makes its own files)
 SLOW_STEPS = {"analyze", "cv", "standalone-real", "tracklist-real", "fullscan"}  # only when asked for: analyze runs the whole analysis three times per file;
 # standalone-real standalone.find twice on every saved mix (minutes each); cv
 # (dsp/check_cv.py) the colour candidates and genre training on the real data, minutes
@@ -1134,7 +1136,7 @@ def files(paths: list[str], steps, workers: int, mix_workers: int) -> int:
 
 # ---- analyze (stage 4b) ----------------------------------------------------------------------------------------
 
-PLANTS = ("float", "order", "digit", "row", "tag-byte", "tag-read", "ml-value", "ml-bit", "train-bit", "train-index", "train-tol", "cv-worse", "nml-read", "nml-text", "nml-write", "nml-backup", "nml-hype", "nml-cues", "nml-tracks", "nml-offset", "rb-read", "rb-write", "rb-anlz", "rb-plan", "tempo-report", "lex-plan", "tempo-nml", "tracklist-key", "highlight-rank", "tracklist-history", "tracklist-check", "tracklist-real", "mixtools-text", "mixreport", "groove", "standalone-math", "standalone-find", "clips", "clipdesc", "find", "collection", "colledit", "scanloop", "jobs", "edits", "smalls", "fullscan")
+PLANTS = ("float", "order", "digit", "row", "tag-byte", "tag-read", "ml-value", "ml-bit", "train-bit", "train-index", "train-tol", "cv-worse", "nml-read", "nml-text", "nml-write", "nml-backup", "nml-hype", "nml-cues", "nml-tracks", "nml-offset", "rb-read", "rb-write", "rb-anlz", "rb-plan", "tempo-report", "lex-plan", "tempo-nml", "tracklist-key", "highlight-rank", "tracklist-history", "tracklist-check", "tracklist-real", "mixtools-text", "mixreport", "groove", "standalone-math", "standalone-find", "clips", "clipdesc", "find", "collection", "colledit", "scanloop", "jobs", "edits", "smalls", "fullscan", "cli", "native")
 TEMPO_VIEW_BPM = 145.0
 
 
@@ -1284,7 +1286,7 @@ def main() -> None:
     ap.add_argument("--fullscan-root", help="fullscan: the folder to scan (default the Traktor Tracks folder)")
     ap.add_argument("--fullscan-workers", type=int, default=8, help="fullscan: scan workers (default 8)")
     ap.add_argument("--plant", choices=PLANTS, help="analyze (float, order, digit, row), tags (tag-byte, tag-read) or ml "
-                    "(ml-value, ml-bit) or train (train-bit, train-index, train-tol) or cv (cv-worse) or nml (nml-read, nml-text, nml-write, nml-backup, nml-hype, nml-cues, nml-tracks, nml-offset) or rb (rb-read, rb-write, rb-anlz, rb-plan) or tempo (tempo-report, lex-plan, tempo-nml) or tracklist (tracklist-key, highlight-rank) or tracklist-history (tracklist-history) or tracklist-real (tracklist-real) or mixtools (mixtools-text) or mixreport (mixreport) or groove (groove) or standalone (standalone-math, standalone-find) or clips (clips) or clipdesc (clipdesc) or standalone-real (standalone-find): plant this "
+                    "(ml-value, ml-bit) or train (train-bit, train-index, train-tol) or cv (cv-worse) or nml (nml-read, nml-text, nml-write, nml-backup, nml-hype, nml-cues, nml-tracks, nml-offset) or rb (rb-read, rb-write, rb-anlz, rb-plan) or tempo (tempo-report, lex-plan, tempo-nml) or tracklist (tracklist-key, highlight-rank) or tracklist-history (tracklist-history) or tracklist-real (tracklist-real) or mixtools (mixtools-text) or mixreport (mixreport) or groove (groove) or standalone (standalone-math, standalone-find) or clips (clips) or clipdesc (clipdesc) or standalone-real (standalone-find) or cli (cli) or native (native): plant this "
                     "difference in the Rust result (a check of the check)")
     ap.add_argument("--workers", type=int, help="processes for tracks (default 6; 2 with nets: ~5 GB each)")
     ap.add_argument("--stems", metavar="DIR", help="also every *.stem.mp4 under DIR: the Rust decoder against PyAV")
@@ -1363,6 +1365,14 @@ def main() -> None:
         import check_smalls
 
         bad += check_smalls.check(args.plant if args.plant in check_smalls.PLANTS else None)
+    if "native" in args.steps:  # stage 14-2: the commands the Rust binary runs itself, against the Python app
+        import check_native
+
+        bad += check_native.check(args.plant if args.plant in check_native.PLANTS else None)
+    if "cli" in args.steps:  # stage 14-1: the Rust CLI's help, parses, errors and checks against cli.py
+        import check_cli
+
+        bad += check_cli.check(args.plant if args.plant in check_cli.PLANTS else None)
     if "fullscan" in args.steps:  # stage 13's closing gate: a full scan, workers > 1, Rust vs python_only()
         import check_fullscan
 
