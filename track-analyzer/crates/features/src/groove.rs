@@ -287,6 +287,43 @@ mod tests {
         assert!(contrast > 2.0);
     }
 
+    /// tests/test_features.py's groove_short_and_silent, Python's answers written in (its tolerance: 1e-5, relative
+    /// above 1): silence of any length, and a 55 Hz tone pulsing every 0.25 s cut to 100, 2048 and 5 s of samples.
+    /// The odd values (kick_ms 937500000) are Python's on windows too short to hold a beat.
+    #[test]
+    fn short_and_silent_as_python() {
+        let sig = |n: usize| -> Vec<f32> {
+            (0..n).map(|i| ((2.0 * PI * 55.0 * i as f64 / 22050.0).sin() * if i % 5512 < 600 { 0.8 } else { 0.1 }) as f32).collect()
+        };
+        let silent = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -9.0, 0.0];
+        let cases: [(Vec<f32>, [f64; 14], bool, [f64; 3]); 7] = [
+            (vec![0.0; 1], silent, false, [0.0; 3]),
+            (vec![0.0; 100], silent, false, [0.0; 3]),
+            (vec![0.0; 2048], silent, false, [0.0; 3]),
+            (vec![0.0; 110250], [197.26802884615384, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, -9.0, 0.0], false, [0.0; 3]),
+            (sig(100), [0.0, 0.0, 3097.598876953125, 937500000.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.2757817018034869,
+                        0.5058841311518824], true, [1.0, 1.0, 1.0]),
+            (sig(2048), [0.0, 0.0, 16760.0859375, 937500000.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.2564493596744284,
+                         0.24725688850746272], true, [1.0, 1.0, 1.0]),
+            (sig(110250), [119.83531976744179, 9.158400556989635, 8128.560546875, 336.39915242211043, 0.1722065026507016,
+                           0.28877263708644574, 25.529570018804677, 6461624.952180198, 8.266388710273483e-30, 0.9999999667935294,
+                           0.0, 3.6957120930214415e-07, 0.25235325567683187, 8.97715698505495e-08], true,
+             [9.910495255495254, 9.318517770957701, 7.007040464599642]),
+        ];
+        for (y, want, minor, sums) in &cases {
+            let w = analyze_window(y, None);
+            let got = [w.bpm, w.kick_contrast, w.kick_level, w.kick_ms, w.rumble, w.gallop, w.bass_swell, w.hat_offbeat,
+                       w.hat_16ths, w.pump, w.chord_change, w.chroma_dist, w.key_conf, w.melodic_ratio];
+            for (i, (g, v)) in got.iter().zip(want).enumerate() {
+                assert!((g - v).abs() <= 1e-5 * v.abs().max(1.0), "{} samples, value {i}: {g} vs {v}", y.len());
+            }
+            assert_eq!(w.minor, *minor, "{} samples", y.len());
+            for (p, s) in [&w.kick, &w.bass, &w.hats].iter().zip(sums) {
+                assert!(p.len() == 64 && (p.iter().sum::<f64>() - s).abs() < 1e-5, "{} samples", y.len());
+            }
+        }
+    }
+
     #[test]
     fn gallop_of_a_16th_bass_is_high() {
         let bass: Vec<f64> = (0..64).map(|i| if i % 16 < 4 { 1.0 } else { 0.0 }).collect();

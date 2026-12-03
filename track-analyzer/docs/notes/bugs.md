@@ -473,3 +473,9 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
   answered 500 and a second scan stopped. They read through `hold_db()` now (the normal library's database, as
   Python's `NATIVE_DB`, also while a view is loaded). Test: crates/app/tests/names.rs (the first test through the
   page on a library scanned by the binary, stage 15-7).
+- **`clips` on an analysis that isn't UTF-8 or isn't JSON said "ValueError: a stored value of a type or shape this
+  version doesn't write" (Rust only)**: clips.py catches both (`Couldn't read the analysis <path>: <why>`), and the
+  in-process Rust side handed them to Python, which worded them; the binary has no Python, so its hand-off became
+  the generic line. `suggestions` reads through `read_json_why` now: the UnicodeDecodeError or JSONDecodeError
+  worded as Python's (`py::utf8_error`, `web::json_error`). Test: crates/app/tests/clips.rs
+  `broken_analyses_stop_cleanly` (stage 15-7f).

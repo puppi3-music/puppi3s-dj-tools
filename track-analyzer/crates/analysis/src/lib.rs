@@ -336,6 +336,20 @@ pub fn camelot(key: &str, scale: &str) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// tests/test_groove_rust.py's nan_score_does_not_panic: a NaN score made the sorts panic; `desc` is total, so
+    /// they don't (the binary's callers then refuse the NaN by `has_nan`, as CPython's NaN order isn't reproduced).
+    #[test]
+    fn nan_score_does_not_panic() {
+        let mut scores: Vec<(String, f64)> = [("Psy-Trance", 0.56), ("Techno", 0.2), ("Hard Trance", 0.15), ("House", 0.05)]
+            .iter().map(|(s, v)| (format!("Electronic---{s}"), *v)).collect();
+        scores.push(("Electronic---Trance".into(), f64::NAN));
+        assert!(has_nan(&scores) && top_styles(&scores, 5, 0.05).len() == 5);
+        let rule = |n: &str, s: &[&str]| Rule { name: n.into(), needs: vec![s.iter().map(|x| x.to_string()).collect()], bpm: (130.0, 150.0) };
+        let rules = [rule("Trance", &["Trance"]), rule("Psytrance", &["Psy-Trance"]), rule("Techno", &["Techno", "Trance"])];
+        dj_genre(&scores, Some(140.0), &rules, 3);
+        dj_genre(&scores, Some(f64::NAN), &rules, 3);
+    }
+
     #[test]
     fn helpers() {
         assert_eq!(fmt_time(59.5), "1:00");

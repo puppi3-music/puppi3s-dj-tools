@@ -340,20 +340,7 @@ pub(super) fn steps(a: &Analyzer, mx: MixOut, args: &Args, say: &(dyn Fn(&str) +
         say("checking against the tracklist");
         check(&mut r, a, tl, &st, scores, workers)?;
     }
-    // _standalone_steps
-    if args.standalone && args.tracklist.is_some() && oget(&r, "tracklist").is_some_and(Json::truthy) {
-        let found = standalone(&r, &st.mono44, args, say)?;
-        let picked = jg(&found, "picks").is_some_and(Json::truthy) || jg(&found, "shorts").is_some_and(Json::truthy)
-            || jg(&found, "solo_picks").is_some_and(Json::truthy) || jg(&found, "solo_shorts").is_some_and(Json::truthy);
-        oset(&mut r, "standalone", found);
-        // (a report with under 2 tracks gives None: Python's .get on it crashed, docs/notes/bugs.md)
-        if picked {
-            let ts = chapters(&r, 0.0)?;
-            if let Some(Json::Object(o)) = r.iter_mut().find(|(k, _)| k == "standalone").map(|(_, v)| v) {
-                o.push(("timestamps".into(), strs(&ts)));
-            }
-        }
-    }
+    standalone_steps(&mut r, &st.mono44, args, say)?;
     r.push(("analysis_seconds".into(), Json::Float(analysis::np::py_round(library::scanloop::now() - t0, 1))));
     r.push(("analysed_at".into(), s(super::analyze::utc_now())));
     Ok(Json::Object(r))
@@ -1195,6 +1182,25 @@ impl sf::Hooks for FindHooks<'_> {
     }
 }
 
+/// _standalone_steps: the standalone pieces into the result, with the chapters when anything was picked. A report
+/// with under 2 tracks gives None (Python's .get on it crashed after the whole analysis, docs/notes/bugs.md).
+fn standalone_steps(r: &mut Obj, mono44: &[f32], args: &Args, say: &(dyn Fn(&str) + Sync)) -> Result<(), Error> {
+    if !(args.standalone && args.tracklist.is_some() && oget(r, "tracklist").is_some_and(Json::truthy)) {
+        return Ok(());
+    }
+    let found = standalone(r, mono44, args, say)?;
+    let picked = jg(&found, "picks").is_some_and(Json::truthy) || jg(&found, "shorts").is_some_and(Json::truthy)
+        || jg(&found, "solo_picks").is_some_and(Json::truthy) || jg(&found, "solo_shorts").is_some_and(Json::truthy);
+    oset(r, "standalone", found);
+    if picked {
+        let ts = chapters(r, 0.0)?;
+        if let Some(Json::Object(o)) = r.iter_mut().find(|(k, _)| k == "standalone").map(|(_, v)| v) {
+            o.push(("timestamps".into(), strs(&ts)));
+        }
+    }
+    Ok(())
+}
+
 /// standalone.find(result, mono44, ...): None (Json null) for a report with under 2 tracks.
 fn standalone(r: &Obj, mono44: &[f32], args: &Args, say: &(dyn Fn(&str) + Sync)) -> Result<Json, Error> {
     let report = oget(r, "tracklist").cloned().unwrap_or(Json::Null);
@@ -1566,12 +1572,59 @@ mod tests {
                                    "tracks": [{"name": "Two", "seconds": 20}, {"name": "track 3", "seconds": 20}]}"#).unwrap());
     }
 
+    /// test_clipdesc.py's tracks_heard_longest_first: a suggestion names the track heard longest in it.
+    #[test]
+    fn highlight_names_the_track_heard_longest() {
+        let mut r = obj(r#"{"type": "dj_mix", "first_sound_seconds": 0.0, "highlights": [{"start": "1:00", "end": "1:40"}],
+            "tracklist": {"tracks": [{"start": "0:00", "artist": "A", "title": "a"}, {"start": "1:05", "artist": "B", "title": "b"},
+                                     {"start": "1:30", "title": "c"}]}}"#);
+        describe_highlights(&mut r, None).unwrap();
+        let Some(Json::List(hs)) = oget(&r, "highlights") else { panic!() };
+        let Json::Object(h) = &hs[0] else { panic!() };
+        assert_eq!(oget(h, "track"), Some(&Json::Str("B - b".into())));
+        assert!(matches!(oget(h, "tracks"), Some(Json::List(t)) if t.len() == 3));
+    }
+
+    /// test_cli.py's one_track_mix_keeps_going: a tracklist with one track heard has no standalone pieces (None),
+    /// and the analysis goes on.
+    #[test]
+    fn one_track_mix_keeps_going() {
+        let mut r = obj(r#"{"tracklist": {"tracks": [{"n": 1, "start": "0:00", "artist": "A", "title": "T"}]}}"#);
+        let args = Args { tracklist: Some(Tl { plays: vec![], history: "h.nml".into(), start: 0 }), highlights: 0, clip_seconds: 0.0,
+                          clip_mood: 0.0, standalone: true, separate: false, multi: true, solo: true, near_db: 12.0 };
+        standalone_steps(&mut r, &vec![0f32; 44100], &args, &|_| {}).unwrap();
+        assert_eq!(oget(&r, "standalone"), Some(&Json::Null));
+    }
+
     #[test]
     fn runs_merge_neighbours() {
         let segs = loads(r#"[{"start": "0:00", "end": "2:00", "g": "Trance"}, {"start": "2:00", "end": "4:00", "g": "Trance"},
                              {"start": "4:00", "end": "6:00"}]"#).unwrap();
         let Json::List(segs) = segs else { panic!() };
         assert_eq!(runs(&segs, "g").unwrap(), ["0:00-4:00 Trance"]);
+    }
+
+    /// tests/test_groove_rust.py's nan_score_does_not_panic: a groove with a NaN BPM (Rust's sort panicked on the
+    /// NaN scores it once made) gives Python's headline: every fit 0, "tempo nan BPM", the scores still finite.
+    #[test]
+    fn nan_groove_bpm_headline_as_python() {
+        let rules = crate::native::rules_of(include_str!("../../../resources/dj_genres.json")).unwrap();
+        let mut r = obj(r#"{"groove": {"bpm": NaN, "gallop": 0.24, "hat_16ths": 0.3, "hat_offbeat": 2.2, "bass_swell": 1.3,
+            "chord_change": 0.2, "minor_share": 0.7, "rumble": 0.12, "melodic_ratio": 0.6, "psy_windows": 0.12,
+            "long_breakdown_share": 0.3}}"#);
+        let scores: Vec<(String, f64)> = [("Psy-Trance", 0.56), ("Techno", 0.2), ("Hard Trance", 0.15), ("House", 0.05)]
+            .iter().map(|(s, v)| (format!("Electronic---{s}"), *v)).collect();
+        headline(&mut r, Some(&scores), None, &rules).unwrap();
+        let want = obj(r#"{"groove_label": {"category": "Psytrance", "descriptor": "Psytrance", "secondary": []}, "groove_why": ["Psytrance: 16th hats at 30% of the offbeat hat; tempo nan BPM vs 136-150; 16th-note bass gallop 0.24 (psy needs about 0.5+)", "Psy-Trance demoted 0.56 -> 0.08: tempo nan BPM vs 136-150; 16th-note bass gallop 0.24 (psy needs about 0.5+); 16th hats at 30% of the offbeat hat", "Techno demoted 0.20 -> 0.03: tempo nan BPM vs 125-142; melodic share 0.60", "Hard Trance demoted 0.15 -> 0.02: tempo nan BPM vs 140-155; offbeat bass swell 1.30x; offbeat open hat 2.2x"], "discogs_styles_adjusted": [{"style": "Psy-Trance", "parent_genre": "Electronic", "score": 0.084}, {"style": "House", "parent_genre": "Electronic", "score": 0.05}], "dj_genre": [{"genre": "Psytrance", "score": 0.05, "note": "BPM outside usual range"}, {"genre": "Hi-Tech", "score": 0.05, "note": "BPM outside usual range"}, {"genre": "Darkpsy", "score": 0.05, "note": "BPM outside usual range"}]}"#);
+        for (k, v) in &want {
+            assert_eq!(oget(&r, k), Some(v), "{k}");
+        }
+        let Some(Json::Object(gr)) = oget(&r, "groove") else { panic!() };
+        assert_eq!(oget(gr, "fits"), Some(&loads(r#"{"Psytrance": 0.0, "Goa Trance": 0.0, "Darkpsy": 0.0, "Hi-Tech": 0.0, "Tech Trance": 0.0, "Uplifting Trance": 0.0, "Progressive Trance": 0.0, "Hard Trance": 0.0, "Melodic Techno": 0.0, "Hard Techno": 0.0, "Techno": 0.0}"#).unwrap()));
+        // a NaN among the scores themselves is refused with a message (Python's NaN order isn't reproduced)
+        let nan: Vec<(String, f64)> = vec![("Electronic---Trance".into(), f64::NAN)];
+        assert!(headline(&mut obj(r#"{"groove": {"bpm": 140.0, "gallop": 0.24, "hat_16ths": 0.3, "hat_offbeat": 2.2, "bass_swell": 1.3,
+            "chord_change": 0.2, "minor_share": 0.7, "rumble": 0.12, "melodic_ratio": 0.6}}"#), Some(&nan), None, &rules).is_err());
     }
 
     /// A play with no title and no path is named "" in the timeline (Python's Path(None) crashed), a rejudged mix

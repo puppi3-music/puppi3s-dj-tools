@@ -112,7 +112,11 @@ fn pairs(v: &[(&str, i64)]) -> Vec<(String, i64)> {
 fn train_gives_your_genre_only_where_it_fits_and_waits_for_the_switch() {
     let lib = library();
     let folder = setup(&lib, 15, 15);
+    // a model trained by 1.x (test_ml.py's old_joblib_still_loads): the retrain saves .json and removes the .joblib
+    let old = lib.data.join("my_genres.joblib");
+    std::fs::write(&old, include_bytes!("../../ml/tests/data/bundle-zlib.joblib")).unwrap();
     let report = train(&lib, &[folder.to_str().unwrap()]);
+    assert!(!old.exists() && lib.data.join("my_genres.json").exists());
     assert_eq!(counts(at(&report, "genres")), pairs(&[("Hyperpop", 15), ("Pop", 15)]));
     assert_eq!(int(at(&report, "everything_else")), 40); // the copies of examples aren't "everything else"
     assert!(get(&report, "not_usable_yet").is_none());

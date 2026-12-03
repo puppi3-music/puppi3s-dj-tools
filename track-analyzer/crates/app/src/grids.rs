@@ -1068,3 +1068,48 @@ pub(super) fn grids(ns: &Namespace) -> R {
     print_json(&out);
     Ok(Done::Code(ExitCode::SUCCESS))
 }
+
+#[cfg(test)]
+mod tests {
+    //! test_grids_rust.py compared the constants with this scipy's butter and sosfilt_zi (bit for bit on the Mac);
+    //! with scipy gone, what makes them butter's: -3 dB at both band edges and 0 dB in the middle (the bilinear
+    //! transform prewarps the edges, so these are exact), and zi as the steady state of a step.
+    use super::*;
+
+    /// |H(e^jw)| of the cascade at f Hz (fs 44.1 kHz).
+    fn gain(sos: &Sos, f: f64) -> f64 {
+        let w = 2.0 * std::f64::consts::PI * f / 44100.0;
+        let (c1, s1, c2, s2) = (w.cos(), -w.sin(), (2.0 * w).cos(), -(2.0 * w).sin()); // z^-1, z^-2
+        sos.iter()
+            .map(|s| {
+                let (nr, ni) = (s[0] + s[1] * c1 + s[2] * c2, s[1] * s1 + s[2] * s2);
+                let (dr, di) = (s[3] + s[4] * c1 + s[5] * c2, s[4] * s1 + s[5] * s2);
+                ((nr * nr + ni * ni) / (dr * dr + di * di)).sqrt()
+            })
+            .product()
+    }
+
+    #[test]
+    fn envelope_filters_are_butters() {
+        let t = |f: f64| (std::f64::consts::PI * f / 44100.0).tan();
+        for (sos, lo, hi) in [(&LOW, 100.0, 400.0), (&HIGH, 2000.0, 8000.0)] {
+            for f in [lo, hi] {
+                assert!((gain(sos, f) - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-9, "{f} Hz");
+            }
+            let centre = (t(lo) * t(hi)).sqrt().atan() * 44100.0 / std::f64::consts::PI;
+            assert!((gain(sos, centre) - 1.0).abs() < 1e-9, "{centre} Hz");
+            assert!(gain(sos, lo / 4.0) < 0.01 && gain(sos, (hi * 4.0).min(20000.0)) < 0.01); // 4th order: -48 dB two octaves out
+        }
+    }
+
+    #[test]
+    fn zi_is_the_steady_state_of_a_step() {
+        // sosfilt_zi: a constant input from zi * x0 starts settled (a bandpass passes no DC, so 0 throughout)
+        for (sos, zi) in [(&LOW, &LOW_ZI), (&HIGH, &HIGH_ZI)] {
+            let y = sosfilt(sos, zi, 0.7, std::iter::repeat(0.7).take(200));
+            assert!(y.iter().all(|v| v.abs() < 1e-12), "{:?}", &y[..4]);
+            let cold = sosfilt(sos, &[[0.0; 2]; 4], 0.0, std::iter::repeat(0.7).take(200));
+            assert!(cold.iter().any(|v| v.abs() > 1e-6)); // without zi a step rings
+        }
+    }
+}

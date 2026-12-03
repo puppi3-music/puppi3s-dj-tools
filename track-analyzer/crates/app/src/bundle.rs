@@ -394,6 +394,36 @@ mod tests {
         assert_eq!(mode(Some(&j(r#"{"starter": true}"#)), true, Some("mine")), "starter");
     }
 
+    /// tests/test_ml.py's newer_joblib_is_exported_again and trained_in_rust_saved_as_json_old_joblib_still_loads
+    /// (the loading half; the retrain that removes the .joblib: tests/mygenres.rs): a 1.x model's .joblib is read
+    /// and its JSON written beside it; the .json is read from then on, until the .joblib is newer again.
+    #[test]
+    fn joblib_until_its_json_is_newer() {
+        let dir = std::env::temp_dir().join(format!("bundle-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (base, old) = (dir.join("my_colors.json"), dir.join("my_colors.joblib"));
+        assert_eq!(saved(&base).unwrap(), None);
+        assert_eq!(load(&base).unwrap(), None);
+        std::fs::write(&old, include_bytes!("../../ml/tests/data/bundle-zlib.joblib")).unwrap();
+        let want = jkey(&j(include_str!("../../ml/tests/data/bundle.json")), "bundle").unwrap().clone();
+        assert_eq!(saved(&base).unwrap(), Some(old.clone()));
+        assert_eq!(load(&base).unwrap(), Some(want.clone()));
+        assert_eq!(saved(&base).unwrap(), Some(base.clone())); // exported to JSON beside it on first use
+        std::fs::write(&base, r#"{"format": 1, "bundle": {"gap": 0.5}}"#).unwrap();
+        assert_eq!(load(&base).unwrap(), Some(j(r#"{"gap": 0.5}"#)));
+        // a newer .joblib (1.x still running beside this version) is exported again
+        let later = std::fs::metadata(&base).unwrap().modified().unwrap() + std::time::Duration::from_secs(1);
+        std::fs::File::options().write(true).open(&old).unwrap().set_modified(later).unwrap();
+        assert_eq!(load(&base).unwrap(), Some(want));
+        std::fs::write(&old, b"BZh91AY").unwrap();
+        let e = format!("{:?}", load(&base).unwrap_err());
+        assert!(e.contains("my_colors.joblib is in a format this version can't read (it can't be read"), "{e}");
+        std::fs::remove_file(&old).unwrap();
+        std::fs::write(&base, r#"{"format": 2, "bundle": {"gap": 0.5}}"#).unwrap();
+        assert!(format!("{:?}", load(&base).unwrap_err()).contains("my_colors.json is in a format this version can't read; train it again"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// test_model_switches.py's track_hash_same_release_same_hash: the tags as read.
     #[test]
     fn track_hash_same_release_same_hash() {

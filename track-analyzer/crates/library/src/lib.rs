@@ -56,6 +56,8 @@ pub mod xml;
 
 #[cfg(test)]
 mod store_tests;
+#[cfg(test)]
+mod standalone_tests;
 
 /// A `store::Sql` on an in-memory SQLite for the unit tests (Python's sqlite3 connection in the pytest ones).
 #[cfg(test)]
