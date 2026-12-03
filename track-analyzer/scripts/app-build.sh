@@ -146,10 +146,15 @@ cd "$root"
 export FFMPEG_DIR="$ff"
 cargo build --release -p app --features tf
 # FFmpeg's libraries (and Windows' runtime) beside the binary; a changed one through a rename (a running binary keeps
-# its own copy, and on Windows a loaded DLL can be renamed but not overwritten)
+# its own copy, and on Windows a loaded DLL can be renamed but not overwritten). No old copy on a fresh checkout:
+# dash's set -e stops at a failing mv even inside `{ }`
 for f in "$avlibs"/$pat ${vcrt:+"$vcrt"/*.dll}; do
   t="$root/target/release/$(basename "$f")"
-  cmp -s "$f" "$t" || { cp -p "$f" "$t.part" && { mv -f "$t" "$t.old" 2>/dev/null; mv -f "$t.part" "$t"; }; }
+  if ! cmp -s "$f" "$t"; then
+    cp -p "$f" "$t.part"
+    if [ -e "$t" ]; then mv -f "$t" "$t.old"; fi
+    mv -f "$t.part" "$t"
+  fi
 done
 dist
 if [ "$os" = windows ]; then  # DirectML.dll only delay-loaded (crates/app/build.rs): the binary starts without it
