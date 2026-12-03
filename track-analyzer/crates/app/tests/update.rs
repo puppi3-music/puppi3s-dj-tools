@@ -78,14 +78,16 @@ fn launchers_run_the_binary_with_its_own_ffmpeg() {
     // goes on the library path or PATH for it
     let mac = String::from_utf8(launcher("command")).unwrap();
     assert!(mac.contains("bin/$SYS/dj-track-analyzer") && mac.contains("\"$APP\" web $OPEN"));
-    assert!(mac.contains("TRACK_ANALYZER_PYTHON=") && mac.contains("uv sync --inexact"));
+    // no Python and no uv since 2.0 (stage 15-9): the binary is the app
+    assert!(!mac.contains("uv ") && !mac.contains("TRACK_ANALYZER_PYTHON") && !mac.contains(".venv"));
     for no in ["av/.dylibs", "av.libs", "LIBRARY_PATH", "tensorflow"] {
         assert!(!mac.contains(no), "{no}");
     }
     assert!(mac.contains("hw.optional.arm64")); // Intel Macs stay on 1.5, told so
     let win = String::from_utf8(launcher("bat")).unwrap();
     assert!(win.contains("bin\\windows-x86_64\\dj-track-analyzer.exe") && win.contains("%APP% web %OPEN%"));
-    assert!(win.contains("TRACK_ANALYZER_PYTHON=") && !win.contains("av.libs") && !win.contains("tensorflow"));
+    assert!(!win.contains("uv ") && !win.contains("TRACK_ANALYZER_PYTHON") && !win.contains(".venv"));
+    assert!(!win.contains("av.libs") && !win.contains("tensorflow"));
 }
 
 #[test]
