@@ -234,8 +234,11 @@ mod tests {
 
     #[test]
     fn io() {
-        let d = std::env::temp_dir();
-        let e = std::fs::read_to_string(&d).unwrap_err(); // a folder: Windows' open() refuses it as access denied
+        // a folder (no trailing separator: Windows' temp_dir() ends in one, and "…\Temp\" opens as path not found);
+        // Windows' open() refuses a folder as access denied
+        let d = std::env::temp_dir().join("djta-fail-test-folder");
+        std::fs::create_dir_all(&d).unwrap();
+        let e = std::fs::read_to_string(&d).unwrap_err();
         let want = if cfg!(windows) { "PermissionError: [Errno 13] Permission denied" } else { "IsADirectoryError: [Errno 21] Is a directory" };
         assert_eq!(line(Error::Io(e)), want);
         let e = std::io::Error::new(std::io::ErrorKind::Other, "pipe closed");
