@@ -283,7 +283,7 @@ fn pool(jobs: &[Json], w: usize, each: impl FnMut(Json) -> Result<(), Error>) ->
 
 #[cfg(not(feature = "tf"))]
 fn pool(_jobs: &[Json], _w: usize, _each: impl FnMut(Json) -> Result<(), Error>) -> Result<bool, Error> {
-    gap("a build without TF")
+    not_built("TensorFlow")
 }
 
 /// tempo._scan_one(job), the worker's job: [path, source BPM, view BPM, own BPM or None, the recovery's ratio] → the

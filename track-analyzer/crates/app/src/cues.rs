@@ -1010,7 +1010,7 @@ fn same_grid(key: &str, bpm: f64, grid_ms: f64) -> bool {
 /// Whether `_unticked` can run here (the models read natively), checked before a sync writes anything.
 pub(super) fn models_ready() -> Result<(), Error> {
     if !crate::media::HAS_DECODER {
-        return gap("a build without the decoder or TF");
+        return not_built("decoder (FFmpeg) or TensorFlow");
     }
     let _ = Bundles::read()?.mode()?;
     if let Some(a) = active()? {
@@ -1054,7 +1054,7 @@ pub(super) fn cues(ns: &Namespace) -> R {
         return tk::exit("--use goes with switch or train: uv run dj-track-analyzer cues switch --use starter|both|mine|auto");
     }
     if !crate::media::HAS_DECODER && action != "switch" {
-        return gap("a build without the decoder or TF");
+        return not_built("decoder (FFmpeg) or TensorFlow");
     }
     let nml = match get(ns, "nml") { Json::Null => None, Json::Str(s) => Some(s.clone()), _ => return internal() };
     let out = match action.as_str() {

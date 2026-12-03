@@ -1049,7 +1049,7 @@ pub(super) fn apply(nml: Option<&str>, dry: bool) -> Result<Json, Error> {
 /// cli.py's grids branch: gridfix.main(args).
 pub(super) fn grids(ns: &Namespace) -> R {
     if !crate::media::HAS_DECODER {
-        return gap("a build without the decoder"); // built without the decoder
+        return not_built("decoder (FFmpeg)");
     }
     let nml = match get(ns, "nml") { Json::Null => None, Json::Str(s) => Some(s.clone()), _ => return internal() };
     let out = match get(ns, "action") {

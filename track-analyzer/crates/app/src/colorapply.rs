@@ -53,7 +53,7 @@ pub(super) fn run(ns: &Namespace, nml: Option<&str>, note: &dyn Fn()) -> R {
     if let Ok((_, files, _)) = &dj
         && scanloop::todo_count(&mut con, files, &rec, false).or_else(|_| bad_value())? > 0
     {
-        return gap("a build without TF");
+        return not_built("TensorFlow");
     }
     let workers = workers(ns)?;
     let (info, info_log) = scanhost::traktor_info(&mut con, nml)?;

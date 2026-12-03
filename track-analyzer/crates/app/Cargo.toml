@@ -36,7 +36,7 @@ futures-core = "=0.3.34"
 
 [features]
 # the decoder (crates/audio, FFmpeg 8.1 through FFMPEG_DIR): scripts/dsp-rust-mac.sh builds the binary with it.
-# Without it the commands that listen to tracks (keys, ...) are handed to Python.
+# Without it the commands that listen to tracks (keys, ...) say this build can't (fail::not_built).
 ffmpeg = ["dep:audio", "dep:demucs"]
 # the model graphs on TensorFlow C (crates/nets, the library opened at run time) and the analysis pipeline: `scan` and
 # `analyze`

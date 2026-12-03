@@ -3,8 +3,7 @@
 # pinned wheel for FFmpeg's libraries; then its unit tests. The binary and the libraries copied beside it
 # (target/app-dist/: FFmpeg, and on Windows the VC++ runtime) are kept as an artifact, which release.yml puts in the
 # release zip's bin/<system>/. Then scripts/tf-check.sh runs that folder as an install would: `setup` downloads the
-# models and TensorFlow, `analyze` runs on synthetic tracks, and on Linux and Windows the same again with the pinned
-# tensorflow wheel's library must give identical results (Google's C builds checked against the wheels the gates ran on).
+# models and TensorFlow, and `analyze` runs on synthetic tracks.
 name: app
 
 on:
@@ -49,9 +48,5 @@ jobs:
           name: app-${{ matrix.name }}
           path: track-analyzer/target/app-dist/
           if-no-files-found: error
-      - uses: actions/setup-python@v5  # Windows: the tensorflow-intel .pyd the check compares against needs python311.dll
-        if: runner.os == 'Windows'
-        with:
-          python-version: "3.11"
-      - name: TensorFlow from its download, and against the wheel's
-        run: sh scripts/tf-check.sh target/app-dist target/tf-check wheel
+      - name: TensorFlow from its download
+        run: sh scripts/tf-check.sh target/app-dist target/tf-check

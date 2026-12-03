@@ -207,7 +207,7 @@ impl ScanHooks for Hooks {
 
 #[cfg(not(feature = "tf"))]
 fn start_pool(_h: &mut Hooks, _jobs: &[(String, Value)], _workers: usize) -> Result<(), Error> {
-    super::gap("tracks to analyse without the models in the binary")
+    super::not_built("TensorFlow")
 }
 
 #[cfg(not(feature = "tf"))]

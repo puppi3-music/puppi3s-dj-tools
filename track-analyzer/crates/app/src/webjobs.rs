@@ -1159,23 +1159,15 @@ pub fn restart(_: &Ctx, _: &Body) -> J {
     Ok(obj(vec![("restarting", Json::Bool(true))]))
 }
 
-/// web._start_again(argv): after the server stopped for a restart, the launcher starts it again (it installs the new
-/// packages first); without one, install them here and replace this process with the new version's page.
+/// web._start_again(argv): after the server stopped for a restart, the launcher starts it again; without one, this
+/// process is replaced with the new version's page.
 pub fn start_again() -> std::process::ExitCode {
     if std::env::var("TRACK_ANALYZER_LAUNCHER").is_ok_and(|v| !v.is_empty()) {
         return std::process::ExitCode::from(RESTART_CODE);
     }
     let mut args: Vec<String> = std::env::args().skip(1).filter(|a| a != "--no-open").collect();
     args.push("--no-open".into());
-    let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
-    let uv = which("uv").or_else(|| [home.join(".local/bin/uv"), home.join(".cargo/bin/uv")].into_iter().find(|p| p.exists()));
-    let app = app_dir();
-    if let Some(uv) = uv {
-        // the Python app's packages: commands not in Rust yet still hand off to it
-        host::log("Installing the new version's packages (uv sync --inexact)…");
-        let _ = std::process::Command::new(uv).args(["sync", "--inexact"]).current_dir(&app).status();
-    }
-    let _ = std::env::set_current_dir(&app);
+    let _ = std::env::set_current_dir(app_dir());
     let exe = match std::env::current_exe() {
         Ok(e) => e,
         Err(e) => {
@@ -1194,7 +1186,8 @@ pub fn start_again() -> std::process::ExitCode {
     }
     #[cfg(not(unix))]
     match cmd.status() {
-        Ok(st) => std::process::ExitCode::from(st.code().unwrap_or(1) as u8),
+        // the child's whole code (an NTSTATUS is 32 bits): `as u8` made a crash look like another exit code
+        Ok(st) => std::process::exit(st.code().unwrap_or(1)),
         Err(_) => std::process::ExitCode::from(1),
     }
 }

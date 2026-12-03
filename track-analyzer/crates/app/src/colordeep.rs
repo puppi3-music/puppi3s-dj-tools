@@ -54,5 +54,5 @@ fn pass(todo: &[String], workers: Option<i64>) -> Result<(), Error> {
 
 #[cfg(not(feature = "tf"))]
 fn pass(_todo: &[String], _workers: Option<i64>) -> Result<(), Error> {
-    gap("a build without TF")
+    not_built("TensorFlow")
 }

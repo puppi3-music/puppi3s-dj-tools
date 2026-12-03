@@ -1,6 +1,5 @@
-//! `dj-track-analyzer`, the Rust shell (docs/RUST.md stage 14). Part 14-1: the CLI surface as cli.py has it
-//! (parsing, help, argparse's errors, the checks before any work starts); each command's body is handed, with
-//! the same arguments, to the Python app until its own part of stage 14 moves it here.
+//! `dj-track-analyzer` (docs/RUST.md): the CLI as the Python app's cli.py had it (parsing, help, argparse's errors,
+//! the checks before any work starts), then the command itself (native.rs, web.rs).
 
 mod argparse;
 mod cuebars;
@@ -41,7 +40,8 @@ pub(crate) fn text<'a>(ns: &'a Namespace, k: &str) -> &'a str {
 
 /// How the run goes on after the checks.
 enum Next {
-    HandOff,
+    /// Go on with the command.
+    Go,
     /// raise SystemExit(msg): msg on stderr, exit 1
     Stop(String),
 }
@@ -211,19 +211,19 @@ fn checks(cmd: &str, ns: &Namespace) -> Next {
         "colors" => {
             let action = text(ns, "action");
             if action == "explain" {
-                return Next::HandOff;
+                return Next::Go;
             }
             if truthy(ns, "use") && !["train", "switch"].contains(&action) {
                 return stop("--use goes with switch or train: uv run dj-track-analyzer colors switch --use starter|both|mine|auto");
             }
             if ["switch", "train", "guessed"].contains(&action) {
-                return Next::HandOff;
+                return Next::Go;
             }
             if truthy(ns, "accept") {
                 return stop("--accept goes with guessed: uv run dj-track-analyzer colors guessed --accept \"<name>\"");
             }
             if action == "apply" {
-                return Next::HandOff;
+                return Next::Go;
             }
             if truthy(ns, "planned") && !truthy(ns, "apply") {
                 return stop("--planned goes with --apply: uv run dj-track-analyzer colors review --apply --planned");
@@ -248,46 +248,7 @@ fn checks(cmd: &str, ns: &Namespace) -> Next {
         }
         _ => {}
     }
-    Next::HandOff
-}
-
-/// Run the Python app's cli.main on the same arguments, with the same prog in its messages.
-fn hand_off(prog: &str, args: &[String]) -> ExitCode {
-    let python = std::env::var("TRACK_ANALYZER_PYTHON").unwrap_or_else(|_| {
-        let venv = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.venv");
-        let exe = if cfg!(windows) { venv.join("Scripts/python.exe") } else { venv.join("bin/python") };
-        exe.to_string_lossy().into_owned()
-    });
-    let code = "import sys; sys.argv[0] = sys.argv.pop(1); from dj_track_analyzer.cli import main; main()";
-    let mut cmd = std::process::Command::new(&python);
-    if native::NOTE_SAID.load(std::sync::atomic::Ordering::Relaxed) {
-        cmd.env("DJTA_NOTE_SAID", "1");  // the native run said the `Library:` note before handing off
-    }
-    if host::job_mode() {  // a job of the web page: jobs.py's own entry, which marks its message for the page
-        cmd.arg("-m").arg("dj_track_analyzer.jobs").args(args);
-        return exec(cmd, &python);
-    }
-    cmd.arg("-c").arg(code).arg(prog).args(args);
-    exec(cmd, &python)
-}
-
-fn exec(mut cmd: std::process::Command, python: &str) -> ExitCode {
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        let e = cmd.exec();
-        eprintln!("couldn't start the Python app ({python}): {e}");
-        ExitCode::from(1)
-    }
-    #[cfg(not(unix))]
-    match cmd.status() {
-        // the child's whole code (an NTSTATUS such as 0xC0000005 is 32 bits): `as u8` made a crash look like exit 5
-        Ok(s) => std::process::exit(s.code().unwrap_or(1)),
-        Err(e) => {
-            eprintln!("couldn't start the Python app ({python}): {e}");
-            ExitCode::from(1)
-        }
-    }
+    Next::Go
 }
 
 fn dump(ns: &Namespace) -> String {
@@ -376,7 +337,7 @@ fn main() -> ExitCode {
         if VIEW_CMDS.contains(&cmd.as_str()) || NATIVE_CMDS.contains(&cmd.as_str()) {
             match library_note(&cmd, &ns) {
                 Ok((n, _)) => eprintln!("{n}"),
-                Err(e) => return native::said_exit(&e).unwrap_or(ExitCode::from(1)),
+                Err(e) => return native::said_exit(&e),
             }
         }
         host::exit_message(&msg);
@@ -387,20 +348,15 @@ fn main() -> ExitCode {
     {
         return code;
     }
-    if std::env::var("DJTA_NATIVE").map_or(true, |v| v != "0") {
-        let with_note = VIEW_CMDS.contains(&cmd.as_str()) || NATIVE_CMDS.contains(&cmd.as_str());
-        let note = match with_note.then(|| library_note(&cmd, &ns)).transpose() {
-            Ok(n) => n,
-            Err(e) => return native::said_exit(&e).unwrap_or(ExitCode::from(1)),
-        };
-        if let Some(bpm) = note.as_ref().and_then(|n| n.1) {
-            native::use_view(bpm);
-        }
-        if let Some(code) = native::run(&cmd, &ns, note.as_ref().map(|n| n.0.as_str())) {
-            return code;
-        }
+    let with_note = VIEW_CMDS.contains(&cmd.as_str()) || NATIVE_CMDS.contains(&cmd.as_str());
+    let note = match with_note.then(|| library_note(&cmd, &ns)).transpose() {
+        Ok(n) => n,
+        Err(e) => return native::said_exit(&e),
+    };
+    if let Some(bpm) = note.as_ref().and_then(|n| n.1) {
+        native::use_view(bpm);
     }
-    hand_off(&prog, &args)
+    native::run(&cmd, &ns, note.as_ref().map(|n| n.0.as_str()))
 }
 
 #[cfg(test)]

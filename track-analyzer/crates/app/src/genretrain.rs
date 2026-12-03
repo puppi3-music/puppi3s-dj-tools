@@ -477,7 +477,7 @@ fn train_sets(sets: Sets, source: Json, place: &str) -> Result<Vec<(String, Json
     let embedder = if missing { Some(analyze::Embedder::new()?) } else { None };
     #[cfg(not(feature = "tf"))]
     if missing {
-        return gap("a build without TF");
+        return not_built("TensorFlow");
     }
 
     let (mut x, mut y, mut used, mut failed): (Vec<f32>, Vec<usize>, Vec<String>, Vec<String>) = (vec![], vec![], vec![], vec![]);
@@ -501,11 +501,11 @@ fn train_sets(sets: Sets, source: Json, place: &str) -> Result<Vec<(String, Json
                                 Ok(e)
                             }
                             Some(Err(m)) => Err(m),
-                            None => return gap("a build without TF"),
+                            None => return not_built("TensorFlow"),
                         }
                     }
                     #[cfg(not(feature = "tf"))]
-                    return gap("a build without TF");
+                    return not_built("TensorFlow");
                 }
             } };
             match got {

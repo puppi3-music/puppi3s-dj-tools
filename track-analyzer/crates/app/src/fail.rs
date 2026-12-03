@@ -1,7 +1,7 @@
 //! How the binary words an error (docs/RUST.md stage 15-3): one line, as the last line of the traceback Python
 //! printed for the same case ("ValueError: …", "FileNotFoundError: [Errno 2] …", "sqlite3.OperationalError: …"),
 //! with no traceback. The CLI prints it and exits 1 (native::run); the page shows it as its JSON error (web::failed).
-//! Only a class C case ([`library::GAP`]) still goes to the Python app, until stage 15-4.
+//! An `Unsupported` error is one of these lines too (a ValueError unless its message names its type).
 
 use library::traktor::Error;
 use std::panic::Location;
@@ -9,8 +9,6 @@ use std::panic::Location;
 /// What an error comes to.
 #[derive(Debug, PartialEq)]
 pub enum Said {
-    /// A case the binary doesn't do yet: the Python app runs the command.
-    Gap,
     /// raise SystemExit(msg): msg alone.
     Exit(String),
     /// An exception: its traceback's last line.
@@ -53,9 +51,10 @@ fn internal_line(l: &Location) -> String {
     format!("internal error at {}: a case the checks before it keep out (a bug: please report it)", at(l))
 }
 
-/// A class C case: the Python app runs the command (stage 15-4 moves these).
-pub fn gap<T>(what: &str) -> Result<T, Error> {
-    Err(Error::Unsupported(library::gap(what)))
+/// A part this build was made without (`cargo build` without the `tf` or `ffmpeg` feature; no release is): said as
+/// a SystemExit, its message alone.
+pub fn not_built<T>(what: &str) -> Result<T, Error> {
+    Err(Error::Py(format!("SystemExit: This build has no {what}: build it with scripts/app-build.sh")))
 }
 
 /// json.loads(text): the value, or Python's JSONDecodeError ("Expecting ',' delimiter: line 1 column 23 (char 22)").
@@ -158,13 +157,11 @@ fn sqlite_line(e: &rusqlite::Error) -> String {
 /// What `e` comes to.
 pub fn said(e: &Error) -> Said {
     match e {
-        Error::Unsupported(m) if library::is_gap(m) => Said::Gap,
         Error::Unsupported(m) => Said::Line(unsupported_line(m)),
         Error::Py(m) => match m.strip_prefix("SystemExit: ") {
             Some(msg) => Said::Exit(msg.to_string()),
             // traktor.ConfirmClosed, a SystemExit: its message (web.rs's failed() reads the "why" first)
             None if m.starts_with(crate::tk::CONFIRM) && m.contains('\u{1}') => Said::Exit(m.split_once('\u{1}').map_or("", |x| x.1).to_string()),
-            None if library::is_gap(m) => Said::Gap,
             None => Said::Line(m.clone()),
         },
         Error::Io(e) => Said::Line(format!("{}: {}", crate::web::io_type(e), os_text(e))),
@@ -177,9 +174,7 @@ pub fn said(e: &Error) -> Said {
                 Said::Line(sqlite_line(s))
             } else {
                 let m = b.to_string();
-                if library::is_gap(&m) {
-                    Said::Gap
-                } else if has_type(&m) {
+                if has_type(&m) {
                     Said::Line(m)
                 } else {
                     Said::Line(format!("RuntimeError: {m}"))
@@ -267,9 +262,8 @@ mod tests {
     }
 
     #[test]
-    fn gaps_still_go_to_python() {
-        assert_eq!(said(&gap::<()>("tempo scan").unwrap_err()), Said::Gap);
-        // wrapped in another error's text (a {e:?} of the crate's error)
-        assert_eq!(said(&Error::Unsupported(format!("{:?}", Error::Unsupported(library::gap("UTF-16"))))), Said::Gap);
+    fn not_built_is_its_message() {
+        assert_eq!(said(&not_built::<()>("TensorFlow").unwrap_err()),
+                   Said::Exit("This build has no TensorFlow: build it with scripts/app-build.sh".into()));
     }
 }

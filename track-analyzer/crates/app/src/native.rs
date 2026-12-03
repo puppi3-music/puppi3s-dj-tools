@@ -16,9 +16,6 @@ use store::{Sql, Value};
 
 pub const COLOR_NAMES: [&str; 7] = ["Red", "Orange", "Yellow", "Green", "Blue", "Violet", "Magenta"];
 
-/// The `Library:` note was printed: a hand-off after it tells Python not to say it again (DJTA_NOTE_SAID).
-pub static NOTE_SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
 fn say_note(note: &dyn Fn()) {
     note()
 }
@@ -31,7 +28,7 @@ pub enum Done {
 
 type R = Result<Done, Error>;
 
-pub(crate) use crate::fail::{bad_value, gap, internal, nan, shape, Said};
+pub(crate) use crate::fail::{bad_value, internal, nan, not_built, shape, Said};
 
 fn sql(e: store::BoxError) -> Error {
     Error::Raised(e)
@@ -41,12 +38,10 @@ fn print_json(v: &Json) {
     println!("{}", pyjson::dumps_indent(v, false));
 }
 
-/// Runs `cmd` here, or None for the hand-off. `note`: the `Library:` line pick_library prints first (None for a
-/// command without one).
-pub fn run(cmd: &str, ns: &Namespace, note: Option<&str>) -> Option<ExitCode> {
+/// Runs `cmd`. `note`: the `Library:` line pick_library prints first (None for a command without one).
+pub fn run(cmd: &str, ns: &Namespace, note: Option<&str>) -> ExitCode {
     let say_note = || if let Some(n) = note {
         host::log(n);
-        NOTE_SAID.store(true, std::sync::atomic::Ordering::Relaxed);
     };
     let r = match cmd {
         "styles" => styles(),
@@ -80,26 +75,22 @@ pub fn run(cmd: &str, ns: &Namespace, note: Option<&str>) -> Option<ExitCode> {
         "analyze" => analyze_cmd(ns, &say_note),
         #[cfg(feature = "tf")]
         "scan" => scan_cmd(ns, &say_note),
-        _ => return None,
+        #[cfg(not(feature = "tf"))]
+        "clips-describe" | "analyze" | "scan" => not_built("TensorFlow"),
+        _ => internal(), // argparse knows no other command
     };
-    if let Err(e) = &r
-        && std::env::var("DJTA_WHY").is_ok_and(|v| v == "1")
-    {
-        eprintln!("native: {e:?}");
-    }
     match r {
-        Ok(Done::Code(c)) => Some(c),
+        Ok(Done::Code(c)) => c,
         Err(e) => said_exit(&e),
     }
 }
 
-/// An error said (fail.rs) and the exit code 1, or None for a class C case (the hand-off).
-pub fn said_exit(e: &Error) -> Option<ExitCode> {
+/// An error said (fail.rs), and the exit code 1.
+pub fn said_exit(e: &Error) -> ExitCode {
     match crate::fail::said(e) {
-        Said::Gap => None,
         Said::Exit(msg) | Said::Line(msg) => {
             host::exit_message(&msg);
-            Some(ExitCode::from(1))
+            ExitCode::from(1)
         }
         Said::Interrupted => host::exit_interrupted(),
     }
@@ -326,18 +317,9 @@ fn hold(ns: &Namespace) -> R {
     })
 }
 
-/// The part of a command that writes: an error there can't go to Python any more (it would write twice), so it is
-/// said and the command fails.
+/// The part of a command that writes: its error is said as any error is (fail.rs).
 fn written(f: impl FnOnce() -> Result<(), Error>) -> R {
-    match f() {
-        Ok(()) => Ok(Done::Code(ExitCode::SUCCESS)),
-        // said as any error is (fail.rs); only a class C case can't go to Python here
-        Err(e) if crate::fail::said(&e) == Said::Gap => {
-            host::log(&format!("error: {e:?}"));
-            Ok(Done::Code(ExitCode::from(1)))
-        }
-        Err(e) => Err(e),
-    }
+    f().map(|()| Done::Code(ExitCode::SUCCESS))
 }
 
 
@@ -713,17 +695,7 @@ fn names_undo(con: &mut Con, rec: Vec<(String, Vec<(String, Json)>)>, dry: bool)
 fn written_out(f: impl FnOnce() -> Result<Json, Error>) -> Out {
     match f() {
         Ok(j) => Ok(j),
-        Err(e) => match crate::fail::said(&e) {
-            Said::Exit(m) | Said::Line(m) => {
-                host::exit_message(&m);
-                Err(ExitCode::from(1))
-            }
-            Said::Interrupted => host::exit_interrupted(),
-            Said::Gap => {
-                host::log(&format!("error: {e:?}"));
-                Err(ExitCode::from(1))
-            }
-        },
+        Err(e) => Err(said_exit(&e)),
     }
 }
 
@@ -1444,7 +1416,7 @@ impl library::scanloop::GenreHooks for Memo {
 /// worker processes of this binary, then the report.
 fn keys(ns: &Namespace, note: &dyn Fn()) -> R {
     if !crate::media::HAS_DECODER {
-        return gap("a build without the decoder"); // built without the decoder
+        return not_built("decoder (FFmpeg)");
     }
     let show = match get(ns, "show") { Json::Int(i) => *i, _ => return internal() };
     let workers = match get(ns, "workers") { Json::Null => None, Json::Int(i) => Some(*i), _ => return internal() };

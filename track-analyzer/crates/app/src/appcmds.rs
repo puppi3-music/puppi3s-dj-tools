@@ -107,7 +107,7 @@ pub(super) fn setup(ns: &Namespace) -> R {
         if maest {
             host::log("(includes the larger MAEST genre model, a few hundred MB; skip it with --no-maest)");
         }
-        // TensorFlow's library, when none is found (stage 15-5b; a checkout has the .venv's, so nothing is said)
+        // TensorFlow's library, when none is found (stage 15-5b)
         if let Err(e) = super::tflib::ensure(&|m| host::log(m)) {
             host::log(&format!("\nCouldn't set up TensorFlow: {e}"));
             return Ok(Done::Code(ExitCode::from(1)));

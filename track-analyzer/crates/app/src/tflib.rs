@@ -1,8 +1,7 @@
 //! TensorFlow's library (docs/RUST.md stage 15-5b): where the binary finds it, and the download `setup` (the Setup
 //! tab's models step) makes when it finds none. Looked for in this order: `TRACK_ANALYZER_TENSORFLOW` (the file),
 //! the models folder's `tensorflow-2.15.0/` (this system's pinned download, library::model_files::tf_source, unpacked
-//! there), then the checkout's .venv wheel (until 15-9; `TRACK_ANALYZER_NO_VENV=1` skips it, as an install has none).
-//! A child of native.rs.
+//! there). A child of native.rs.
 
 use super::*;
 use library::model_files::{self as mf, Pack, TF_FOLDER, TF_VERSION};
@@ -12,24 +11,13 @@ fn models() -> PathBuf {
     host::home().join("models")
 }
 
-/// The checkout's .venv wheel's library, unless TRACK_ANALYZER_NO_VENV=1.
-fn venv_library() -> Option<PathBuf> {
-    if std::env::var_os("TRACK_ANALYZER_NO_VENV").is_some_and(|v| v == "1") {
-        return None;
-    }
-    #[cfg(feature = "tf")]
-    return nets::venv_library(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.venv"));
-    #[cfg(not(feature = "tf"))]
-    None
-}
-
 /// The library the binary opens: TRACK_ANALYZER_TENSORFLOW as given (even when it isn't there: loading says so), else
-/// the data folder's, else the .venv's; None when there's none.
+/// the data folder's; None when there's none.
 pub(crate) fn find() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("TRACK_ANALYZER_TENSORFLOW") {
         return Some(PathBuf::from(p));
     }
-    mf::tf_library(&models()).or_else(venv_library)
+    mf::tf_library(&models())
 }
 
 /// A library is there to open (the Setup tab's "models ready" needs one).

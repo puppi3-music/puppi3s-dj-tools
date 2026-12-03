@@ -156,13 +156,11 @@ impl Lib {
     pub fn command(&self, args: &[&str]) -> Command {
         let mut c = Command::new(app());
         c.args(args).stdin(Stdio::null());
-        for k in ["TRACK_ANALYZER_CONTAINER", "TRACK_ANALYZER_TRAKTOR_CLOSED", "PYTHONUTF8", "DJTA_WHY"] {
+        for k in ["TRACK_ANALYZER_CONTAINER", "TRACK_ANALYZER_TRAKTOR_CLOSED", "PYTHONUTF8"] {
             c.env_remove(k);
         }
         c.env("HOME", &self.home).env("USERPROFILE", &self.home).env("TRACK_ANALYZER_HOME", &self.data)
-            .env("DJTA_STAND_IN", self.tmp.0.join("stand-in.json"))
-            // no Python to hand a command to: a hand-off fails the test
-            .env("TRACK_ANALYZER_PYTHON", self.tmp.0.join("no-python"));
+            .env("DJTA_STAND_IN", self.tmp.0.join("stand-in.json"));
         if cfg!(target_os = "macos") {
             // FFmpeg's dylibs beside the binary (scripts/dsp-rust-mac.sh copies them there; a cargo build keeps
             // the wheel's install names)

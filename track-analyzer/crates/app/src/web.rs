@@ -288,12 +288,10 @@ pub fn failed(e: Error) -> Response<Body> {
         Error::Io(e) => error_json(400, err(format!("{}: {e}", io_type(&e)))),
         Error::Decode(b, off) => error_json(400, err(crate::fail::decode_line(&b, off))),
         Error::Xml(m) => error_json(400, err(format!("ParseError: {m}"))),
-        Error::Unsupported(m) if library::is_gap(&m) => error_json(501, err(m)),
         e @ (Error::Unsupported(_) | Error::Raised(_)) => match crate::fail::said(&e) {
             crate::fail::Said::Line(m) => failed(Error::Py(m)),
             crate::fail::Said::Exit(m) => error_json(409, err(m)),
             crate::fail::Said::Interrupted => error_json(409, err("Stopped.".into())),
-            crate::fail::Said::Gap => error_json(501, err(format!("{e:?}"))),
         },
     }
 }

@@ -1473,7 +1473,7 @@ mod tests {
         assert_eq!(xml_text(&parse_xml(src.as_bytes()).unwrap()), want);
         // what expat refuses (ParseError), and the DOCTYPE this reader leaves out: each a message
         for bad in ["<a>&nope;</a>", "<a b=\"&#0;\"/>", "<!DOCTYPE a><a/>", "<a><!-- x -- y --></a>", "<?xml version=\"1.0\"?><a/><?xml x?>"] {
-            assert!(matches!(parse_xml(bad.as_bytes()), Err(WErr::Unsupported(m)) if !crate::is_gap(&m)), "{bad}");
+            assert!(matches!(parse_xml(bad.as_bytes()), Err(WErr::Unsupported(_))), "{bad}");
         }
     }
 

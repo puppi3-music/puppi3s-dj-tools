@@ -94,19 +94,6 @@ pub const LIBRARY: &str = if cfg!(target_os = "macos") {
     "libtensorflow_cc.so.2"
 };
 
-/// Where a tensorflow wheel installed in the virtual environment `venv` keeps LIBRARY, if it is there.
-pub fn venv_library(venv: &Path) -> Option<PathBuf> {
-    if cfg!(windows) {
-        return Some(venv.join("Lib/site-packages/tensorflow/python").join(LIBRARY)).filter(|p| p.is_file());
-    }
-    let mut libs: Vec<PathBuf> = std::fs::read_dir(venv.join("lib")).ok()?.flatten()
-        .filter(|e| e.file_name().to_string_lossy().starts_with("python"))
-        .map(|e| e.path().join("site-packages/tensorflow").join(LIBRARY))
-        .filter(|p| p.is_file()).collect();
-    libs.sort();
-    libs.pop()
-}
-
 struct Loaded {
     api: Api,
     path: PathBuf,
@@ -149,15 +136,10 @@ fn open(path: &Path) -> Result<libloading::Library, libloading::Error> {
     // (stage 15-5d), and kept for the process:
     // - the VC++ 2015-2022 runtime Google's tensorflow.dll imports, shipped beside the binary (bin/windows-x86_64/),
     //   for computers without Microsoft's redistributable installed;
-    // - python311.dll for tensorflow-intel's .pyd in a virtual environment (a checkout's .venv): the folder its
-    //   pyvenv.cfg names as `home`.
     use libloading::os::windows::{Library, LOAD_WITH_ALTERED_SEARCH_PATH};
     let mut first: Vec<PathBuf> = vec![];
     if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
         first.extend(VC_RUNTIME.iter().map(|n| dir.join(n)));
-    }
-    if path.file_name().is_some_and(|n| n == "_pywrap_tensorflow_internal.pyd") {
-        first.extend(venv_python_dll(path));
     }
     for p in first {
         let name = p.file_name().unwrap_or_default();
@@ -172,18 +154,6 @@ fn open(path: &Path) -> Result<libloading::Library, libloading::Error> {
 
 /// The VC++ 2015-2022 runtime's DLLs that Google's Windows tensorflow.dll imports (read from its PE imports).
 pub const VC_RUNTIME: [&str; 3] = ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"];
-
-/// python311.dll in the folder the virtual environment's pyvenv.cfg names as `home`, for a .pyd at
-/// `<venv>/Lib/site-packages/tensorflow/python/`.
-pub fn venv_python_dll(pyd: &Path) -> Option<PathBuf> {
-    let venv = pyd.ancestors().nth(5)?;
-    let cfg = std::fs::read_to_string(venv.join("pyvenv.cfg")).ok()?;
-    let home = cfg.lines().find_map(|l| {
-        let (k, v) = l.split_once('=')?;
-        (k.trim() == "home").then(|| v.trim().to_string())
-    })?;
-    Some(Path::new(&home).join("python311.dll"))
-}
 
 /// The library `load` opened, if one is.
 pub fn loaded() -> Option<&'static Path> {
@@ -379,17 +349,6 @@ impl Drop for Session {
 mod tests {
     use super::*;
 
-    #[test]
-    fn python_dll_from_pyvenv_cfg() {
-        let venv = std::env::temp_dir().join(format!("nets-venv-{}", std::process::id()));
-        let pyd = venv.join("Lib/site-packages/tensorflow/python/_pywrap_tensorflow_internal.pyd");
-        std::fs::create_dir_all(pyd.parent().unwrap()).unwrap();
-        assert_eq!(venv_python_dll(&pyd), None);
-        std::fs::write(venv.join("pyvenv.cfg"), "home = C:\\Py311 \ninclude-system-site-packages = false\n").unwrap();
-        assert_eq!(venv_python_dll(&pyd), Some(Path::new("C:\\Py311").join("python311.dll")));
-        std::fs::remove_dir_all(&venv).unwrap();
-    }
-
     // A GraphDef written out by hand (protobuf): x and y float32 placeholders, sq = Square(x), sum = AddV2(x, y).
     fn field(n: u32, bytes: &[u8]) -> Vec<u8> {
         let mut out = vec![(n << 3 | 2) as u8];
@@ -415,11 +374,10 @@ mod tests {
         field(1, &n)
     }
 
-    // the TensorFlow library: TRACK_ANALYZER_TENSORFLOW, else the checkout's .venv
+    // the TensorFlow library: TRACK_ANALYZER_TENSORFLOW (setup downloads one into the data folder's models/)
     fn tf() {
         let lib = std::env::var_os("TRACK_ANALYZER_TENSORFLOW").map(PathBuf::from)
-            .or_else(|| venv_library(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.venv")))
-            .expect("no TensorFlow library: set TRACK_ANALYZER_TENSORFLOW or install the .venv");
+            .expect("no TensorFlow library: set TRACK_ANALYZER_TENSORFLOW (setup downloads it)");
         load(&lib).unwrap();
     }
 

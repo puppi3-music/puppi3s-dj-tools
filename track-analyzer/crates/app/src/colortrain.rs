@@ -411,7 +411,7 @@ pub(super) fn run(ns: &Namespace, nml: Option<&str>, use_: Option<&str>, note: &
                 }
             }
             #[cfg(not(feature = "tf"))]
-            None => return gap("a build without TF"),
+            None => return not_built("TensorFlow"),
         };
         let emb = match got {
             Ok(e) => e,

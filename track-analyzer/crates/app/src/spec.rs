@@ -1,5 +1,5 @@
-//! The commands and options of the CLI. Edited by hand since docs/RUST.md stage 15-6 (scripts/gen_cli_spec.py wrote
-//! it from cli.py's parser before; until stage 15-9 removes cli.py it only reports where the two differ).
+//! The commands and options of the CLI: its source, edited by hand since docs/RUST.md stage 15-6 (before that
+//! scripts/gen_cli_spec.py wrote it from the Python app's cli.py).
 
 use crate::argparse::{Arg, Nargs, Parser, Ty};
 use store::pyjson::Json;

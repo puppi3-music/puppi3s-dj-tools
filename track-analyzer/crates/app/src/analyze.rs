@@ -38,7 +38,7 @@ pub fn use_maest() -> bool {
 
 
 /// The TensorFlow 2.15 C library, opened once (stage 15-5a), found by tflib::find (15-5b: TRACK_ANALYZER_TENSORFLOW,
-/// the data folder's download, the checkout's .venv wheel until 15-9).
+/// the data folder's download).
 fn tensorflow() -> Result<(), String> {
     if nets::loaded().is_some() {
         return Ok(());
