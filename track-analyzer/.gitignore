@@ -2,7 +2,6 @@
 .venv/
 __pycache__/
 *.pyc
-.pytest_cache/
 
 # Output you saved from runs (keep it in logs/)
 logs/*
@@ -33,3 +32,6 @@ docs/puppi3-icon-1024.png
 
 # Stage 15-8: the real-data goldens (dsp/check_native.py NATIVE_GOLDEN_SAVE=1), never committed
 /goldens-local/
+
+# uv sync of the 2.0 shim (pyproject.toml) writes one; the shim has no dependencies to lock
+/uv.lock

@@ -5,6 +5,5 @@ track-analyzer/dsp/src/mid_qual_coeffs.rs
 track-analyzer/dsp/src/fft4096.rs
 *.lock
 track-analyzer/docs/img/
-track-analyzer/src/dj_track_analyzer/starter/
 track-analyzer/resources/starter/
 track-analyzer/docs/GUIDE.html
