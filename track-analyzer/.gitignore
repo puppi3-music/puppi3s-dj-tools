@@ -8,6 +8,8 @@ __pycache__/
 logs/*
 !logs/.gitkeep
 *.txt
+# Licence texts ship in the zip (licenses/ffmpeg/README.md lists them)
+!licenses/**/*.txt
 *.csv
 *.log
 
@@ -21,10 +23,10 @@ CLAUDE.local.md
 docs/puppi3-icon-1024.png
 
 # Databases, models, caches and backups (TRACK_ANALYZER_HOME default)
-data/
+/data/
 
 # Docker data (compose.yaml, TRACK_ANALYZER_DATA default)
-data-docker/
+/data-docker/
 
 # Rust build output (the workspace in Cargo.toml)
 /target/
