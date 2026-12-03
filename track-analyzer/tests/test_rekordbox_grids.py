@@ -115,7 +115,7 @@ def test_grid_fix_page_side_for_rekordbox(rb, monkeypatch):
     monkeypatch.setattr(library, "running_state", lambda: True)
     out = web.write_grids(dry_run=True)
     assert out["traktor_running"] is True and out["tracks"] == 1 and out["tempo_changes"] == [Path(p2).name]
-    js = (Path(web.__file__).parent / "web/js/tracks.js").read_text(encoding="utf-8")
+    js = (web.PAGE.parent / "js/tracks.js").read_text(encoding="utf-8")
     assert "Writing grid fixes isn't available for Rekordbox" not in js  # the button is on for Rekordbox
 
 

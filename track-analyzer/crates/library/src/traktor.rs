@@ -1022,4 +1022,58 @@ mod tests {
         assert_eq!(set_entry_stamp("<ENTRY MODIFIED_DATE=\"1\" MODIFIED_TIME=\"2\" A=\"b\"></ENTRY>", None).unwrap(),
                    "<ENTRY A=\"b\"></ENTRY>");
     }
+
+    #[test]
+    fn track_meta_fields() {
+        // tests/test_rekordbox.py's test_traktor_track_meta: every optional field, dates as YYYY-MM-DD
+        let d = std::env::temp_dir().join(format!("tk-meta-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let nml = d.join("collection.nml");
+        std::fs::write(&nml, "<?xml version=\"1.0\" encoding=\"UTF-8\"?><NML VERSION=\"19\"><COLLECTION ENTRIES=\"1\">\
+            <ENTRY TITLE=\"T\" ARTIST=\"A\"><LOCATION DIR=\"/:m/:\" FILE=\"a.mp3\" VOLUME=\"\" />\
+            <ALBUM TRACK=\"2\" TITLE=\"Rel\" /><INFO BITRATE=\"320000\" GENRE=\"Techno\" LABEL=\"Lab\" COMMENT=\"c1\" \
+            RATING=\"c2\" PLAYCOUNT=\"26\" RANKING=\"204\" IMPORT_DATE=\"2025/8/16\" LAST_PLAYED=\"2026/11/3\" \
+            RELEASE_DATE=\"2025/1/1\" FILESIZE=\"2048\" /></ENTRY></COLLECTION></NML>").unwrap();
+        let m = track_meta(&nml).unwrap();
+        let _ = std::fs::remove_dir_all(&d);
+        let s = |v: &str| Val::Str(v.into());
+        let mut want = vec![("artist", s("A")), ("title", s("T")), ("album", s("Rel")), ("track_no", Val::Float(2.0)),
+                            ("genre", s("Techno")), ("label", s("Lab")), ("comment", s("c1")), ("comment2", s("c2")),
+                            ("rating", Val::Int(4)), ("plays", Val::Float(26.0)), ("last_played", s("2026-11-03")),
+                            ("added", s("2025-08-16")), ("released", s("2025-01-01")), ("bitrate", Val::Float(320.0)),
+                            ("size_mb", Val::Float(2.0))];
+        want.sort_by(|a, b| a.0.cmp(b.0));
+        assert!(!m.is_empty());
+        for (_, v) in m {
+            let mut v = v;
+            v.sort_by(|a, b| a.0.cmp(b.0));
+            assert_eq!(v, want);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests_paths {
+    //! tests/test_paths.py's windows_location and mac_location_unchanged (docs/RUST-tests.md, 15-7e2).
+    use super::*;
+
+    fn loc(kv: &[(&str, &str)]) -> Attrs {
+        kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    /// As Windows Traktor Pro 4 writes them (seen 2026-11-02).
+    #[test]
+    fn windows_location() {
+        let l = loc(&[("DIR", "/:Users/:me/:Music/:Traktor/:Tracks/:Beatport/:"), ("FILE", "Café - Été & Co.mp3"),
+                      ("VOLUME", "C:"), ("VOLUMEID", "f21b7ddb")]);
+        assert_eq!(location_paths(&l), ["C:\\Users\\me\\Music\\Traktor\\Tracks\\Beatport\\Café - Été & Co.mp3"]);
+    }
+
+    #[test]
+    fn mac_location_unchanged() {
+        let l = loc(&[("DIR", "/:Users/:me/:Music/:"), ("FILE", "x.mp3"), ("VOLUME", "Macintosh HD")]);
+        assert_eq!(location_paths(&l), ["/Users/me/Music/x.mp3", "/Volumes/Macintosh HD/Users/me/Music/x.mp3"]);
+        let l = loc(&[("DIR", "/:DJ/:"), ("FILE", "x.mp3"), ("VOLUME", "USB")]);
+        assert_eq!(location_paths(&l), ["/DJ/x.mp3", "/Volumes/USB/DJ/x.mp3"]);
+    }
 }

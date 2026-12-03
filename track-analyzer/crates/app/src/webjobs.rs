@@ -386,7 +386,12 @@ fn launch(r: &mut Runner, action: &str, label: String, args: Vec<String>, dry_ru
 
 /// jobs._read_err: log lines; a line that ends in a carriage return (curl's download meter) is shown as `live` until
 /// replaced; the marked line is the job's error; [n/total] lines and analyze_file's stages are its progress.
-fn read_err(job: &Mutex<Job>, mut err: impl Read) {
+/// On Windows "\r\n" (its line end, from a tool such as winget) is a plain line end.
+fn read_err(job: &Mutex<Job>, err: impl Read) {
+    read_err_as(job, err, cfg!(windows));
+}
+
+fn read_err_as(job: &Mutex<Job>, mut err: impl Read, windows: bool) {
     let mut buf: Vec<u8> = vec![];
     let mut after_cr = false;
     let mut chunk = vec![0u8; 65536];
@@ -397,9 +402,17 @@ fn read_err(job: &Mutex<Job>, mut err: impl Read) {
         };
         buf.extend_from_slice(&chunk[..n]);
         while let Some(i) = buf.iter().position(|&b| b == b'\r' || b == b'\n') {
-            let cr = buf[i] == b'\r';
+            let mut end = i + 1;
+            if windows && buf[i] == b'\r' {
+                match buf.get(i + 1) {
+                    None => break, // maybe the "\r" of a "\r\n" whose "\n" comes in the next read
+                    Some(b'\n') => end = i + 2,
+                    Some(_) => {}
+                }
+            }
+            let cr = end == i + 1 && buf[i] == b'\r';
             let line = String::from_utf8_lossy(&buf[..i]).into_owned();
-            buf.drain(..=i);
+            buf.drain(..end);
             take_line(&mut lock(job), line, cr, after_cr);
             after_cr = cr;
         }
@@ -724,19 +737,18 @@ pub(crate) fn app_dir() -> PathBuf {
 
 /// update.installed_commit(): the commit a dev build was made from (its COMMIT file).
 pub(crate) fn installed_commit() -> Option<String> {
-    let t = std::fs::read(app_dir().join("COMMIT")).ok()?;
+    installed_commit_at(&app_dir())
+}
+
+pub(crate) fn installed_commit_at(app: &Path) -> Option<String> {
+    let t = std::fs::read(app.join("COMMIT")).ok()?;
     let sha = String::from_utf8(t).ok()?.trim().to_lowercase();
     (sha.len() >= 7 && sha.len() <= 40 && sha.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))).then_some(sha)
 }
 
 /// update.installed_version().
 pub(crate) fn installed_version() -> Result<String, Error> {
-    static V: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r#"(?m)^version\s*=\s*"([^"]+)""#).unwrap());
-    let text = super::appcmds::read_text(&app_dir().join("pyproject.toml"))?;
-    match V.captures(&text) {
-        Some(m) => Ok(m[1].to_string()),
-        None => tk::exit("Can't tell which version this is: pyproject.toml has no version."),
-    }
+    super::appcmds::version_at(&app_dir())
 }
 
 /// shutil.which(name).
@@ -754,16 +766,19 @@ pub(crate) fn which(name: &str) -> Option<PathBuf> {
 
 /// update.install_kind(): 'git' (a clone) or 'zip' (a release zip, unpacked).
 pub(crate) fn install_kind() -> &'static str {
-    let app = app_dir();
-    if [Some(app.as_path()), app.parent()].into_iter().flatten().any(|d| d.join(".git").exists()) && which("git").is_some() {
+    install_kind_at(&app_dir())
+}
+
+fn install_kind_at(app: &Path) -> &'static str {
+    if [Some(app), app.parent()].into_iter().flatten().any(|d| d.join(".git").exists()) && which("git").is_some() {
         return "git";
     }
     "zip"
 }
 
 /// update._git(app, *args, check=False): its output, stripped; never asking for a password.
-fn git(args: &[&str]) -> String {
-    let out = std::process::Command::new("git").arg("-C").arg(app_dir()).args(args)
+fn git(app: &Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git").arg("-C").arg(app).args(args)
         .env("GIT_TERMINAL_PROMPT", "0").env("GIT_ASKPASS", "").env("SSH_ASKPASS", "")
         .env("GIT_SSH_COMMAND", std::env::var("GIT_SSH_COMMAND").unwrap_or_else(|_| "ssh -o BatchMode=yes".into()))
         .stdin(std::process::Stdio::null()).output();
@@ -771,13 +786,13 @@ fn git(args: &[&str]) -> String {
 }
 
 /// update._git_blocker(app): why `git pull` isn't safe here, or None.
-pub(crate) fn git_blocker() -> Option<String> {
-    let branch = git(&["rev-parse", "--abbrev-ref", "HEAD"]);
+pub(crate) fn git_blocker_at(app: &Path) -> Option<String> {
+    let branch = git(app, &["rev-parse", "--abbrev-ref", "HEAD"]);
     if branch != "main" {
         return Some(format!("This clone is on branch {}, not main: switch to main (or pull) yourself.",
                             if branch.is_empty() { "?" } else { &branch }));
     }
-    if !git(&["status", "--porcelain", "--untracked-files=no"]).is_empty() {
+    if !git(app, &["status", "--porcelain", "--untracked-files=no"]).is_empty() {
         return Some("This clone has changes of its own: commit or stash them, then update (or git pull yourself).".into());
     }
     None
@@ -878,11 +893,16 @@ pub(crate) fn jstr(v: &Json, k: &str) -> String {
 
 /// update.releases(dev): the app's releases (tags v…), newest first; with `dev`, the dev build at the end.
 pub(crate) fn releases(dev: bool) -> Result<Vec<Json>, Error> {
+    releases_with(dev, releases_json)
+}
+
+/// releases with GitHub's answer for a repo from `get` (update._get).
+fn releases_with(dev: bool, get: impl Fn(&str) -> Result<Vec<u8>, Error>) -> Result<Vec<Json>, Error> {
     static TAG: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^v\d+(\.\d+)*$").unwrap());
     let mut last: Option<Error> = None;
     let mut data = None;
     for repo in REPOS {
-        let got = releases_json(repo).and_then(|b| {
+        let got = get(repo).and_then(|b| {
             let t = String::from_utf8(b).map_err(|e| Error::Py(format!("ValueError: {e}")))?;
             let v = pyjson::loads(&t).map_err(|e| Error::Py(format!("ValueError: {e}")))?;
             match v {
@@ -949,10 +969,15 @@ fn label_of(r: &Json) -> Json {
 /// update.check(): what's installed, the newest release, whether it's newer, its notes, and whether this install can
 /// update itself (or why not).
 pub(crate) fn check() -> J {
-    let (now, commit, kind, chan) = (installed_version()?, installed_commit(), install_kind(), channel()?);
+    check_at(&app_dir(), channel, releases)
+}
+
+/// update.check(app, rel, chan): `chan` and the releases `rel` (dev: with the dev build) asked for as check() does.
+fn check_at(app: &Path, chan: impl FnOnce() -> Result<String, Error>, rel: impl FnOnce(bool) -> Result<Vec<Json>, Error>) -> J {
+    let (now, commit, kind, chan) = (super::appcmds::version_at(app)?, installed_commit_at(app), install_kind_at(app), chan()?);
     let mut st: Vec<(String, Json)> = vec![("installed".into(), s(&now)), ("commit".into(), opt_s(commit.clone())),
         ("channel".into(), s(&chan)), ("kind".into(), s(kind)), ("checked".into(), s(crate::web::local_now())), ("page".into(), s(page()))];
-    let rel = releases(chan == "dev")?;
+    let rel = rel(chan == "dev")?;
     if rel.is_empty() {
         st.push(("latest".into(), Json::Null));
         st.push(("newer".into(), Json::Bool(false)));
@@ -966,7 +991,7 @@ pub(crate) fn check() -> J {
                ("notes".into(), Json::List(shown.iter().map(|r| obj(vec![("version", label_of(r)),
                    ("notes", field(r, "notes").cloned().unwrap_or(Json::Null)), ("url", field(r, "url").cloned().unwrap_or(Json::Null))])).collect()))]);
     let why: Option<String> = match kind {
-        "git" => git_blocker(),
+        "git" => git_blocker_at(app),
         _ => target.as_ref().filter(|t| !field(t, "zip").is_some_and(Json::truthy))
             .map(|t| format!("Release {} has no zip to install.", jstr(t, "tag"))),
     };
@@ -977,8 +1002,12 @@ pub(crate) fn check() -> J {
 
 /// update.steps_between(old, new): the AFTER steps of every release after `old` up to `new`, in STEPS' order.
 pub(crate) fn steps_between(old: &str, new: &str) -> Vec<&'static str> {
+    steps_in(&AFTER, old, new)
+}
+
+fn steps_in(after: &[(&str, &[&str])], old: &str, new: &str) -> Vec<&'static str> {
     let (o, n) = (version_key(old), version_key(new));
-    let want: Vec<&str> = AFTER.iter().filter(|(v, _)| o < version_key(v) && version_key(v) <= n).flat_map(|(_, ss)| ss.iter().copied()).collect();
+    let want: Vec<&str> = after.iter().filter(|(v, _)| o < version_key(v) && version_key(v) <= n).flat_map(|(_, ss)| ss.iter().copied()).collect();
     STEPS.iter().map(|x| x.0).filter(|k| want.contains(k)).collect()
 }
 
@@ -1201,6 +1230,35 @@ mod tests {
         assert_eq!(pyjson::dumps(&j.progress), r#"{"done": 3, "total": 17, "eta": null, "what": "what"}"#);
     }
 
+    fn read_as(chunks: &[&[u8]], windows: bool) -> Job {
+        let j = Mutex::new(job());
+        read_err_as(&j, Chunks(chunks.iter().map(|c| c.to_vec()).collect()), windows);
+        j.into_inner().unwrap()
+    }
+
+    /// A reader that hands out one chunk per read, as a pipe does.
+    struct Chunks(VecDeque<Vec<u8>>);
+
+    impl Read for Chunks {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            let Some(c) = self.0.pop_front() else { return Ok(0) };
+            b[..c.len()].copy_from_slice(&c);
+            Ok(c.len())
+        }
+    }
+
+    /// test_jobs.py's log_lines_with_windows_line_ends and log_meter_on_mac_and_linux.
+    #[test]
+    fn log_lines_with_windows_line_ends() {
+        // "\r\n" split across two reads; a meter's "\r" updates; the meter's last value ends in "\r\n"
+        let j = read_as(&[b"ready\r\n", b"one\r", b"\ntwo\r\n", b"10%\r50%\r100%\r\n", b"last"], true);
+        assert_eq!(j.lines, ["ready", "one", "two", "100%", "last"]);
+        assert_eq!(j.live, None);
+        let j = read_as(&[b"start\n", b"10%\r50%\r", b"100%\r", b"\ndone\n"], false);
+        assert_eq!(j.lines, ["start", "done"]);
+        assert_eq!(j.live, None);
+    }
+
     #[test]
     fn versions_and_steps_as_update_py() {
         assert!(version_key("v1.10.2") > version_key("1.9"));
@@ -1208,5 +1266,155 @@ mod tests {
         assert_eq!(steps_between("1.2.0", "1.4.1"), ["regenre"]);
         assert!(steps_between("1.4.1", "1.5.0").is_empty());
         assert_eq!(shlex_split("uv run x 'a b' 'it'\"'\"'s'"), ["uv", "run", "x", "a b", "it's"]);
+    }
+
+    // ---- test_update.py ----
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("djta-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn j(t: &str) -> Json {
+        pyjson::loads(t).unwrap()
+    }
+
+    /// No user Docker image any more (RUST.md 14-6e): a container is an unpacked copy like a zip's.
+    #[test]
+    fn a_container_updates_like_any_other_install() {
+        let d = tmp("kind");
+        assert_eq!(install_kind_at(&d), "zip");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn versions_compare_as_numbers() {
+        assert!(version_key("v1.10.0") > version_key("1.9.3") && version_key("1.9.3") > version_key("1.9"));
+        assert_eq!(version_key("v1.1"), version_key("1.1.0")); // a short tag isn't "older" than its own version
+        assert!(!super::super::appcmds::version_at(&host::project()).unwrap().is_empty()); // the real pyproject.toml has one
+        assert_eq!(version_key("dev"), [0, 0, 0]);
+        assert_eq!(version_key("1.3.1-dev-abc1234"), [1, 3, 1]);
+    }
+
+    #[test]
+    fn steps_after_an_update_cover_every_skipped_release() {
+        let after: [(&str, &[&str]); 3] = [("1.0.2", &["regenre"]), ("1.1.0", &["train", "regenre"]), ("2.0.0", &["rescan"])];
+        assert_eq!(steps_in(&after, "1.0.1", "1.1.0"), ["regenre", "train"]);
+        assert_eq!(steps_in(&after, "1.0.2", "1.1.0"), ["regenre", "train"]);
+        assert!(steps_in(&after, "1.1.0", "1.9.0").is_empty());
+    }
+
+    #[test]
+    fn restart_code_is_the_launchers() {
+        assert_eq!(RESTART_CODE, 75); // tests/update.rs's launchers_restart_after_an_update reads it there
+    }
+
+    #[test]
+    fn every_after_step_has_a_label() {
+        assert!(AFTER.iter().flat_map(|(_, ss)| ss.iter()).all(|k| STEPS.iter().any(|x| x.0 == *k)));
+    }
+
+    const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const SHA2: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    /// test_update.py's _gh: a release as GitHub lists it.
+    fn gh(tag: &str, prerelease: bool, body: &str, target: &str, asset: &str) -> String {
+        format!(r#"{{"tag_name": {}, "prerelease": {prerelease}, "body": {}, "target_commitish": "{target}",
+                   "assets": [{{"name": "{asset}", "browser_download_url": "https://x/{asset}", "digest": "sha256:00"}}]}}"#,
+                pyjson::dumps(&s(tag)), pyjson::dumps(&s(body)))
+    }
+
+    /// test_update.py's _rel: a release as releases() gives it (dev: the dev build of `commit`).
+    fn rel(version: &str, dev: bool, commit: &str) -> Json {
+        let zip = r#"{"name": "x.zip", "url": "", "size": 1, "sha256": null}"#;
+        if dev {
+            return j(&format!(r#"{{"version": "{version}", "label": "dev {}", "tag": "dev", "notes": "", "url": "", "published": "",
+                                  "zip": {zip}, "dev": true, "commit": "{commit}"}}"#, &commit[..7]));
+        }
+        j(&format!(r#"{{"version": "{version}", "label": "{version}", "tag": "v{version}", "notes": "", "url": "", "published": "", "zip": {zip}}}"#))
+    }
+
+    /// GitHub's answers (the repos asked for, in order, and RELEASES_PAGE after) in one test: RELEASES_PAGE is shared.
+    #[test]
+    fn releases_as_github_lists_them() {
+        // an error message is an error
+        let e = releases_with(false, |_| Ok(br#"{"message": "API rate limit exceeded"}"#.to_vec())).unwrap_err();
+        assert!(format!("{e:?}").contains("rate limit"), "{e:?}");
+        // the old name first, then the renamed repo
+        let asked = std::cell::RefCell::new(vec![]);
+        let got = releases_with(false, |repo| {
+            asked.borrow_mut().push(repo.to_string());
+            if repo == REPOS[0] {
+                return Err(Error::Py("OSError: couldn't reach GitHub (HTTP Error 404: Not Found)".into()));
+            }
+            Ok(br#"[{"tag_name": "v9.0.0", "assets": []}]"#.to_vec())
+        }).unwrap();
+        assert_eq!(got.iter().map(|r| jstr(r, "version")).collect::<Vec<_>>(), ["9.0.0"]);
+        assert_eq!(*asked.borrow(), REPOS);
+        assert_eq!(page(), format!("https://github.com/{}/releases", REPOS[1]));
+        // ... and stopping at the old name when it answers
+        asked.borrow_mut().clear();
+        let got = releases_with(false, |repo| {
+            asked.borrow_mut().push(repo.to_string());
+            Ok(b"[]".to_vec())
+        }).unwrap();
+        assert!(got.is_empty() && *asked.borrow() == [REPOS[0]]);
+        assert_eq!(page(), format!("https://github.com/{}/releases", REPOS[0]));
+        // the dev build is read only on the dev channel
+        let dev = gh("dev", true, &format!("Dev build from main.\n\nCommit: {SHA}\nBased on: v1.3.1 (changes since v1.3.1)\n"), SHA,
+                     "puppi3s-track-analyzer-dev.zip");
+        let list = format!("[{dev}, {}, {}, {}]", gh("v1.3.1", false, "", "main", "x.zip"), gh("v1.4.0-rc", true, "", "main", "x.zip"),
+                           gh("dsp-v0.5.0", false, "", "main", "x.zip"));
+        let get = |_: &str| Ok(list.clone().into_bytes());
+        assert_eq!(releases_with(false, get).unwrap().iter().map(|r| jstr(r, "version")).collect::<Vec<_>>(), ["1.3.1"]);
+        let r = releases_with(true, get).unwrap();
+        assert_eq!(r.iter().map(|r| jstr(r, "tag")).collect::<Vec<_>>(), ["v1.3.1", "dev"]);
+        assert_eq!((jstr(&r[1], "version"), jstr(&r[1], "commit"), jstr(&r[1], "label")), ("1.3.1".into(), SHA.into(), "dev aaaaaaa".into()));
+        assert_eq!(field(&r[1], "dev"), Some(&Json::Bool(true)));
+        assert_eq!(jstr(field(&r[1], "zip").unwrap(), "name"), "puppi3s-track-analyzer-dev.zip");
+        // a dev build without a commit isn't offered
+        let none = format!("[{}]", gh("dev", true, "no commit", "main", "x.zip"));
+        assert!(releases_with(true, |_| Ok(none.clone().into_bytes())).unwrap().is_empty());
+    }
+
+    #[test]
+    fn which_release_each_channel_installs() {
+        let stable = |v: &str| rel(v, false, "");
+        let dev = |v: &str, c: &str| rel(v, true, c);
+        let cases: Vec<(&str, Option<&str>, &str, Vec<Json>, Option<&str>)> = vec![
+            ("1.3.1", None, "stable", vec![stable("1.3.1"), dev("1.3.1", SHA)], None), // stable ignores dev
+            ("1.3.1", None, "dev", vec![stable("1.3.1"), dev("1.3.1", SHA)], Some("dev")), // stable install → dev
+            ("1.3.1", Some(SHA), "dev", vec![stable("1.3.1"), dev("1.3.1", SHA)], None), // already this build
+            ("1.3.1", Some(SHA), "dev", vec![stable("1.3.1"), dev("1.3.1", SHA2)], Some("dev")), // a newer build
+            ("1.3.1", Some(SHA), "stable", vec![stable("1.3.1"), dev("1.3.1", SHA2)], None), // back to stable: no downgrade
+            ("1.3.1", Some(SHA), "stable", vec![stable("1.3.2"), stable("1.3.1")], Some("1.3.2")), // … until the next release
+            ("1.3.1", Some(SHA), "dev", vec![stable("1.3.2"), dev("1.3.1", SHA2)], Some("1.3.2")), // dev build older than a release
+            ("1.3.2", None, "dev", vec![stable("1.3.2"), dev("1.3.1", SHA2)], None), // never an older dev build
+            ("1.3.1", None, "dev", vec![stable("1.3.1")], None), // no dev build out
+        ];
+        for (now, commit, chan, rel, want) in cases {
+            let (target, shown) = pick(&rel, now, commit, chan);
+            let got = target.as_ref().map(|t| if field(t, "dev").is_some_and(Json::truthy) { "dev".to_string() } else { jstr(t, "version") });
+            assert_eq!(got.as_deref(), want, "{now} {commit:?} {chan}");
+            match target {
+                Some(t) => assert!(shown.contains(&t)),
+                None => assert!(shown.is_empty()),
+            }
+        }
+    }
+
+    #[test]
+    fn check_and_update_use_the_channel() {
+        let app = tmp("check");
+        std::fs::write(app.join("pyproject.toml"), "name = \"x\"\nversion = \"1.0.1\"\n").unwrap();
+        let rels = vec![rel("1.0.1", false, ""), rel("1.0.1", true, SHA)];
+        let st = check_at(&app, || Ok("dev".into()), |dev| { assert!(dev); Ok(rels.clone()) }).unwrap();
+        assert!(field(&st, "newer").unwrap().truthy() && field(field(&st, "target").unwrap(), "dev").unwrap().truthy());
+        assert_eq!((jstr(&st, "latest"), jstr(&st, "channel"), jstr(&st, "kind")), ("dev aaaaaaa".into(), "dev".into(), "zip".into()));
+        let st = check_at(&app, || Ok("stable".into()), |dev| { assert!(!dev); Ok(rels.clone()) }).unwrap();
+        assert!(!field(&st, "newer").unwrap().truthy());
+        let _ = std::fs::remove_dir_all(&app);
     }
 }

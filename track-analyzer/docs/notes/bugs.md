@@ -460,3 +460,16 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
   with no paths (or an empty collection.db file) raised "no such table: tracks", where Python's query per path never
   ran. Both return early with no paths. Test: mixes.rs `no_tracks_table_read_only_when_asked`; found by CI
   (tests/test_tracklist_check.py after another test left an empty collection.db in the shared test home).
+- **The release zip's binary looked for its files on the build machine (Rust only)**: `host::project()` and the
+  default data folder were `CARGO_MANIFEST_DIR/../..`, fixed when the binary was compiled, so a binary from CI found
+  the page, the starters and `data/` only in the CI runner's checkout. Since stage 15-6 the app folder is found from
+  the running binary (`host::app_of`: the nearest of its 3 parent folders with `resources/dj_genres.json`), the
+  build folder only as the fallback for test binaries. Never use a compile-time path for something the app ships.
+  Test: host.rs `the_app_folder_is_found_from_the_binary`.
+- **The Tracks tab failed with "no such table: genre_keep" on a library only the binary had scanned (Rust only)**:
+  Python's `held()` opens the normal library's database through `_hold_db`, which makes the `genre_keep` and
+  `color_keep` tables first; the page's track list (`webread::tracks`, the colours of a tempo view) and the scan's
+  held genres (`scanhost`'s `held_genre`) read them on a plain connection, so with no Python scan ever run the page
+  answered 500 and a second scan stopped. They read through `hold_db()` now (the normal library's database, as
+  Python's `NATIVE_DB`, also while a view is loaded). Test: crates/app/tests/names.rs (the first test through the
+  page on a library scanned by the binary, stage 15-7).

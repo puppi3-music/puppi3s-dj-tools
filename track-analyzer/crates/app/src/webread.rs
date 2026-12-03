@@ -219,8 +219,10 @@ fn view_colours(view: &mut Con) -> Result<HashMap<String, String>, Error> {
             yours.insert(p.clone(), c.clone());
         }
     }
-    let held: std::collections::HashSet<String> = colledit::held(&mut native, "colour")?.into_iter()
+    let mut hc = hold_db()?; // collection.held("colour"): the normal library's table, made if not there yet
+    let held: std::collections::HashSet<String> = colledit::held(&mut hc, "colour")?.into_iter()
         .filter_map(|v| if let Value::Text(p) = v { Some(p) } else { None }).collect();
+    hc.commit().map_err(sql)?;
     drop(native);
     let mut out = HashMap::new();
     for r in view.query("SELECT path, color_position, native_color_position FROM tracks", &[]).map_err(sql)? {
@@ -980,9 +982,14 @@ fn dj_meta() -> Result<HashMap<String, Json>, Error> {
 
 /// rekordbox.track_meta(): {file path: Rekordbox's browser fields} with library.META_FIELDS' names, empty ones left out.
 fn rb_meta() -> Result<HashMap<String, Json>, Error> {
-    use library::rekordbox::Val;
     let path = rbsync::find(None)?;
     let rows = library::rekordbox::meta_rows(&path).map_err(|m| Error::Py(format!("ValueError: {m}")))?;
+    rb_meta_of(&rows)
+}
+
+/// rb_meta's fields from master.db's rows.
+fn rb_meta_of(rows: &[library::rekordbox::Row]) -> Result<HashMap<String, Json>, Error> {
+    use library::rekordbox::Val;
     let pyval = |v: &Val| -> Result<Json, Error> {
         Ok(match v {
             Val::Null => Json::Null,
@@ -1012,7 +1019,7 @@ fn rb_meta() -> Result<HashMap<String, Json>, Error> {
     };
     let or_none = |x: Option<f64>| x.filter(|v| *v != 0.0);
     let mut out: HashMap<String, Json> = HashMap::new();
-    for r in &rows {
+    for r in rows {
         let get = |k: &str| r.iter().find(|x| x.0 == k).map(|x| &x.1).unwrap_or(&Val::Null);
         let p = match get("path") { Val::Text(p) => p.clone(), v if !v.truthy() => continue, _ => return bad_value() };
         if p.is_empty() {
@@ -1343,8 +1350,12 @@ pub fn tracks(_: &Ctx, q: &Query) -> J {
     unbiased_colours(&mut rows)?;
     let mut con = db()?;
     let set = |v: Vec<Value>| -> std::collections::HashSet<String> { v.into_iter().filter_map(|x| if let Value::Text(p) = x { Some(p) } else { None }).collect() };
-    let genre_held = set(colledit::held(&mut con, "genre")?);
-    let colour_held = set(colledit::held(&mut con, "colour")?);
+    // collection.held(): the normal library's tables (also while a tempo view is in use), made if not there yet; a
+    // library scanned by the binary had none, and the Tracks tab failed (docs/notes/bugs.md)
+    let mut hc = hold_db()?;
+    let genre_held = set(colledit::held(&mut hc, "genre")?);
+    let colour_held = set(colledit::held(&mut hc, "colour")?);
+    hc.commit().map_err(sql)?;
     colledit::manual_table(&mut con)?;
     let by_hand: HashMap<String, Json> = edit_manual(&mut con)?.into_iter().map(|(p, f)| (p, Json::Object(f))).collect();
     drop(con);
@@ -1745,10 +1756,16 @@ pub(super) fn saved_samples(path: &str) -> Result<Vec<Json>, Error> {
 
 /// jobs.app_label(action, label): a job's name with the chosen DJ app in it ("Hype into Rekordbox's Comment").
 pub(super) fn action_label(action: &str, label: &str) -> Result<String, Error> {
-    let app_name = dj_name()?;
+    label_with(action, label, dj_name()?, &|| read_state(&host::home().join(tk::TEMPO_STATE)))
+}
+
+/// [`action_label`] with the chosen app's name and `view` reading the tempo view's state (asked for tempo_native
+/// only), which tests give their own as Python's monkeypatched library.app.
+fn label_with(action: &str, label: &str, app_name: &'static str, view: &dyn Fn() -> Result<Option<Json>, Error>)
+              -> Result<String, Error> {
     Ok(match action {
         "tempo_native" => {  // the app holding the view, which may not be the one chosen now
-            let st = read_state(&host::home().join(tk::TEMPO_STATE))?;
+            let st = view()?;
             label.replace("Traktor", if truthy_opt(&st) { app_label(jfield(&st, "app")) } else { app_name })
         }
         // the chosen app first: the other's name may be "Traktor" too (sync.other_name)
@@ -1979,6 +1996,19 @@ fn rb_files(db: &str) -> Result<std::collections::HashSet<String>, Error> {
     Ok(out)
 }
 
+/// jobs._installer(tool): the Setup tab's install button for a missing tool, None where the page shows the command.
+fn installer(t: &str, brew: bool, winget: bool) -> Json {
+    if brew {
+        s("Install with Homebrew")
+    } else if cfg!(windows) && t == "rubberband" {
+        s("Install")
+    } else if cfg!(windows) && winget {
+        s("Install with winget")
+    } else {
+        Json::Null
+    }
+}
+
 /// web.setup_status(): jobs.setup_status with the page's Browse… check.
 pub fn setup(_: &Ctx, _: &Query) -> J {
     let _l = lib_lock();
@@ -2014,17 +2044,7 @@ pub fn setup(_: &Ctx, _: &Query) -> J {
     let container = std::env::var("TRACK_ANALYZER_CONTAINER").as_deref() == Ok("1");
     st.push(("install_hint".into(), obj(tools.iter().map(|t| (*t, s(library::clipcore::install_hint(t)))).collect())));
     let winget = if cfg!(windows) { tool("winget") } else { None };
-    let installer = |t: &str| -> Json {
-        if brew.is_some() {
-            s("Install with Homebrew")
-        } else if cfg!(windows) && t == "rubberband" {
-            s("Install")
-        } else if cfg!(windows) && winget.is_some() {
-            s("Install with winget")
-        } else {
-            Json::Null
-        }
-    };
+    let installer = |t: &str| installer(t, brew.is_some(), winget.is_some());
     st.push(("install".into(), obj(tools.iter().map(|t| (*t, installer(t))).collect())));
 
     say("reading Traktor's collection");
@@ -2118,14 +2138,14 @@ pub fn setup(_: &Ctx, _: &Query) -> J {
     };
     // the model's file stamped before mode_status loads it (a 1.x .joblib then gets its .json)
     let own_c = bundle::saved(&colors::own_base())?.unwrap_or_else(colors::own_base);
-    let (model_stamp, starter) = (stamp(&own_c), bundle::saved(&host::package().join("starter/colors.joblib"))?.is_some());
+    let (model_stamp, starter) = (stamp(&own_c), bundle::saved(&host::resources().join("starter/colors.joblib"))?.is_some());
     let cbs = colors::Bundles::read()?;
     let mut colours = vec![("model".to_string(), model_stamp), ("starter".into(), Json::Bool(starter)),
                            ("predicted".into(), Json::Int(counts.predicted)), ("switch".into(), colors::mode_status(&cbs)?)];
     let own_q = bundle::saved(&home.join("my_cues.json"))?.unwrap_or_else(|| home.join("my_cues.json"));
     let approved = if native.exists() { cue_plans()?.len() as i64 } else { 0 };
     let mut cues_st = vec![("model".to_string(), stamp(&own_q)),
-                           ("starter".into(), Json::Bool(bundle::saved(&host::package().join("starter/cues.joblib"))?.is_some())),
+                           ("starter".into(), Json::Bool(bundle::saved(&host::resources().join("starter/cues.joblib"))?.is_some())),
                            ("approved".into(), Json::Int(approved)), ("switch".into(), cues::switch(None)?)];
 
     say("your genre model");
@@ -2439,6 +2459,82 @@ pub fn snapshot(dirs: &[PathBuf], progress: &dyn Fn(&str)) -> Result<String, Err
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// tests/test_paths.py's lexicon_missing (docs/RUST-tests.md, 15-7e2): the files Lexicon has, as our databases
+    /// write paths, so a Traktor file Lexicon lists in its own form isn't "missing" (web.rs's /api/lexicon/missing).
+    #[test]
+    fn lexicon_missing_reads_lexicons_forms() {
+        let d = std::env::temp_dir().join(format!("djta-lexicon-missing-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let db = d.join("main.db");
+        let c = rusqlite::Connection::open(&db).unwrap();
+        c.execute_batch("CREATE TABLE Track (location TEXT)").unwrap();
+        // each in the form Lexicon really writes there
+        let have = if cfg!(windows) { "C:/Users/me/Have.mp3" } else { "/Volumes/Macintosh HD/Users/me/Have.mp3" };
+        c.execute("INSERT INTO Track VALUES (?)", [have]).unwrap();
+        drop(c);
+        let root = if cfg!(windows) { "C:\\Users\\me\\" } else { "/Users/me/" };
+        let known = lexicon_known(&db).unwrap();
+        let files = [format!("{root}Have.mp3"), format!("{root}Freestyler.m4a")];
+        let miss: Vec<&String> = files.iter().filter(|f| !known.contains(&library::text::nfc(f))).collect();
+        assert_eq!(miss, [&files[1]]);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// test_jobs_rust.py's app_label and test_rekordbox_write.py's jobs_say_the_app: a job's name says the chosen
+    /// app; Switch back names the app holding the view (none loaded: the chosen one).
+    #[test]
+    fn jobs_say_the_app() {
+        let label = |a: &str| library::jobs::ACTIONS.iter().find(|x| x.0 == a).unwrap().1;
+        let none = || Ok(None);
+        let lab = |a: &str, app, view: &dyn Fn() -> Result<Option<Json>, Error>| label_with(a, label(a), app, view).unwrap();
+        assert_eq!(lab("traktor", "Traktor", &none), "Genres, colours and smart playlists into Traktor"); // as Python
+        assert_eq!(lab("traktor", "Rekordbox", &none), "Genres, colours and smart playlists into Rekordbox");
+        assert_eq!(lab("hype_traktor", "Rekordbox", &none), "Hype into Rekordbox's Comment");
+        assert_eq!(lab("tempo_native", "Rekordbox", &none), "Switch Rekordbox back to normal");
+        let held = || Ok(Some(pyjson::loads(r#"{"app": "traktor", "collection": "/c.nml"}"#).unwrap()));
+        assert_eq!(lab("tempo_native", "Rekordbox", &held), "Switch Traktor back to normal");
+        assert_eq!(lab("copy", "Rekordbox", &none), "Copy Traktor into Rekordbox");
+    }
+
+    /// test_tools.py's install_buttons, the button half (the job's command: library/jobs.rs's install_jobs).
+    #[test]
+    fn install_buttons() {
+        assert_eq!(installer("ffmpeg", true, false), s("Install with Homebrew"));
+        let win = |x: &str| if cfg!(windows) { s(x) } else { Json::Null };
+        assert_eq!(installer("ffmpeg", false, true), win("Install with winget"));
+        assert_eq!(installer("rubberband", false, true), win("Install"));
+        assert_eq!(installer("rubberband", false, false), win("Install"));
+        assert_eq!(installer("ffmpeg", false, false), Json::Null); // the page shows the command instead
+    }
+
+    #[test]
+    fn rekordbox_track_meta_rows() {
+        // the optional columns' fields: numbers parsed, size in MB, date added cut to the day, empties dropped
+        use library::rekordbox::Val;
+        let t = |s: &str| Val::Text(s.into());
+        let rows = vec![
+            vec![("path", t("/m/a.mp3")), ("album", t("Alb")), ("genre", Val::Null), ("label", t("Lab")),
+                 ("remixer", Val::Null), ("producer", Val::Null), ("org_artist", Val::Null), ("lyricist", Val::Null),
+                 ("mix", t("")), ("comment", t("hi")), ("rating", Val::Int(4)), ("plays", t("12")),
+                 ("added", t("2025-08-16 10:00:00")), ("released", Val::Int(2021)), ("track_no", Val::Int(3)),
+                 ("bitrate", Val::Int(320)), ("sample_rate", Val::Int(44100)), ("size", Val::Int(2097152))],
+            vec![("path", t("")), ("album", t("gone"))],
+        ];
+        let m = rb_meta_of(&rows).unwrap();
+        let k = rbsync::norm("/m/a.mp3");
+        assert_eq!(m.keys().collect::<Vec<_>>(), vec![&k]);
+        let Json::Object(got) = &m[&k] else { panic!() };
+        let mut got = got.clone();
+        got.sort_by(|a, b| a.0.cmp(&b.0));
+        let f = Json::Float;
+        let mut want = vec![("album", s("Alb")), ("label", s("Lab")), ("comment", s("hi")), ("rating", f(4.0)),
+                            ("plays", f(12.0)), ("added", s("2025-08-16")), ("released", s("2021")), ("track_no", f(3.0)),
+                            ("bitrate", f(320.0)), ("sample_rate", f(44100.0)), ("size_mb", f(2.0))]
+            .into_iter().map(|(k, v)| (k.to_string(), v)).collect::<Vec<_>>();
+        want.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(got, want);
+    }
 
     #[test]
     fn gmtime_stamps() {

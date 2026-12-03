@@ -849,3 +849,48 @@ pub fn set_track(t: &str, a: &TrackIn) -> Result<TrackPass> {
     })?;
     Ok(TrackPass { text, found, changed_fields: ch, notes })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// tests/test_stamp.py: a later day beats an earlier day's later second (the stamps compared as numbers).
+    #[test]
+    fn stamp_key_orders_by_time() {
+        assert!(stamp_key("2026/11/25 100").unwrap() > stamp_key("2026/11/3 86000").unwrap());
+    }
+}
+
+#[cfg(test)]
+mod tests_running {
+    //! tests/test_paths.py's running_state (docs/RUST-tests.md, 15-7e2): tasklist's and pgrep's answers read. A
+    //! tasklist or pgrep that can't start is None in tk::running_state (`output().ok()?`).
+    use super::running_from;
+
+    const TASKLIST: &str = "\"System Idle Process\",\"0\",\"Services\",\"0\",\"8 K\"\n\"explorer.exe\",\"12\",\"Console\",\"1\",\"9 K\"\n";
+
+    #[test]
+    fn running_state() {
+        let tk = format!("{TASKLIST}\"Traktor Pro 4.exe\",\"13344\",\"Console\",\"1\",\"1,730,992 K\"\n");
+        assert_eq!(running_from(true, 0, &tk), Some(true));
+        assert_eq!(running_from(true, 0, TASKLIST), Some(false));
+        assert_eq!(running_from(true, 1, ""), None);
+        assert_eq!(running_from(true, 0, "ERROR: Access denied\n"), None);
+        assert_eq!(running_from(false, 0, "123\n"), Some(true));
+        assert_eq!(running_from(false, 1, ""), Some(false));
+        assert_eq!(running_from(false, 3, ""), None); // pgrep itself failed
+    }
+}
+
+#[cfg(test)]
+mod tests_info_attr {
+    /// tests/test_traktor_write.py's info_attr_with_raw_gt_in_comment (docs/RUST-tests.md, 15-7e2): a '>' inside an
+    /// attribute value is legal XML and must not cut the <INFO> tag short (a second GENRE).
+    #[test]
+    fn info_attr_with_raw_gt_in_comment() {
+        let entry = r#"<ENTRY><INFO COMMENT="&lt;p>text&lt;/p>" GENRE="Old"></INFO></ENTRY>"#;
+        let (new, old) = super::set_info_attr(entry, "GENRE", "House").unwrap();
+        assert_eq!(old.as_deref(), Some("Old"));
+        assert_eq!(new, r#"<ENTRY><INFO COMMENT="&lt;p>text&lt;/p>" GENRE="House"></INFO></ENTRY>"#);
+    }
+}

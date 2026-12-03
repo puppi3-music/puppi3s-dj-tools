@@ -67,3 +67,23 @@ pub fn tempo_view_loaded(state: &str, app: &str) -> bool {
             Some(_) => false,
         }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// test_edits_rust.py's tempo_state_not_an_object: a tempo state file that isn't a JSON object raised
+    /// AttributeError on the Setup tab.
+    #[test]
+    fn tempo_state_not_an_object() {
+        let f = std::env::temp_dir().join(format!("tempo-state-{}.json", std::process::id()));
+        let p = f.to_str().unwrap();
+        for content in ["[]", "null", "\"x\"", "3"] {
+            std::fs::write(&f, content).unwrap();
+            assert!(!tempo_view_loaded(p, "traktor"), "{content}");
+        }
+        std::fs::write(&f, r#"{"collection": "/c.nml"}"#).unwrap();
+        assert!(tempo_view_loaded(p, "traktor") && !tempo_view_loaded(p, "rekordbox"));
+        std::fs::remove_file(&f).unwrap();
+    }
+}

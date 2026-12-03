@@ -3,7 +3,6 @@
 older than stage 4. Real tracks and mixes are checked by dsp/check.py --steps glue."""
 
 import json
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -11,7 +10,7 @@ import pytest
 from dj_track_analyzer import analysis as a
 
 pytestmark = pytest.mark.skipif(not hasattr(a.dsp(), "label_scores"), reason="track_analyzer_dsp is older than stage 4")
-RULES = json.loads((Path(a.__file__).with_name("dj_genres.json")).read_text())["genres"]
+RULES = json.loads((a.RESOURCES / "dj_genres.json").read_text())["genres"]
 
 
 def _bits(x, y) -> bool:

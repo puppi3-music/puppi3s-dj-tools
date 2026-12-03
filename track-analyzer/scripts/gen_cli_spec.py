@@ -1,12 +1,13 @@
-"""Write crates/app/src/spec.rs, the Rust CLI's commands and options, from cli.py's argparse parser (docs/RUST.md
-stage 14), so both CLIs take the same options with the same help. Run after changing cli.py's options, until
-stage 15 removes Python (then spec.rs is edited by hand):
+"""Check that crates/app/src/spec.rs, the Rust CLI's commands and options, matches cli.py's argparse parser: prints
+the lines where they differ and exits 1. It wrote spec.rs from cli.py until stage 15-6 (docs/RUST.md); spec.rs is
+edited by hand since, and this goes with cli.py at stage 15-9:
 
     .venv/bin/python scripts/gen_cli_spec.py
 """
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import sys
 from pathlib import Path
@@ -78,10 +79,6 @@ def main() -> None:
     sub = next(a for a in ap._actions if isinstance(a, argparse._SubParsersAction))
     helps = {c.dest: c.help for c in sub._choices_actions}
     lines = [
-        "//! The commands and options of the CLI, written by scripts/gen_cli_spec.py from cli.py's parser (both CLIs",
-        "//! take the same options until stage 15; then this file is edited by hand).",
-        "// @generated",
-        "",
         "use crate::argparse::{Arg, Nargs, Parser, Ty};",
         "use store::pyjson::Json;",
         "",
@@ -102,8 +99,11 @@ def main() -> None:
             lines.append(f"        p.add({arg(a)});")
         lines.append("    }")
     lines += ["    ap", "}", ""]
-    OUT.write_text("\n".join(lines), encoding="utf-8")
-    print(f"wrote {OUT.relative_to(ROOT)}")
+    have = OUT.read_text(encoding="utf-8").split("\n")
+    have = have[next(i for i, x in enumerate(have) if x.startswith("use crate")):]  # the hand-written header aside
+    diff = list(difflib.unified_diff(have, lines, "spec.rs", "from cli.py", lineterm=""))
+    print("\n".join(diff) if diff else f"{OUT.relative_to(ROOT)} matches cli.py's parser")
+    sys.exit(1 if diff else 0)
 
 
 if __name__ == "__main__":

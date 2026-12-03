@@ -181,3 +181,45 @@ pub fn plan(changes: &[(String, String)], clear: &[String], now: &mut dyn FnMut(
     let undo = Json::Object(vec![("changes".into(), Json::Object(uc)), ("clear".into(), Json::List(ucl))]);
     Ok(Plan { changes: ch, clear, undo })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn err(r: Result<Json>) -> String {
+        match r {
+            Err(Error::Py(m)) => m,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// test_edits_rust.py's superscript_digit_is_our_error: "²".isdigit() let it through to int(), which raised its
+    /// own ValueError text.
+    #[test]
+    fn superscript_digit_is_our_error() {
+        for (f, v) in [("colour", "²"), ("hype", "²"), ("key", "²A")] {
+            assert!(err(parse(f, v)).starts_with(&format!("ValueError: {f} ")), "{f}");
+        }
+    }
+
+    /// test_edits_rust.py's key_suffix_any_case: "A Minor" was refused (removesuffix is case-sensitive).
+    #[test]
+    fn key_suffix_any_case() {
+        for (typed, cam) in [("A Minor", "8A"), ("Eb Major", "5B"), ("e MINOR", "9A"), ("Am", "8A")] {
+            assert_eq!(parse("key", typed).unwrap(), Json::Str(cam.into()), "{typed}");
+        }
+    }
+
+    /// test_edits_rust.py's undo_in_field_order: undo's order came from a set (it changed with PYTHONHASHSEED).
+    /// `now` stands in for edit.current, as the monkeypatch did.
+    #[test]
+    fn undo_in_field_order() {
+        let ch: Vec<(String, String)> = [("bpm", "140"), ("genre", "Techno"), ("hype", "5"), ("colour", "Blue")]
+            .iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+        let mut now = || Ok(Now { colour: Some("Red".into()), key: None, by_hand: vec![("hype".into(), Json::Str("3".into()))],
+                                  held: vec![] });
+        let p = plan(&ch, &[], &mut now).unwrap();
+        assert_eq!(p.changes.iter().map(|c| c.0.as_str()).collect::<Vec<_>>(), ["bpm", "genre", "hype", "colour"]);
+        assert_eq!(p.undo, store::pyjson::loads(r#"{"changes": {"colour": "Red", "hype": "3"}, "clear": ["colour", "genre", "bpm"]}"#).unwrap());
+    }
+}

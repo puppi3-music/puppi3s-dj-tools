@@ -1,6 +1,5 @@
-//! The commands and options of the CLI, written by scripts/gen_cli_spec.py from cli.py's parser (both CLIs
-//! take the same options until stage 15; then this file is edited by hand).
-// @generated
+//! The commands and options of the CLI. Edited by hand since docs/RUST.md stage 15-6 (scripts/gen_cli_spec.py wrote
+//! it from cli.py's parser before; until stage 15-9 removes cli.py it only reports where the two differ).
 
 use crate::argparse::{Arg, Nargs, Parser, Ty};
 use store::pyjson::Json;

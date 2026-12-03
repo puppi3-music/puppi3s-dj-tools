@@ -114,8 +114,11 @@ ARC_FEATURES = ["drop_lift_db", "intro_sec", "breakdown_share", "longest_break_s
 # Traktor's 7 track colours, as stored in collection.nml (INFO COLOR="1".."7"), in menu order.
 COLOR_NAMES = ["Red", "Orange", "Yellow", "Green", "Blue", "Violet", "Magenta"]
 COLOR_MODEL = HOME / "my_colors.json"  # ml.saved: or my_colors.joblib, trained before stage 7
+# The app's shipped files (resources/ beside bin/ and src/, docs/RUST.md stage 15-6): the page, dj_genres.json, starters.
+RESOURCES = Path(__file__).resolve().parents[2] / "resources"
 # Starter models shipped with the app (scripts/make_starter.py): one DJ's colours and cues, used until you train your own.
-STARTER_DIR = Path(__file__).resolve().parent / "starter"
+# Their JSON is in resources/starter/; the .joblib they were made from stays in src/dj_track_analyzer/starter/.
+STARTER_DIR = RESOURCES / "starter"
 STARTER_COLOR_MODEL = STARTER_DIR / "colors.joblib"
 
 # Genre is judged on the main section: style windows quieter than this many dB below the
@@ -1776,9 +1779,9 @@ _rules_cache: dict = {}
 
 
 def dj_rules() -> dict:
-    """DJ genre rules: data/dj_genres.json if present, else the one shipped here."""
+    """DJ genre rules: data/dj_genres.json if present, else the shipped one (resources/)."""
     user = HOME / "dj_genres.json"
-    path = user if user.exists() else Path(__file__).with_name("dj_genres.json")
+    path = user if user.exists() else RESOURCES / "dj_genres.json"
     mtime = ((st := path.stat()).st_mtime_ns, st.st_size) if path.exists() else 0
     if _rules_cache.get("key") != (str(path), mtime):
         rules = json.loads(path.read_text())["genres"] if path.exists() else {}

@@ -111,6 +111,13 @@ fn ismount(_p: &str) -> bool {
     false
 }
 
+/// _missing_for_good's Windows rule for a file that isn't there: gone for good when its drive is (or it has none);
+/// a drive or share not there now is unplugged. `isdir`: os.path.isdir.
+pub fn win_missing_for_good(path: &str, isdir: impl Fn(&str) -> bool) -> bool {
+    let drive = pathpy::nt_splitdrive(path).0;
+    drive.is_empty() || isdir(&format!("{drive}\\"))
+}
+
 /// _missing_for_good. `platform`: sys.platform.
 pub fn missing_for_good(path: &str, platform: &str) -> Result<bool> {
     if path.contains('\0') {
@@ -120,8 +127,7 @@ pub fn missing_for_good(path: &str, platform: &str) -> Result<bool> {
         return Ok(false);
     }
     if platform == "win32" {
-        let drive = pathpy::nt_splitdrive(path).0;
-        return Ok(drive.is_empty() || os_isdir(&format!("{drive}\\")));
+        return Ok(win_missing_for_good(path, os_isdir));
     }
     let parts = parts(path, false)?;
     let join = |n: usize| pathpy::os_join(&parts[0], &parts[1..n].iter().map(String::as_str).collect::<Vec<_>>(), false);
@@ -693,5 +699,68 @@ mod tests {
         };
         assert_eq!(multi_genre(&row).unwrap().as_deref(), Some("Trance; Techno"));
         assert!(missing_for_good("/Volumes/NoSuchDisk/x.mp3", "darwin").unwrap() == false);
+    }
+
+    /// test_collection_rust.py's to_row_odd_result_same, Python's row written in: vocal_share overrides the
+    /// instruments' vocals, 0.125 rounds to even, a style's 0.005 to 0.01, an int loudness range stays an int.
+    #[test]
+    fn to_row_odd_result() {
+        let d = std::env::temp_dir().join(format!("to-row-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("a.mp3");
+        std::fs::write(&p, "junk").unwrap();
+        let r = store::pyjson::loads(r#"{"loudness": {"integrated_lufs": -8.0, "loudness_range_lu": 5},
+            "duration": "1:02:03", "instruments": {"piano": 0.125, "bass": 0.125, "vocals": 0.9}, "vocal_share": 0.375,
+            "discogs_styles": [{"style": "Techno", "score": 0.005}], "dj_genre": [{"genre": "A", "score": 1}]}"#).unwrap();
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let row = to_row(p.to_str().unwrap(), Some(&r), None, "starter", &s(&["aggressive", "happy", "party", "relaxed", "sad"]),
+                         &s(&["vocals", "vocal_share"]), false).unwrap();
+        let set: Vec<(String, Json)> = row.into_iter().filter(|(k, v)| *v != Json::Null && k != "mtime" && k != "scanned_at").collect();
+        let j = |x: &str| Json::Str(x.into());
+        assert_eq!(set, vec![
+            ("path".into(), j(p.to_str().unwrap())), ("folder".into(), j(d.to_str().unwrap())), ("filename".into(), j("a.mp3")),
+            ("duration_sec".into(), Json::Int(3723)), ("lufs".into(), Json::Float(-8.0)),
+            ("loudness_range".into(), Json::Int(5)), ("genre".into(), j("A")), ("genre_score".into(), Json::Int(1)),
+            ("instruments".into(), j("piano 0.12; bass 0.12; vocals 0.38")), ("styles".into(), j("Techno 0.01")), ("size".into(), Json::Int(4)),
+        ]);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod tests_paths {
+    //! tests/test_paths.py's under_windows, under_posix and unplugged_drive_windows (docs/RUST-tests.md, 15-7e2).
+    use super::*;
+
+    const TRACK: &str = "C:\\Users\\me\\Music\\Traktor\\Tracks\\a.mp3";
+
+    #[test]
+    fn under_windows() {
+        for (folder, want) in [("C:\\Users\\me\\Music\\Traktor\\Tracks", true), ("C:\\Users\\me\\Music\\Traktor\\Tracks\\", true),
+                               ("c:\\users\\me\\music\\TRAKTOR\\tracks", true), // Windows ignores case
+                               ("C:/Users/me/Music/Traktor/Tracks", true),
+                               ("C:\\Users\\me\\Music\\Traktor\\Track", false), // a longer name is another folder
+                               ("D:\\Users\\me", false), ("C:\\", true)] {
+            assert_eq!(under(TRACK, folder, true), want, "{folder}");
+        }
+    }
+
+    #[test]
+    fn under_posix() {
+        for (path, folder, want) in [("/Users/x/Music/a.mp3", "/Users/x/Music/", true),
+                                     ("/Users/x/Music/a.mp3", "/users/x/music", false), // case matters as stored
+                                     ("/Users/x/Music2/a.mp3", "/Users/x/Music", false), ("/Users/x/a.mp3", "/", true)] {
+            assert_eq!(under(path, folder, false), want, "{path} {folder}");
+        }
+    }
+
+    /// Windows' rule with C: and one music folder there (Python simulated os.path on any computer).
+    #[test]
+    fn unplugged_drive_windows() {
+        let present = ["C:\\", "C:\\Users\\me\\Music\\Traktor\\Tracks"];
+        let isdir = |p: &str| present.contains(&p);
+        assert!(win_missing_for_good(TRACK, isdir)); // C: is there, the file isn't: gone
+        assert!(!win_missing_for_good("E:\\Music\\a.mp3", isdir)); // E: isn't plugged in
+        assert!(!win_missing_for_good("\\\\nas\\music\\a.mp3", isdir)); // the share isn't reachable
     }
 }

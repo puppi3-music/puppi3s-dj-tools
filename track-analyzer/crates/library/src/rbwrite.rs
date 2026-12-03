@@ -1476,4 +1476,25 @@ mod tests {
             assert!(matches!(parse_xml(bad.as_bytes()), Err(WErr::Unsupported(m)) if !crate::is_gap(&m)), "{bad}");
         }
     }
+
+    /// tests/test_sync.py: eleven writes within one second are X, X-2 ... X-11, and the latest is X-11 (a name sort
+    /// put X-10 first and X-9 last, so undo restored the wrong one); the prune keeps the newest ten.
+    #[test]
+    fn backups_in_time_order() {
+        let tmp = std::env::temp_dir().join(format!("rb-backups-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let db = tmp.join("rb").join("master.db");
+        std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+        std::fs::write(&db, "x").unwrap();
+        let bk = tmp.join("bk");
+        let made: Vec<String> = (0..11).map(|_| backup(&db, &bk, "20261130-120000", 10).unwrap())
+            .map(|b| b.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        let want: Vec<String> = std::iter::once("20261130-120000".to_string())
+            .chain((2..12).map(|n| format!("20261130-120000-{n}"))).collect();
+        assert_eq!(made, want);
+        let kept: Vec<String> = backups(&db, &bk).unwrap().iter()
+            .map(|b| b.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(kept, want[1..]); // the oldest pruned
+        std::fs::remove_dir_all(&tmp).unwrap();
+    }
 }

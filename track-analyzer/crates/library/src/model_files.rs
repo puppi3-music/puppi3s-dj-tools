@@ -234,6 +234,42 @@ pub fn tf_library(models: &Path) -> Option<std::path::PathBuf> {
 mod demucs_tests {
     use super::*;
 
+    /// test_tools.py's model_download_reports_missing_required_models, as `setup` plans it: required models to
+    /// get (a failed one is reported missing), optional ones to try (a failed one skipped); what's there is kept,
+    /// and --no-maest leaves MAEST out.
+    #[test]
+    fn model_download_plan() {
+        let d = std::env::temp_dir().join(format!("djta-models-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let [model, maest, mood, ..] = tables();
+        let p = plan(&d, true);
+        let names = |what: &str, p: &[(&str, String, String)]| p.iter().filter(|x| x.0 == what).map(|x| x.1.clone()).collect::<Vec<_>>();
+        let req: Vec<String> = model.iter().chain(&maest).map(|x| x.0.clone()).collect();
+        assert_eq!(names("get", &p), req);
+        assert!(names("opt", &p).contains(&mood[0].0) && !names("opt", &p).iter().any(|n| req.contains(n)));
+        for (n, _) in model.iter().chain(&mood) {
+            std::fs::write(d.join(n), b"model").unwrap();
+        }
+        let p = plan(&d, false);
+        assert_eq!(names("ok", &p), model.iter().map(|x| x.0.clone()).collect::<Vec<_>>());
+        assert!(names("get", &p).is_empty()); // MAEST left out, the rest there: nothing fetched again
+        assert!(!names("opt", &p).contains(&mood[0].0));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// tests/test_smalls_rust.py's plan_order (docs/RUST-tests.md, 15-7e2): with the feature extractor and one mood
+    /// head there, the required files left to fetch are the genre head's two, in that order.
+    #[test]
+    fn plan_order() {
+        let d = std::env::temp_dir().join(format!("djta-plan-order-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("discogs-effnet-bs64-1.pb"), b"x").unwrap();
+        std::fs::write(d.join("mood_sad-discogs-effnet-1.pb"), b"x").unwrap();
+        let gets: Vec<String> = plan(&d, false).into_iter().filter(|x| x.0 == "get").map(|x| x.1).collect();
+        assert_eq!(gets, ["genre_discogs400-discogs-effnet-1.pb", "genre_discogs400-discogs-effnet-1.json"]);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     #[test]
     fn curl_drops_a_stalled_download() {
         for cmd in curl_attempts("curl", "/t/x.part", "https://x/y.pb") {

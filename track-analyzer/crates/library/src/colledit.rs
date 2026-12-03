@@ -1196,4 +1196,13 @@ mod tests {
         assert_eq!(w, [("bpm", "128".to_string())]);
         assert!(py_eq(&Value::Int(5), &Value::Real(5.0)));
     }
+
+    /// test_colledit_rust.py's fixed_bugs, the third: a hand value for a track not scanned is a ValueError that says
+    /// so (Python's was a TypeError).
+    #[test]
+    fn hand_value_for_a_track_not_scanned() {
+        let mut con = crate::testsql::Mem::new("CREATE TABLE tracks (path TEXT PRIMARY KEY, hype, genre)");
+        let e = set_manual(&mut con, "/no/such.mp3", "hype", Some("5")).unwrap_err();
+        assert!(matches!(&e, Error::Py(m) if m == "ValueError: /no/such.mp3 is not in the collection; scan it first"), "{e:?}");
+    }
 }

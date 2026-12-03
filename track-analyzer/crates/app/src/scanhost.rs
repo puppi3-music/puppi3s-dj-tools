@@ -152,8 +152,10 @@ impl ScanHooks for Hooks {
         if !db_path().exists() {
             return Ok(HashSet::new());
         }
-        let mut c = Con::open(&db_path()).map_err(sql)?;
-        Ok(colledit::held(&mut c, "genre")?.into_iter().filter_map(|v| match v { Value::Text(s) => Some(s), _ => None }).collect())
+        let mut c = hold_db()?; // _hold_db: the tables made if not there yet (a library only the binary has scanned)
+        let held = colledit::held(&mut c, "genre")?.into_iter().filter_map(|v| match v { Value::Text(s) => Some(s), _ => None }).collect();
+        c.commit().map_err(sql)?;
+        Ok(held)
     }
 
     fn write_tags_py(&mut self, _row: &colledit::Row, _fields: &[String], _held: &HashSet<String>) -> Result<Value, Error> {
@@ -309,6 +311,9 @@ pub fn scan_job(j: &Json) -> Json {
 /// its groove and headline): the result, or the error as f"{type(err).__name__}: {err}".
 #[cfg(feature = "tf")]
 pub(super) fn analysed(path: &str, genre_bpm: Option<f64>, view: Option<&super::analyze::View>) -> Result<Json, String> {
+    if let Some(r) = super::stand_in(path) {
+        return Ok(r);
+    }
     ANALYZER.with(|a| {
         let mut a = a.borrow_mut();
         if a.is_none() {

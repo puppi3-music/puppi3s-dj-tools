@@ -11,7 +11,7 @@ open-source work below, used under each project's own licence. All of these lice
 | Port of [FFTW](https://www.fftw.org) 3.3.10's codelets and plans | `dsp/src/` | Matteo Frigo and MIT | GPL-2.0-or-later, used as GPL-3.0 ([`dsp/licenses/FFTW-COPYING`](dsp/licenses/FFTW-COPYING)) |
 | Port of [libsamplerate](https://github.com/libsndfile/libsamplerate) 0.2.2 | `dsp/src/resample.rs`, `dsp/src/mid_qual_coeffs.rs` | Erik de Castro Lopo | BSD-2-Clause |
 | Rust crates compiled into the DSP module (pyo3, rayon, crossbeam, libm and others) | `dsp/` wheel | their authors | MIT, Apache-2.0, Unicode-3.0 ([`dsp/licenses/THIRD-PARTY-RUST.md`](dsp/licenses/THIRD-PARTY-RUST.md)) |
-| [MusicalKeyCNN](https://github.com/a1ex90/MusicalKeyCNN) key model, code and weights (design: KeyNet, Korzeniowski & Widmer, ISMIR 2018) | `keycnn.py`, `starter/keynet.npz` | © 2025 Alexander Sommer | MIT ([`starter/keynet.LICENSE`](src/dj_track_analyzer/starter/keynet.LICENSE)) |
+| [MusicalKeyCNN](https://github.com/a1ex90/MusicalKeyCNN) key model, code and weights (design: KeyNet, Korzeniowski & Widmer, ISMIR 2018) | `keycnn.py`, `resources/starter/keynet.npz` | © 2025 Alexander Sommer | MIT ([`starter/keynet.LICENSE`](src/dj_track_analyzer/starter/keynet.LICENSE)) |
 
 Details of the ports, with exact versions and files: [`dsp/NOTICE.md`](dsp/NOTICE.md).
 

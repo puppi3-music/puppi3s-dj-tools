@@ -79,15 +79,11 @@ pub(crate) fn pure_path(p: &str) -> String {
     if body.is_empty() && lead.is_empty() { ".".into() } else { format!("{lead}{body}") }
 }
 
-/// analysis.HOME: TRACK_ANALYZER_HOME, else the project's data/
+/// analysis.HOME: TRACK_ANALYZER_HOME, else the app folder's data/ (host::project: the zip's or the checkout's)
 pub(crate) fn home() -> String {
     match std::env::var("TRACK_ANALYZER_HOME") {
         Ok(h) => py_path(&h),
-        Err(_) => {
-            let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-            let root = library::pathpy::canonical(&root).unwrap_or(root);
-            sub_path(&root.display().to_string(), "data")
-        }
+        Err(_) => sub_path(&host::project().display().to_string(), "data"),
     }
 }
 
@@ -340,6 +336,10 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let cmd = text(&ns, "cmd").to_string();
+    #[cfg(windows)]
+    if !cmd.is_empty() && cmd != "web" {
+        host::lower_priority();
+    }
     if let Next::Stop(msg) = checks(&cmd, &ns) {
         if VIEW_CMDS.contains(&cmd.as_str()) || NATIVE_CMDS.contains(&cmd.as_str()) {
             match library_note(&cmd, &ns) {

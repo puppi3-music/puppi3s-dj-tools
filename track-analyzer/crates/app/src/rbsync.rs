@@ -2027,3 +2027,17 @@ pub(super) fn info() -> Result<HashMap<String, TkInfo>, Error> {
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod colour_tests {
+    use super::*;
+
+    #[test]
+    fn colour_mapping() {
+        // our 1-7 as Rekordbox's djmdColor IDs: Red, Orange, Yellow, Green, Blue, Purple, Pink (pyrekordbox's names)
+        assert_eq!(OUR_TO_RB, [2, 3, 4, 5, 7, 8, 1]);
+        assert_eq!(rb_to_our(6), Some(5)); // Aqua reads as Blue; never written
+        assert!(!OUR_TO_RB.contains(&6));
+        assert!((1..=7).all(|i| rb_to_our(OUR_TO_RB[i - 1]) == Some(i as i64)));
+    }
+}

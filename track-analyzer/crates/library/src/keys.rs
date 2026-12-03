@@ -207,3 +207,54 @@ pub fn report_text(out: &Json) -> Result<String> {
     }
     Ok(lines.join("\n"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testsql::Mem;
+
+    fn get<'a>(j: &'a Json, path: &[&str]) -> &'a Json {
+        path.iter().fold(j, |j, k| match j {
+            Json::Object(o) => &o.iter().find(|x| x.0 == *k).unwrap().1,
+            _ => panic!("{k}"),
+        })
+    }
+
+    /// test_edits_rust.py's odd_camelot_is_no_key: int("x") raised in the keys report, "13A" came out as 1B.
+    #[test]
+    fn odd_camelot_is_no_key() {
+        for c in ["xA", "A", "13A", "0B", "²A", "-1A"] {
+            assert_eq!(index_of(Some(c)), None, "{c}");
+        }
+        assert_eq!((index_of(Some("1A")), index_of(Some("12B"))), (Some(0), Some(23)));
+    }
+
+    fn con(rows: &[(&str, &str, f64)]) -> Mem {
+        let mut m = Mem::new("CREATE TABLE tracks (path, camelot, traktor_camelot, cnn_camelot, cnn_confidence)");
+        for (p, cnn, conf) in rows {
+            m.execute("INSERT INTO tracks VALUES (?, '8A', '8A', ?, ?)",
+                      &[Value::Text(p.to_string()), Value::Text(cnn.to_string()), Value::Real(*conf)]).unwrap();
+        }
+        m
+    }
+
+    /// test_edits_rust.py's report_skips_odd_cnn_key: an odd CNN key raised TypeError in compare.
+    #[test]
+    fn report_skips_odd_cnn_key() {
+        let out = report(&mut con(&[("/a.flac", "xA", 0.5), ("/b.flac", "8A", 0.9)]), 10).unwrap();
+        assert_eq!(get(&out, &["against_traktor", "cnn", "tracks"]), &Json::Int(1));
+        assert_eq!(get(&out, &["cnn_against_essentia", "same"]), &Json::Float(100.0));
+    }
+
+    /// test_edits_rust.py's report_negative_show_lists_none: `keys --show -2` is `show.max(0)` in native.rs (the
+    /// Rust hook raised OverflowError; Python's slice hid the last two).
+    #[test]
+    fn report_shows_the_least_confident() {
+        let rows: Vec<(String, &str, f64)> = (1..5).map(|c| (format!("/{c}.flac"), "8A", c as f64 / 10.0)).collect();
+        let rows: Vec<(&str, &str, f64)> = rows.iter().map(|r| (r.0.as_str(), r.1, r.2)).collect();
+        assert_eq!(get(&report(&mut con(&rows), 0).unwrap(), &["least_confident"]), &Json::List(vec![]));
+        let Json::List(three) = get(&report(&mut con(&rows), 3).unwrap(), &["least_confident"]).clone() else { panic!() };
+        assert_eq!(three.iter().map(|t| get(t, &["track"]).clone()).collect::<Vec<_>>(),
+                   ["1.flac", "2.flac", "3.flac"].map(|s| Json::Str(s.into())));
+    }
+}

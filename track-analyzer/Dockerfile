@@ -25,6 +25,7 @@ RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-install-proj
 FROM deps AS code
 ARG EXTRAS=""
 COPY src ./src
+COPY resources ./resources
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen $EXTRAS
 # Any user id can run it (compose passes yours, so files it writes in the mounted folders stay yours)
 RUN mkdir -p /data /home/dj /app/logs && chmod 777 /data /home/dj /app/logs

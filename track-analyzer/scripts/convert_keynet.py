@@ -6,7 +6,7 @@ scale = gamma / sqrt(running_var + eps), shift = beta - running_mean * scale. Ne
     pip install torch numpy
     python scripts/convert_keynet.py <MusicalKeyCNN-CKA checkout> [commit]
 
-Writes src/dj_track_analyzer/starter/keynet.npz. The weights are MusicalKeyCNN's (Copyright (c) 2025 Alexander Sommer,
+Writes resources/starter/keynet.npz. The weights are MusicalKeyCNN's (Copyright (c) 2025 Alexander Sommer,
 MIT): keep starter/keynet.LICENSE next to them.
 """
 
@@ -17,7 +17,7 @@ import numpy as np
 import torch
 
 LAYERS = [f"conv{i}" for i in range(1, 10)]
-OUT = Path(__file__).resolve().parent.parent / "src" / "dj_track_analyzer" / "starter" / "keynet.npz"
+OUT = Path(__file__).resolve().parent.parent / "resources" / "starter" / "keynet.npz"
 
 
 def main() -> None:

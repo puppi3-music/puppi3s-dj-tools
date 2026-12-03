@@ -336,6 +336,15 @@ pub fn round2(x: f64) -> f64 {
     format!("{x:.2}").parse().unwrap_or(x)
 }
 
+/// rekordbox.shift_ms: milliseconds to add to a Rekordbox time to get Traktor's (the timeline cues measure on): one
+/// 1152-sample frame for an MP3, 0 for other files. A rate of 0 or none counts as 44100.
+pub fn shift_ms(path: &str, sample_rate: Option<i64>) -> f64 {
+    if !path.to_lowercase().ends_with(".mp3") {
+        return 0.0;
+    }
+    1152.0 * 1000.0 / sample_rate.filter(|s| *s != 0).unwrap_or(44100) as f64
+}
+
 /// rekordbox._grids's data, in its order: (path, grid). `norm` is rekordbox.norm_path.
 pub fn grids(path: &Path, ungridded: bool, norm: impl Fn(&str) -> String) -> Res<Vec<(String, Grid)>> {
     grids_on(&open(path, false)?, path, ungridded, norm)
@@ -358,12 +367,7 @@ pub fn grids_on(c: &Connection, path: &Path, ungridded: bool, norm: impl Fn(&str
             continue;
         }
         let p = norm(&fp);
-        let sh = if p.to_lowercase().ends_with(".mp3") {
-            let sr = get(&r, "SampleRate").int()?.filter(|s| *s != 0).unwrap_or(44100);
-            1152.0 * 1000.0 / sr as f64
-        } else {
-            0.0
-        };
+        let sh = shift_ms(&p, get(&r, "SampleRate").int()?);
         let g = Grid { bpm: bpm as f64 / 100.0, grid_ms: t0.map(|t| t * 1000.0 + sh), shift_ms: sh, cues: vec![],
                          content_id: get(&r, "ID").key()?, content_uuid: get(&r, "UUID").clone() };
         // two tracks with one FolderPath (a duplicate in the collection) share one entry, in the first one's place:
@@ -626,5 +630,43 @@ mod key_tests {
         assert_eq!(a.1, 123000);
         assert_eq!(rb_local("yesterday"), None);
         assert_eq!(rb_local("2026-01-15 21:00:00.123 +0x:00"), None);
+    }
+
+    #[test]
+    fn mp3_times_move_one_frame() {
+        assert!((shift_ms("a.MP3", Some(44100)) - 26.122).abs() < 1e-3);
+        assert!((shift_ms("a.mp3", None) - 26.122).abs() < 1e-3);
+        assert_eq!(shift_ms("a.flac", Some(44100)), 0.0);
+    }
+
+    #[test]
+    fn all_open_keys_match_classic() {
+        // Open Key nm/nd and the classic names Rekordbox writes itself give the same Camelot
+        let minor = ["Am", "Em", "Bm", "F#m", "C#m", "G#m", "D#m", "A#m", "Fm", "Cm", "Gm", "Dm"];
+        let major = ["C", "G", "D", "A", "E", "B", "F#", "C#", "G#", "D#", "A#", "F"];
+        for n in 1..=12 {
+            assert_eq!(key_camelot(Some(&format!("{n}M"))), key_camelot(Some(minor[n - 1])), "{n}M");
+            assert_eq!(key_camelot(Some(&format!("{n}D"))), key_camelot(Some(major[n - 1])), "{n}D");
+        }
+        // the folded minor: "mİn" isn't read as A major (docs/notes/bugs.md)
+        assert_eq!(key_camelot(Some("Amİn")).as_deref(), Some("8A"));
+        assert_eq!(key_camelot(Some("AMAJ")).as_deref(), Some("11B"));
+        assert_eq!(key_camelot(Some("A")).as_deref(), Some("11B"));
+    }
+
+    #[test]
+    fn track_info_from_rows() {
+        let t = |s: &str| Val::Text(s.into());
+        let track = |p: &str, bpm: i64, key: Option<&str>| vec![("id", t("1")), ("path", t(p)), ("bpm", Val::Int(bpm)),
+                                                               ("key", key.map_or(Val::Null, t))];
+        let rows = Rows { tracks: vec![track("/m/a.flac", 12800, Some("1M")), track("/m/b.flac", 12600, Some("C#")),
+                                       track("/m/c.flac", 14000, None)],
+                          playlists: vec![], songs: vec![], cues: vec![] };
+        let got = track_info(&rows, false).unwrap();
+        let want = [("/m/a.flac", Some(128.0), Some("8A")), ("/m/b.flac", Some(126.0), Some("3B")), ("/m/c.flac", Some(140.0), None)];
+        assert_eq!(got.len(), 3);
+        for ((p, (bpm, cam)), (wp, wb, wc)) in got.iter().zip(want) {
+            assert_eq!((p.as_str(), *bpm, cam.as_deref()), (norm_path(wp, false).as_str(), wb, wc));
+        }
     }
 }

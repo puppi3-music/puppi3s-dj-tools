@@ -647,3 +647,16 @@ mod tests {
         assert_eq!(spread([[1i64, 3].as_slice(), [5, 5, 5].as_slice()].into_iter()), 0.4);
     }
 }
+
+#[cfg(test)]
+mod tests_paths {
+    /// tests/test_paths.py's windows_playlist_key_is_the_same_track (docs/RUST-tests.md, 15-7e2).
+    #[test]
+    fn windows_playlist_key_is_the_same_track() {
+        let key = "C:/:Users/:me/:Music/:Traktor/:Tracks/:Beatport/:Café - Été & Co.mp3";
+        let loc: Vec<(String, String)> = [("DIR", "/:Users/:me/:Music/:Traktor/:Tracks/:Beatport/:"), ("FILE", "Café - Été & Co.mp3"),
+                                          ("VOLUME", "C:"), ("VOLUMEID", "f21b7ddb")]
+            .iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        assert_eq!(library::traktor::location_paths(&super::key_location(key)), library::traktor::location_paths(&loc));
+    }
+}

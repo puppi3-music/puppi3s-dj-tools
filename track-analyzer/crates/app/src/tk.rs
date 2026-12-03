@@ -56,10 +56,15 @@ pub fn running_state() -> Option<bool> {
 /// traktor.check_closed(dry_run, what). Where the state is unclear and nobody said Traktor is closed: asks in a
 /// terminal, else ConfirmClosed.
 pub fn check_closed(dry_run: bool, what: &str) -> Result<()> {
+    check_closed_with(dry_run, what, running_state)
+}
+
+/// check_closed with the running check given (`running_state` in the binary).
+pub fn check_closed_with(dry_run: bool, what: &str, state: impl FnOnce() -> Option<bool>) -> Result<()> {
     if dry_run {
         return Ok(());
     }
-    match running_state() {
+    match state() {
         Some(true) => exit(format!("Traktor is running. Quit Traktor first: it rewrites collection.nml when it closes \
             and would undo {what}.")),
         Some(false) => Ok(()),
@@ -264,12 +269,71 @@ mod tests {
         }
     }
 
+    use store::pyjson::Json;
+
     #[test]
     fn g_formats_as_python() {
-        use store::pyjson::Json;
         for (v, s) in [(Json::Int(145), "145"), (Json::Float(145.0), "145"), (Json::Float(126.5), "126.5"),
                        (Json::Float(126.71), "126.71"), (Json::Float(0.125), "0.125")] {
             assert_eq!(super::g(&v).unwrap(), s);
         }
+    }
+
+    /// test_collection_choice.py's untested_traktor_versions_are_flagged: a newer Traktor folder is "newer" (should
+    /// work), a newer NML format is "format", and a write's preview says so too.
+    #[test]
+    fn untested_traktor_versions_are_flagged() {
+        let root = std::env::temp_dir().join(format!("untested-{}", std::process::id()));
+        let nml = r#"<?xml version="1.0" encoding="UTF-8" standalone="no" ?><NML VERSION="20"><COLLECTION ENTRIES="0"></COLLECTION></NML>"#;
+        let at = |sub: &str, version: &str, text: &str| {
+            let d = root.join(sub).join("Native Instruments").join(format!("Traktor {version}"));
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("collection.nml"), text).unwrap();
+            d.join("collection.nml")
+        };
+        let tested = library::traktor::TESTED_TRAKTOR.map(|x| x.to_string()).join(".");
+        assert_eq!(library::traktor::collection_version(&at("a", &tested, nml)).untested, None);
+        assert_eq!(library::traktor::collection_version(&at("b", "4.4.2", nml)).untested, None);
+        let newer = at("c", "9.0.0", nml);
+        assert_eq!(library::traktor::collection_version(&newer).untested, Some("newer"));
+        assert!(super::untested_note(&newer).unwrap().contains("should work"));
+        let fmt = at("d", &tested, &nml.replace("VERSION=\"20\"", "VERSION=\"99\""));
+        assert_eq!(library::traktor::collection_version(&fmt).untested, Some("format"));
+        let mut stats = vec![];
+        super::save(&fmt, nml, &format!("{nml}\n"), &mut stats, true, "collection_").unwrap();
+        let Some((_, Json::Str(note))) = stats.iter().find(|x| x.0 == "untested") else { panic!("{stats:?}") };
+        assert!(note.contains("NML version 99"), "{note}");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+}
+
+#[cfg(test)]
+mod tests_closed {
+    //! tests/test_paths.py's cant_tell_means_ask_not_write and running_refuses_even_when_told_closed
+    //! (docs/RUST-tests.md, 15-7e2): the running check given, as Python's monkeypatched running_state.
+    use super::*;
+
+    fn said(r: Result<()>) -> String {
+        match r {
+            Err(Error::Py(m)) => m,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn cant_tell_means_ask_not_write() {
+        use std::io::IsTerminal;
+        if std::env::var(CLOSED_ENV).is_err() && !std::io::stdin().is_terminal() {
+            assert!(said(check_closed_with(false, "x", || None)).starts_with(CONFIRM));
+        }
+        page_answer(true, || check_closed_with(false, "x", || None)).unwrap(); // the page's "yes, it's closed"
+        check_closed_with(true, "x", || None).unwrap();
+    }
+
+    #[test]
+    fn running_refuses_even_when_told_closed() {
+        let m = said(page_answer(true, || check_closed_with(false, "x", || Some(true))));
+        assert!(m.starts_with("SystemExit: Traktor is running"), "{m}");
     }
 }

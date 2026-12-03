@@ -443,7 +443,7 @@ fn routes_json() -> String {
 
 /// web.page_html(): index.html with each `include:` line replaced by that file from web/, its last newline dropped.
 pub fn page_html() -> Result<String, Error> {
-    let dir = crate::host::package().join("web");
+    let dir = crate::host::resources().join("web");
     let page = std::fs::read_to_string(dir.join("index.html"))?;
     let re = regex::Regex::new(r"(?m)^(?:/\* include: (\S+) \*/|// include: (\S+))$").unwrap();
     let mut out = String::with_capacity(page.len() * 4);
@@ -1210,6 +1210,38 @@ mod tests {
         assert_eq!(e("{not json"), "Expecting property name enclosed in double quotes: line 1 column 2 (char 1)");
         assert_eq!(e(""), "Expecting value: line 1 column 1 (char 0)");
         assert_eq!(e("[1,\n 2"), "Expecting ',' delimiter: line 2 column 3 (char 6)");
+    }
+
+    /// test_doing.py's steps_show_while_they_run_and_go_after and a_failed_step_is_cleared (other tests in this
+    /// binary may name steps of their own meanwhile: only this test's are looked at).
+    #[test]
+    fn steps_show_while_they_run_and_go_after() {
+        let mine = |t: &[&str]| doing_now().into_iter().filter(|x| t.contains(&x.as_str())).collect::<Vec<_>>();
+        let (a, b) = ("Reading your cues (doing test)", "Counting proposed corrections of your cues: 3 of 10 tracks (doing test)");
+        assert!(mine(&[a, b]).is_empty());
+        {
+            let say = Doing::new(a);
+            {
+                let _twice = Doing::new(a); // two requests waiting on the same step: named once
+                assert_eq!(mine(&[a, b]), [a]);
+            }
+            say.say(b);
+            assert_eq!(mine(&[a, b]), [b]);
+        }
+        assert!(mine(&[a, b]).is_empty());
+        let c = "Reading your colours (doing test)";
+        let failed = || -> Result<(), std::io::Error> {
+            let _d = Doing::new(c);
+            Err(std::io::Error::other("gone"))
+        };
+        assert!(failed().is_err());
+        assert!(mine(&[c]).is_empty());
+        let r = std::panic::catch_unwind(|| {
+            let _d = Doing::new(c);
+            panic!("gone");
+        });
+        assert!(r.is_err());
+        assert!(mine(&[c]).is_empty());
     }
 
     #[test]

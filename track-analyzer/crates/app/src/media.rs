@@ -216,7 +216,7 @@ pub fn read_npy_f32(b: &[u8]) -> Result<(Vec<usize>, Vec<f32>), String> {
 pub fn keynet() -> Result<&'static features::keycnn::KeyNet, String> {
     static NET: OnceLock<Result<features::keycnn::KeyNet, String>> = OnceLock::new();
     NET.get_or_init(|| {
-        let path = host::package().join("starter").join("keynet.npz");
+        let path = host::resources().join("starter").join("keynet.npz");
         let b = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let members = read_zip(&b)?;
         let arr = |n: &str| -> Result<(Vec<usize>, Vec<f32>), String> {

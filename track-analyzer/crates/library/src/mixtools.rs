@@ -1328,3 +1328,81 @@ pub fn summary_lines(result: &Json, chapters: Option<&[String]>) -> R<Vec<String
     }
     Ok(lines)
 }
+
+#[cfg(test)]
+mod tests_e2 {
+    //! tests/test_mixtools_rs.py (docs/RUST-tests.md, 15-7e2), Python's answers written in.
+    use super::*;
+    use store::pyjson::loads;
+
+    const MOODS: [&str; 5] = ["aggressive", "happy", "party", "relaxed", "sad"];
+
+    fn j(t: &str) -> Json {
+        loads(t).unwrap()
+    }
+
+    fn moods() -> Vec<String> {
+        MOODS.iter().map(|m| m.to_string()).collect()
+    }
+
+    const MIX: &str = r#"{"_saved": "s", "file": "/x/Rec.wav", "duration": "6:00",
+        "timeline": [{"start": "0:00", "end": "3:00", "lufs": -10.0, "mood": {"happy": 0.25}},
+                     {"start": "3:00", "end": "6:00", "lufs": -8.0, "mood": {"happy": 0.75}}],
+        "tracklist": {"key_model": "cnn", "transitions": {"same key": 2, "clash": 1},
+                      "keylock": {"verdict": "on", "blend_lag_seconds": 30},
+                      "tracks": [{"n": 1, "start": "0:00", "heard_mood": {"happy": 0.5}, "own_mood": {"happy": 0.25},
+                                  "view_mood": {"happy": 0.75}, "genre": "Techno", "view_genre": "Techno",
+                                  "library_genre": "House"}]}}"#;
+
+    fn at<'a>(x: &'a Json, path: &[&str]) -> &'a Json {
+        path.iter().fold(x, |x, k| need(x, k).unwrap())
+    }
+
+    #[test]
+    fn report_parts() {
+        let mixes = Json::List(vec![j(MIX)]);
+        let a = arc(&mixes, &moods()).unwrap();
+        let Json::List(parts) = at(&a, &["parts"]) else { panic!() };
+        assert_eq!(parts[0], j(r#"{"part": 2, "mixes": 1, "mood": {"happy": 0.25}, "lufs": -10.0}"#));
+        let v = view(&mixes, &moods()).unwrap();
+        assert_eq!(at(&v, &["moods", "happy", "view_error"]), &Json::Float(0.25));
+        assert_eq!(at(&v, &["genre"]), &j(r#"{"tracks": 1, "same_as_view": 1, "same_as_own": 0}"#));
+        assert_eq!(secs(&Json::Str("1:02:03.5".into())).unwrap(), 3723.5);
+    }
+
+    #[test]
+    fn clips() {
+        let clips = j(r#"[{"n": 1, "start": 0.0, "end": 40.0, "rank": 1, "movement": 0.1},
+                          {"n": 2, "start": 60.0, "end": 100.0, "rank": 2, "movement": 0.9}]"#);
+        assert_eq!(parse_pick("2", &clips).unwrap(), Ok(1));
+        assert_eq!(parse_pick("7:35-8:15", &clips).unwrap(), Err((455.0, 495.0)));
+        assert!(parse_pick("8:15-7:35", &clips).unwrap_err().starts_with("SystemExit"));
+        assert_eq!(rank_with_movement(&clips).unwrap(), [(2, 1), (1, 2)]);
+        assert_eq!(stamp(4055.0).unwrap(), "1h07m35s");
+        assert!(check_fits(&clips, 30.0).unwrap().unwrap().contains("starts after the video ends"));
+    }
+
+    #[test]
+    fn clipdesc() {
+        assert_eq!(parse_at(&[" 2 = 41:20 ".into()]).unwrap(), [(2, 2480.0)]);
+        assert_eq!(per_second(&[-10.0, f64::NAN, -20.0, -30.0], 0.5).unwrap(), [-40.0, -25.0]);
+        assert!(confident(&j(r#"{"at": 3, "score": 0.65, "next": 0.5}"#)).unwrap());
+        let c = j(r#"{"n": 1, "file": "a.mp4", "start": "1:00", "end": "1:40", "rise_lu": 2.0, "lufs": -9.5}"#);
+        assert_eq!(line(&c, true).unwrap(), "Clip 1 (a.mp4): 1:00-1:40 (mix time; no video offset)  -9.5 LUFS, rises +2.0 LU");
+    }
+
+    #[test]
+    fn standalone() {
+        assert_eq!(plain(Some("Desire (Deviu, MARTMAD Remix)")), "Desire");
+        assert_eq!(plain(Some("(x)")), "(x)");
+        assert_eq!(clock(&Json::Float(3725.4)).unwrap(), "1:02:05");
+        assert_eq!(longest(&[true, false, true, false, false, true], 1), (0, 3));
+        assert_eq!(date(&j(r#"{"recording_start": "2026-11-03 21:04:37"}"#)).unwrap(), "3 Nov 2026");
+        let p = piece(&j(r#"{"n": 2, "artist": "B", "title": "Two (Mix)"}"#),
+                      &j(r#"{"n": 1, "artist": "A", "title": "One", "transition": "one step"}"#),
+                      &j(r#"{"bars": 64, "from": "1:00", "to": "3:00"}"#), &j("{}"), "Live Mashup", "<link>", &[]).unwrap();
+        assert_eq!(at(&p, &["title"]), &Json::Str("A vs B – One x Two (Live Mashup)".into()));
+        let Json::Str(why) = at(&p, &["why"]) else { panic!() };
+        assert!(why.ends_with("; keys: one step"), "{why}");
+    }
+}

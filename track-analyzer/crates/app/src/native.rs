@@ -159,7 +159,7 @@ fn check_rules() -> Result<Option<String>, Error> {
     let known: std::collections::HashSet<&str> =
         labels.iter().filter(|c| c.starts_with("Electronic---")).map(|c| style_of(c)).collect();
     let user = host::home().join("dj_genres.json");
-    let path = if user.exists() { user } else { host::package().join("dj_genres.json") };
+    let path = if user.exists() { user } else { host::resources().join("dj_genres.json") };
     let rules = if path.exists() {
         match field(&read_json(&path)?, "genres") {
             Some(Json::Object(o)) => o.clone(),
@@ -1301,7 +1301,49 @@ fn models_dir() -> PathBuf {
 
 /// analysis.models_present()
 fn models_present() -> bool {
+    if stand_in_on() {
+        return true;
+    }
     MODEL_FILES.iter().all(|f| models_dir().join(f).exists())
+}
+
+/// The stand-in analysis for crates/app/tests (conftest.py's `fake_analysis`): only in a build with the test-only
+/// `stand-in` feature, and only while DJTA_STAND_IN names a JSON file {file name: ["genre; runner-up", "colour"]}
+/// (a third element, a float: the seconds that track takes).
+/// The models then count as there and each track scanned gets that genre and colour (a name not listed: House, Red)
+/// instead of running them. A release build (`--features tf`) has none of this.
+fn stand_in_on() -> bool {
+    cfg!(feature = "stand-in") && std::env::var_os("DJTA_STAND_IN").is_some()
+}
+
+/// The stand-in's analyze_file result for `path`, as fake_analysis gave it; None without the stand-in.
+pub(crate) fn stand_in(path: &str) -> Option<Json> {
+    if !stand_in_on() {
+        return None;
+    }
+    let file = std::env::var_os("DJTA_STAND_IN")?;
+    let table = pyjson::loads(&std::fs::read_to_string(file).ok()?).ok()?;
+    let name = Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let (mut genre, mut colour) = ("House".to_string(), "Red".to_string());
+    if let Json::Object(o) = &table
+        && let Some((_, Json::List(l))) = o.iter().find(|(k, _)| *k == name)
+        && let [Json::Str(g), Json::Str(c), rest @ ..] = l.as_slice()
+    {
+        (genre, colour) = (g.clone(), c.clone());
+        // a third element: the seconds this track takes (a scan still running when the test stops it)
+        if let [Json::Float(t)] = rest {
+            std::thread::sleep(std::time::Duration::from_secs_f64(*t));
+        }
+    }
+    let s = |x: &str| Json::Str(x.into());
+    let o = |v: Vec<(&str, Json)>| Json::Object(v.into_iter().map(|(k, x)| (k.to_string(), x)).collect());
+    let genres = genre.split("; ").enumerate()
+        .map(|(i, g)| o(vec![("genre", s(g)), ("score", Json::Float(0.8 - 0.05 * i as f64))])).collect();
+    Some(o(vec![("type", s("track")), ("duration", s("0:03")), ("bpm", Json::Float(124.0)),
+                ("bpm_confidence", Json::Float(3.0)),
+                ("loudness", o(vec![("integrated_lufs", Json::Float(-9.0)), ("loudness_range_lu", Json::Float(4.0))])),
+                ("dj_genre", Json::List(genres)),
+                ("color", o(vec![("color", s(&colour)), ("position", Json::Float(0.5)), ("confidence", Json::Float(0.9))]))]))
 }
 
 /// analysis.maest_present()
@@ -1322,11 +1364,16 @@ fn my_genres_mode(ready: bool) -> Result<String, Error> {
 /// analysis.dj_rules: data/dj_genres.json, else the shipped one.
 fn dj_rules() -> Result<Vec<analysis::Rule>, Error> {
     let user = host::home().join("dj_genres.json");
-    let path = if user.exists() { user } else { host::package().join("dj_genres.json") };
+    let path = if user.exists() { user } else { host::resources().join("dj_genres.json") };
     if !path.exists() {
         return Ok(vec![]);
     }
-    let d = crate::fail::loads(&std::fs::read_to_string(path).map_err(un)?)?;
+    rules_of(&std::fs::read_to_string(path).map_err(un)?)
+}
+
+/// dj_genres.json's text as rules.
+fn rules_of(text: &str) -> Result<Vec<analysis::Rule>, Error> {
+    let d = crate::fail::loads(text)?;
     let Some(Json::Object(o)) = jkey(&d, "genres").cloned() else { return bad_value() };
     o.into_iter().map(|(name, r)| {
         let needs = match jkey(&r, "needs") {
@@ -2247,17 +2294,22 @@ fn analyze_cmd(ns: &Namespace, note: &dyn Fn()) -> R {
         }
     }
     let segments = match get(ns, "segments") { Json::Null => None, j => Some(jnum(j).map_or_else(bad_value, Ok)?) };
-    let a = analyze::Analyzer::new()?;
-    let mut result = match a.analyze(&file, segments, true, None, true)? {
-        Ok(analyze::Analysed::Done(r)) => r,
-        Ok(analyze::Analysed::Mix(mx)) => {
-            let t0 = mx.t0;
-            let say = move |m: &str| host::log(&format!("[{:5.1}s] {m}", library::scanloop::now() - t0));
-            let args = mix::Args { tracklist, highlights, clip_seconds, clip_mood, standalone: !truthy(ns, "no_standalone"), separate: truthy(ns, "standalone_separate"),
-                                   multi: !truthy(ns, "standalone_pairs_only"), solo: !truthy(ns, "no_solo_rework"), near_db };
-            mix::steps(&a, *mx, &args, &say)?
+    let mut result = match stand_in(&file) {
+        Some(r) => r,
+        None => {
+            let a = analyze::Analyzer::new()?;
+            match a.analyze(&file, segments, true, None, true)? {
+                Ok(analyze::Analysed::Done(r)) => r,
+                Ok(analyze::Analysed::Mix(mx)) => {
+                    let t0 = mx.t0;
+                    let say = move |m: &str| host::log(&format!("[{:5.1}s] {m}", library::scanloop::now() - t0));
+                    let args = mix::Args { tracklist, highlights, clip_seconds, clip_mood, standalone: !truthy(ns, "no_standalone"), separate: truthy(ns, "standalone_separate"),
+                                           multi: !truthy(ns, "standalone_pairs_only"), solo: !truthy(ns, "no_solo_rework"), near_db };
+                    mix::steps(&a, *mx, &args, &say)?
+                }
+                Err(analyze::Raised(t, m)) => return uncaught(&format!("{t}: {m}")),
+            }
         }
-        Err(analyze::Raised(t, m)) => return uncaught(&format!("{t}: {m}")),
     };
     let is_mix = matches!(&result, Json::Object(o) if o.iter().any(|(k, v)| k == "type" && *v == Json::Str("dj_mix".into())));
     if let (true, Json::Object(o)) = (is_mix, &mut result) {
@@ -4642,11 +4694,7 @@ fn sync_finish(ns: &Namespace, dry: bool, copy: bool, res: Result<(), Error>, ou
         }
         print_json(&Json::Object(o));
     } else {
-        let st: Vec<library::plans::Step> = out_steps.iter().map(|(s, r)| {
-            let skipped = match jget(r, "skipped") { Some(Json::Str(m)) => Some(m.clone()), _ => None };
-            (s.clone(), skipped, jget(r, "changed").is_some_and(|v| v.truthy()))
-        }).collect();
-        println!("{}", library::plans::text(name, from, dry, &st, undo.as_deref()));
+        println!("{}", library::plans::text(name, from, dry, &library::plans::steps_of(&out_steps), undo.as_deref()));
     }
     Ok(Done::Code(ExitCode::SUCCESS))
 }
@@ -4686,6 +4734,11 @@ fn rb_source(db: Option<&str>) -> Result<Result<RbSource, String>, Error> {
         Err(e) => return match system_exit(&e) { Some(m) => Ok(Err(m)), None => bad_value() },
     };
     let rows = library::rekordbox::load(&path).map_err(|e| Error::Py(format!("ValueError: Couldn't read Rekordbox's database: {e}")))?;
+    rb_from(path, rows).map(Ok)
+}
+
+/// rekordbox._live over master.db's rows.
+fn rb_from(path: PathBuf, rows: library::rekordbox::Rows) -> Result<RbSource, Error> {
     let mut live: Vec<(String, String, usize)> = vec![];
     for (i, t) in rows.tracks.iter().enumerate() {
         let id = rb_text(rb_val(t, "id"))?;
@@ -4698,7 +4751,7 @@ fn rb_source(db: Option<&str>) -> Result<Result<RbSource, String>, Error> {
             }
         }
     }
-    Ok(Ok(RbSource { path, rows, live }))
+    Ok(RbSource { path, rows, live })
 }
 
 /// (key, raw path, genre, colour) per track, a dict by key: sync._values.
@@ -5154,4 +5207,161 @@ fn sync_copy(ns: &Namespace, nml: Option<&str>, dry: bool) -> R {
         Ok(())
     })();
     sync_finish(ns, dry, true, res, out_steps, changed, &written, "traktor")
+}
+
+#[cfg(test)]
+mod rb_rows_tests {
+    //! tests/test_rekordbox.py's plain-rows cases (docs/RUST-tests.md): rekordbox.playlists and genre_field.
+    use super::*;
+    use library::rekordbox::{Rows, Val};
+
+    fn t(s: &str) -> Val {
+        Val::Text(s.into())
+    }
+
+    fn rows(dir: &Path) -> (Rows, [String; 3]) {
+        let f = ["a", "b", "c"].map(|n| dir.join(format!("{n}.flac")).display().to_string());
+        std::fs::write(&f[0], b"").unwrap();
+        std::fs::write(&f[1], b"").unwrap(); // c.flac isn't on disk
+        let track = |id: &str, p: &str, genre: Option<&str>| vec![("id", t(id)), ("path", t(p)), ("bpm", Val::Null), ("key", Val::Null),
+            ("genre", genre.map_or(Val::Null, t)), ("color", Val::Int(0)), ("comment", Val::Null), ("rating", Val::Int(0))];
+        let pl = |id: &str, name: &str, attr: i64, parent: &str, seq: i64| vec![("id", t(id)), ("name", t(name)),
+            ("attribute", Val::Int(attr)), ("parent", t(parent)), ("seq", Val::Int(seq))];
+        let song = |pl: &str, tr: &str, no: i64| vec![("playlist", t(pl)), ("track", t(tr)), ("no", Val::Int(no))];
+        let rows = Rows {
+            tracks: vec![track("1", &f[0], Some("Techno")), track("2", &f[1], Some("A; B")), track("3", &f[2], None)],
+            playlists: vec![pl("10", "DJ", 1, "root", 1), pl("11", "Peak", 0, "10", 1), pl("12", "Smart", 4, "root", 2),
+                            pl("13", "Gone", 0, "root", 3), pl("14", "Genres (Track Analyzer)", 1, "root", 4),
+                            pl("15", "Techno", 0, "14", 1)],
+            songs: vec![song("11", "2", 1), song("11", "1", 2), song("13", "3", 1), song("15", "1", 1)],
+            cues: vec![],
+        };
+        (rows, f)
+    }
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("rb-rows-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn playlists_skip_smart_empty_and_own() {
+        let d = tmp("playlists");
+        let (r, f) = rows(&d);
+        let rb = rb_from(d.join("master.db"), r).unwrap();
+        let got: Vec<(String, String, Vec<String>)> =
+            rb_playlists(&rb).unwrap().into_iter().map(|p| (p.path, p.name, p.files)).collect();
+        assert_eq!(got, vec![("DJ / Peak".to_string(), "Peak".to_string(), vec![f[1].clone(), f[0].clone()])]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn genre_field() {
+        let d = tmp("genres");
+        let (r, f) = rows(&d);
+        let rb = rb_from(d.join("master.db"), r).unwrap();
+        assert_eq!(rb_genre_field(&rb).unwrap(), (vec![("Techno".to_string(), vec![f[0].clone()])], 1));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}
+
+#[cfg(test)]
+mod dj_genre_tests {
+    //! tests/test_dj_genres.py: the shipped dj_genres.json (read by `rules_of`, as dj_rules reads it) on made-up
+    //! Discogs scores shaped like real tracks from the 2026-11-11 genre audit, so a rule edit that brings back an
+    //! old mistake fails here.
+    use super::*;
+
+    fn genres(styles: &[(&str, f64)], bpm: Option<f64>) -> Vec<analysis::Genre> {
+        let rules = rules_of(include_str!("../../../resources/dj_genres.json")).unwrap();
+        let scores: Vec<(String, f64)> = styles.iter().map(|(s, v)| (format!("Electronic---{s}"), *v)).collect();
+        analysis::dj_genre(&scores, bpm, &rules, 3)
+    }
+
+    fn names(styles: &[(&str, f64)], bpm: f64) -> Vec<String> {
+        genres(styles, Some(bpm)).into_iter().map(|g| g.genre).collect()
+    }
+
+    #[test]
+    fn neo_trance_is_melodic_house_not_trance() {
+        // MAEST's Neo Trance on top of modern melodic house (Keinemusik, Adriatique): never Trance
+        let got = names(&[("Neo Trance", 0.72), ("Deep Techno", 0.45), ("Progressive House", 0.3)], 124.0);
+        assert!(got[0] == "Melodic House & Techno" && !got.iter().any(|g| g == "Trance"), "{got:?}");
+        let got = names(&[("Neo Trance", 0.85), ("Deep House", 0.63), ("Progressive House", 0.47), ("Deep Techno", 0.29)], 120.0);
+        assert!(got[0] == "Deep House" && !got.iter().any(|g| g == "Trance"), "{got:?}");
+    }
+
+    #[test]
+    fn trance_style_still_makes_trance() {
+        assert_eq!(names(&[("Trance", 0.6), ("Progressive House", 0.2)], 138.0)[0], "Trance");
+    }
+
+    #[test]
+    fn ambient_has_no_tempo() {
+        // a film score read at 124 BPM: Ambient, not left without a genre by a tempo range
+        let s = [("Ambient", 0.07), ("Modern Classical", 0.06)];
+        assert_eq!(names(&s, 124.0), ["Ambient"]);
+        assert_eq!(genres(&s, None).into_iter().map(|g| g.genre).collect::<Vec<_>>(), ["Ambient"]);
+    }
+
+    #[test]
+    fn downtempo_keeps_its_range() {
+        assert_eq!(names(&[("Downtempo", 0.4), ("Trip Hop", 0.2)], 90.0)[0], "Downtempo");
+        assert!(genres(&[("Downtempo", 0.4)], Some(130.0))[0].bpm_outside);
+    }
+
+    #[test]
+    fn psy_split_by_tempo() {
+        let psy = [("Psy-Trance", 0.8), ("Goa Trance", 0.3)];
+        assert_eq!(names(&psy, 142.0)[0], "Psytrance");
+        assert_eq!(names(&psy, 158.0)[0], "Darkpsy");
+        assert_eq!(names(&psy, 175.0)[0], "Hi-Tech");
+    }
+
+    #[test]
+    fn fast_breakbeat_is_drum_and_bass() {
+        // the model's top style leads; tempo picks its form: breakbeat at 164 is DnB, not the runner-up Happy Hardcore
+        assert_eq!(names(&[("Breakbeat", 0.25), ("Happy Hardcore", 0.20), ("Drum n Bass", 0.19)], 164.0)[0], "Drum and Bass");
+        assert_eq!(names(&[("Breakbeat", 0.25), ("Happy Hardcore", 0.20)], 135.0)[0], "Breaks");
+    }
+
+    #[test]
+    fn fast_techno_is_hard_techno() {
+        assert_eq!(names(&[("Techno", 0.4), ("Trance", 0.3)], 150.0)[0], "Hard Techno");
+        assert_eq!(names(&[("Techno", 0.4), ("Trance", 0.3)], 130.0)[0], "Techno");
+    }
+
+    /// mix_headline_judged_at_timeline_bpm: a whole mix was judged with bpm=None, so bpm_fit let "Psytrance /
+    /// Hi-Tech / Darkpsy" through at 145. The timeline's median BPM itself: analysis's pipeline.rs::small_steps.
+    #[test]
+    fn mix_headline_judged_at_timeline_bpm() {
+        let psy = [("Psy-Trance", 0.8), ("Goa Trance", 0.3)];
+        let no_bpm = genres(&psy, None);
+        assert!(no_bpm.len() > 1 && no_bpm.iter().all(|g| g.score == no_bpm[0].score)); // tempo ignored: a tie
+        let at_mix = genres(&psy, Some(145.0));
+        assert!(at_mix[0].genre == "Psytrance" && at_mix[1..].iter().all(|g| g.score < at_mix[0].score), "{at_mix:?}");
+    }
+}
+
+#[cfg(test)]
+mod crates_text_tests {
+    use super::*;
+
+    /// tests/test_traktor_write.py's crates_text_negative_limit_shows_none (docs/RUST-tests.md, 15-7e2): crates
+    /// --limit -3 sliced from the end in Python (all but 3 shown), then said "… and count+3 more".
+    #[test]
+    fn crates_text_negative_limit_shows_none() {
+        let t = SpTrack { path: "/x".into(), artist: Some("A".into()), title: Some("T".into()), bpm: Some(126), camelot: Some("8A".into()),
+                          colour: sp::colour_of(Some("Red")).unwrap() as f64, colour_is_yours: true, hype: 9, stars: Some(4),
+                          seconds: None, genres: vec![], approachability: Some(0.5), artist_key: "a".into() };
+        let cs = [Crate { name: "Peak".into(), rule: "r".into(), order: "o", tracks: (0..5).map(|_| t.clone()).collect() }];
+        let text = |limit| crates_text("each track at its own tempo", 5, 5, &cs, limit);
+        let neg = text(-3);
+        assert!(!neg.contains("A - T") && neg.contains("… and 5 more"), "{neg}");
+        let two = text(2);
+        assert!(two.matches("A - T").count() == 2 && two.contains("… and 3 more"), "{two}");
+        assert!(!text(9).contains("more"));
+    }
 }

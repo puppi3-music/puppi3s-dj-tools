@@ -132,3 +132,17 @@ pub fn with_hype(comment: Option<&str>, hype: Option<i64>) -> String {
         Some(h) => format!("{rest} · Hype {h:02}"),
     }
 }
+
+#[cfg(test)]
+mod tests_e2 {
+    use super::*;
+
+    /// tests/test_smalls_rust.py's with_hype (docs/RUST-tests.md, 15-7e2); Python's True is hype 1.
+    #[test]
+    fn with_hype_cases() {
+        assert_eq!(with_hype(None, Some(7)), "Hype 07");
+        assert_eq!(with_hype(Some("x · Hype 03"), Some(7)), "x · Hype 07");
+        assert_eq!(with_hype(Some("x · Hype 03"), None), "x");
+        assert_eq!(with_hype(Some("x\u{3000}Hype \u{660}\u{663}\u{3000}"), Some(1)), "x · Hype 01");
+    }
+}

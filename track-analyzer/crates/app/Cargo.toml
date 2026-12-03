@@ -41,6 +41,9 @@ ffmpeg = ["dep:audio", "dep:demucs"]
 # the model graphs on TensorFlow C (crates/nets, the library opened at run time) and the analysis pipeline: `scan` and
 # `analyze`
 tf = ["ffmpeg", "dep:nets", "analysis/core"]
+# test-only (crates/app/tests): DJTA_STAND_IN stands in for the analysis, as conftest.py's fake_analysis did
+# (native.rs `stand_in`). Never in a release build.
+stand-in = ["tf"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
 rusqlite = { version = "=0.40.0", features = ["bundled-sqlcipher", "backup"] }
@@ -48,3 +51,93 @@ rusqlite = { version = "=0.40.0", features = ["bundled-sqlcipher", "backup"] }
 rusqlite = { version = "=0.40.0", features = ["bundled-sqlcipher", "backup"] }
 [target.'cfg(windows)'.dependencies]
 rusqlite = { version = "=0.40.0", features = ["bundled-sqlcipher-vendored-openssl", "backup"] }
+
+# crates/app/tests (stage 15-7): the made-up library through the binary, with the analysis stood in for
+#   FFMPEG_DIR=$PWD/target/ffmpeg-8.1 cargo test --release -p app --features tf,stand-in
+[[test]]
+name = "traktor_write"
+required-features = ["stand-in"]
+
+[[test]]
+name = "names"
+required-features = ["stand-in"]
+
+[[test]]
+name = "cli"
+required-features = ["stand-in"]
+
+[[test]]
+name = "rekordbox"
+required-features = ["stand-in"]
+
+[[test]]
+name = "rekordbox_write"
+required-features = ["stand-in"]
+
+[[test]]
+name = "rekordbox_cues"
+required-features = ["stand-in"]
+
+[[test]]
+name = "rekordbox_grids"
+required-features = ["stand-in"]
+
+[[test]]
+name = "rekordbox_sets"
+required-features = ["stand-in"]
+
+[[test]]
+name = "backups"
+required-features = ["stand-in"]
+
+[[test]]
+name = "offsets"
+required-features = ["stand-in"]
+
+[[test]]
+name = "stamp"
+required-features = ["stand-in"]
+
+[[test]]
+name = "sync"
+required-features = ["stand-in"]
+
+[[test]]
+name = "page_sync"
+required-features = ["stand-in"]
+
+[[test]]
+name = "page_tracks"
+required-features = ["stand-in"]
+
+[[test]]
+name = "page_doing"
+required-features = ["stand-in"]
+
+[[test]]
+name = "page_jobs"
+required-features = ["stand-in"]
+
+[[test]]
+name = "page_setup"
+required-features = ["stand-in"]
+
+[[test]]
+name = "page_colours"
+required-features = ["stand-in"]
+
+[[test]]
+name = "switches"
+required-features = ["stand-in"]
+
+[[test]]
+name = "mygenres"
+required-features = ["stand-in"]
+
+[[test]]
+name = "update"
+required-features = ["stand-in"]
+
+[[test]]
+name = "page_mix"
+required-features = ["stand-in"]

@@ -130,6 +130,7 @@ fn take_rows(x: &[f64], ncol: usize, idx: &[usize]) -> Vec<f64> {
 
 /// One cued track as train() reads it: (p, X, yc, yl, lens, grid_ms, starts, bpm, F, kick_on, cues), with the
 /// similarity and levels loop_ideas needs.
+#[cfg_attr(test, derive(Default))]
 struct Row {
     path: String,
     yc: Vec<i64>,
@@ -302,6 +303,19 @@ fn train_lengths(rows: &[Row]) -> Result<(Option<Hgb>, Json), Error> {
 fn measure_switch(bs: &Bundles, rows: &[Row], x: &[f64], ncol: usize, off: &[usize], pc: &[f64], pl: &[f64], threshold: f64,
                   max_cues: usize) -> Result<Option<Json>, Error> {
     let Some(sb) = bs.starter() else { return Ok(None) };
+    let starter_p = |xi: &[f64], n: usize| -> Result<(Vec<f64>, Option<Vec<f64>>), Error> {
+        let st = Ready::new(sb)?;
+        Ok((proba1(&st.cue, xi, n)?, st.loop_.as_ref().map(|m| proba1(m, xi, n)).transpose()?))
+    };
+    measured(sb, rows, x, ncol, off, pc, pl, threshold, max_cues, track_hash, starter_p)
+}
+
+/// measure_switch with `hash` for the tracks the starter learned from and `starter_p` for its cue and loop scores of
+/// the rows of X given.
+#[allow(clippy::too_many_arguments)]
+fn measured(sb: &Json, rows: &[Row], x: &[f64], ncol: usize, off: &[usize], pc: &[f64], pl: &[f64], threshold: f64, max_cues: usize,
+            hash: impl Fn(&str) -> String, starter_p: impl Fn(&[f64], usize) -> Result<(Vec<f64>, Option<Vec<f64>>), Error>)
+            -> Result<Option<Json>, Error> {
     let learned: Vec<String> = match jkey(sb, "learned_from").map(plain).transpose()? {
         Some(Json::List(l)) => l.into_iter().filter_map(|v| if let Json::Str(s) = v { Some(s) } else { None }).collect(),
         _ => vec![],
@@ -309,7 +323,7 @@ fn measure_switch(bs: &Bundles, rows: &[Row], x: &[f64], ncol: usize, off: &[usi
     let seen: Vec<bool> = if learned.is_empty() {
         vec![true; rows.len()]
     } else {
-        rows.iter().map(|r| learned.contains(&track_hash(&r.path))).collect()
+        rows.iter().map(|r| learned.contains(&hash(&r.path))).collect()
     };
     let fair: Vec<usize> = (0..rows.len()).filter(|&i| !seen[i]).collect();
     let n_seen = seen.iter().filter(|&&s| s).count();
@@ -333,23 +347,20 @@ fn measure_switch(bs: &Bundles, rows: &[Row], x: &[f64], ncol: usize, off: &[usi
         out.push(("note".into(), Json::Str(note)));
         return Ok(Some(Json::Object(out)));
     }
-    let st = Ready::new(sb)?;
     let idx: Vec<usize> = fair.iter().flat_map(|&i| off[i]..off[i + 1]).collect();
     let xi = take_rows(x, ncol, &idx);
+    let (scs, sls) = starter_p(&xi, idx.len())?;
     let mut sc = vec![0.0; pc.len()];
-    for (&i, v) in idx.iter().zip(proba1(&st.cue, &xi, idx.len())?) {
+    for (&i, v) in idx.iter().zip(scs) {
         sc[i] = v;
     }
-    let sl = match &st.loop_ {
-        Some(m) => {
-            let mut v = vec![0.0; pl.len()];
-            for (&i, p) in idx.iter().zip(proba1(m, &xi, idx.len())?) {
-                v[i] = p;
-            }
-            Some(v)
+    let sl = sls.map(|ps| {
+        let mut v = vec![0.0; pl.len()];
+        for (&i, p) in idx.iter().zip(ps) {
+            v[i] = p;
         }
-        None => None,
-    };
+        v
+    });
     let score = |pc: &[f64], pl: &[f64], thr: f64, k: usize| -> Json {
         let picks: Vec<Vec<usize>> = fair.iter().map(|&i| cb::pick(&pc[off[i]..off[i + 1]], k, thr)).collect();
         let cue = prf(&fair.iter().zip(&picks).map(|(&i, p)| (p.clone(), rows[i].truth_c())).collect::<Vec<_>>(), 0);
@@ -655,6 +666,65 @@ fn loop_lengths(bars: &[f64]) -> Vec<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn get<'a>(v: &'a Json, k: &str) -> &'a Json {
+        jkey(v, k).unwrap_or_else(|| panic!("no {k} in {}", pyjson::dumps(v)))
+    }
+
+    /// test_model_switches.py's _cue_rows: n tracks of 32 bars, your cues on bars 8 and 24, a loop on 16; X's one
+    /// column says where (0.91 on a cue bar, 0.01 elsewhere). (rows, X, off)
+    fn cue_rows(n: usize) -> (Vec<Row>, Vec<f64>, Vec<usize>) {
+        let (bars, at) = (32, 8);
+        let (mut rows, mut x) = (vec![], vec![]);
+        for i in 0..n {
+            let (mut yc, mut yl) = (vec![0i64; bars], vec![0i64; bars]);
+            yc[at] = 1;
+            yc[at + 16] = 1;
+            yl[at + 8] = 1;
+            x.extend(yc.iter().map(|&v| v as f64 * 0.9 + 0.01));
+            rows.push(Row { path: format!("/music/c{i}.mp3"), yc, yl, nb: bars, ..Default::default() });
+        }
+        (rows, x, (0..=n).map(|i| i * bars).collect())
+    }
+
+    /// Python's Const(scale, shift): column 0 of the rows given, rolled by `shift` and scaled; no loop model.
+    fn konst(shift: usize) -> impl Fn(&[f64], usize) -> Result<(Vec<f64>, Option<Vec<f64>>), Error> {
+        move |x: &[f64], n: usize| {
+            Ok(((0..n).map(|i| x[(i + n - shift % n.max(1)) % n].clamp(0.0, 1.0)).collect(), None))
+        }
+    }
+
+    fn starter(learned: &[String]) -> Json {
+        obj(vec![("starter", Json::Bool(true)), ("version", Json::Str("bars-3".into())), ("trained_at", Json::Str("s".into())),
+                 ("threshold", Json::Float(0.25)), ("max_cues", Json::Int(7)),
+                 ("learned_from", Json::List(learned.iter().map(|s| Json::Str(s.clone())).collect()))])
+    }
+
+    #[test]
+    fn cue_measurement_judges_the_starter_only_on_tracks_it_didnt_learn_from() {
+        let (rows, x, off) = cue_rows(40);
+        let pc = x.clone(); // yours: right on your bars
+        let pl: Vec<f64> = rows.iter().flat_map(|r| r.yl.iter().map(|&v| v as f64 * 0.9)).collect();
+        let sb = starter(&["/music/c0.mp3".into(), "/music/c1.mp3".into()]);
+        let sw = measured(&sb, &rows, &x, 1, &off, &pc, &pl, 0.25, 7, |p| p.to_string(), konst(1)).unwrap().unwrap();
+        assert_eq!(get(&sw, "measured_on"), &Json::Int(38));
+        assert_eq!(get(&sw, "starter_learned_from_these"), &Json::Int(2));
+        let errors = get(&sw, "errors");
+        let f1 = |who: &str| jnum(get(get(get(errors, who), "cue_points_exact_bar"), "f1")).unwrap();
+        assert_eq!(f1("starter"), 0.0); // one bar late, every time
+        assert_eq!(f1("mine"), 1.0);
+        assert_eq!(get(&sw, "auto"), &Json::Str("mine".into()));
+        assert_eq!(jnum(get(get(errors, "mine"), "loop_within_4_bars")), Some(1.0));
+    }
+
+    #[test]
+    fn cue_measurement_too_few_fair_tracks() {
+        let (rows, x, off) = cue_rows(40);
+        let sb = starter(&rows[..35].iter().map(|r| r.path.clone()).collect::<Vec<_>>());
+        let sw = measured(&sb, &rows, &x, 1, &off, &x, &x, 0.25, 7, |p| p.to_string(), konst(0)).unwrap().unwrap();
+        assert!(get(&sw, "auto") == &Json::Str("mine".into()) && get(&sw, "errors") == &Json::Null);
+        assert_eq!(get(&sw, "measured_on"), &Json::Int(5));
+    }
 
     #[test]
     fn loops_under_half_a_bar_count_as_one() {

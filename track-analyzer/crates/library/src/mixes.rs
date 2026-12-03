@@ -1320,3 +1320,212 @@ mod tests_library {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
+
+#[cfg(test)]
+mod tests_history {
+    //! tests/test_history_find.py: Traktor names a history file when it closes, so a set's file can carry a later
+    //! day. Python's monkeypatched documents_dirs is the `files` list find_history takes (traktor_glob's).
+    use super::*;
+
+    fn dir(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("history-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn date(y: i64, m: i64, d: i64) -> i64 {
+        y << 16 | m << 8 | d
+    }
+
+    /// A history file with plays on `day` (STARTDATE) at these seconds of the day, 300 s each.
+    fn history(folder: &Path, name: &str, day: i64, seconds: &[i64]) {
+        let entries: String = seconds.iter().enumerate().map(|(i, t)| format!(
+            r#"<ENTRY><PRIMARYKEY KEY="t{i}"/><EXTENDEDDATA STARTDATE="{day}" STARTTIME="{t}" DURATION="300" DECK="{}"/></ENTRY>"#,
+            i % 2)).collect();
+        std::fs::write(folder.join(name), format!("<NML><COLLECTION></COLLECTION><PLAYLISTS><NODE>{entries}</NODE></PLAYLISTS></NML>")).unwrap();
+    }
+
+    /// The set: a recording started 2026-11-07 19:44:59.
+    fn set_start() -> i64 {
+        recording_start("Recording_2026-11-07_19h44m59s.wav").unwrap()
+    }
+
+    fn find(folder: &Path, duration: f64) -> Option<String> {
+        let mut files: Vec<String> = std::fs::read_dir(folder).unwrap()
+            .map(|e| e.unwrap().path().to_str().unwrap().to_string()).collect();
+        files.sort();
+        let found = find_history(&files, set_start(), duration, 7, &mut HashMap::new).unwrap();
+        found.map(|f| Path::new(&f).file_name().unwrap().to_str().unwrap().to_string())
+    }
+
+    #[test]
+    fn file_closed_after_midnight() {
+        let h = dir("midnight");
+        history(&h, "history_2026y11m07d_01h24m26s.nml", date(2026, 11, 6), &[82380, 84000]); // the night before
+        history(&h, "history_2026y11m08d_00h11m26s.nml", date(2026, 11, 7), &[71100, 71400, 72000, 73000]); // 19:45 on
+        assert_eq!(find(&h, 3884.0).as_deref(), Some("history_2026y11m08d_00h11m26s.nml"));
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    #[test]
+    fn file_closed_days_later() {
+        let h = dir("later");
+        history(&h, "history_2026y11m10d_09h00m00s.nml", date(2026, 11, 7), &[71100, 72000]);
+        assert_eq!(find(&h, 3600.0).as_deref(), Some("history_2026y11m10d_09h00m00s.nml"));
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    #[test]
+    fn no_overlap_no_file() {
+        let h = dir("none");
+        history(&h, "history_2026y11m08d_00h11m26s.nml", date(2026, 11, 7), &[3600]); // 1:00, long before the set
+        assert_eq!(find(&h, 3600.0), None);
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// docs/notes/bugs.md: float(DURATION) / int(DECK) / float(BPM) outside the try stopped the whole read.
+    #[test]
+    fn unreadable_attributes_skip_the_play() {
+        let h = dir("odd");
+        let d = date(2026, 11, 7);
+        let bad = [r#"STARTDATE="x" STARTTIME="71100""#.to_string(), format!(r#"STARTDATE="{d}" STARTTIME="x""#),
+                   format!(r#"STARTDATE="{d}" STARTTIME="71100" DURATION="x""#),
+                   format!(r#"STARTDATE="{d}" STARTTIME="71100" DURATION="inf""#),
+                   format!(r#"STARTDATE="{d}" STARTTIME="71100" DURATION="nan""#),
+                   format!(r#"STARTDATE="{d}" STARTTIME="71100" DECK="x""#),
+                   format!(r#"STARTDATE="{}" STARTTIME="999999""#, date(9999, 12, 31))];
+        let mut entries: String = bad.iter().enumerate()
+            .map(|(i, a)| format!(r#"<ENTRY><PRIMARYKEY KEY="b{i}"/><EXTENDEDDATA {a}/></ENTRY>"#)).collect();
+        entries += &format!(r#"<ENTRY><PRIMARYKEY KEY="k"/><EXTENDEDDATA STARTDATE="{d}" STARTTIME="71400" DURATION="300" DECK="1"/></ENTRY>"#);
+        let coll = r#"<ENTRY><LOCATION VOLUME="V" DIR="/:a/:" FILE="k"/><TEMPO BPM="abc"/></ENTRY>"#;
+        let f = h.join("history_2026y11m08d_00h11m26s.nml");
+        std::fs::write(&f, format!("<NML><COLLECTION>{coll}</COLLECTION><PLAYLISTS><NODE>{entries}</NODE></PLAYLISTS></NML>")).unwrap();
+        let Ok(Some(plays)) = read_history(&f, None) else { panic!("unread") };
+        let at_1950 = ordinal(2026, 11, 7).unwrap() * DAY_US + 71400 * 1_000_000;
+        assert_eq!(plays.iter().map(|p| (p.start, p.deck)).collect::<Vec<_>>(), [(at_1950, 'B')]);
+        assert_eq!(find(&h, 3600.0).as_deref(), Some("history_2026y11m08d_00h11m26s.nml"));
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    #[test]
+    fn impossible_dates_and_broken_files_pass() {
+        let h = dir("broken");
+        history(&h, "history_2026y02m30d_00h00m00s.nml", date(2026, 11, 7), &[71100]); // no 30 February
+        std::fs::write(h.join("history_2026y11m07d_23h00m00s.nml"), "<NML><COLLECTION>").unwrap();
+        std::fs::create_dir(h.join("history_2026y11m09d_23h00m00s.nml")).unwrap();
+        history(&h, "history_2026y11m10d_09h00m00s.nml", date(2026, 11, 7), &[71100]);
+        assert_eq!(find(&h, 3600.0).as_deref(), Some("history_2026y11m10d_09h00m00s.nml"));
+        assert_eq!(recording_start("Recording_2026-13-01_10h00m00s.wav"), None);
+        assert_eq!(set_start(), ordinal(2026, 11, 7).unwrap() * DAY_US + (19 * 3600 + 44 * 60 + 59) * 1_000_000);
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod tests_e2 {
+    //! tests/test_tracklist_speed_ties.py whole and test_tracklist_clips_rs.py's offset and highlights
+    //! (docs/RUST-tests.md, 15-7e2): Python's answers written in. Chapters, describe_highlights and _runs over the
+    //! saved result: crates/app's mix.rs.
+    use super::*;
+
+    #[test]
+    fn speed_odd_bpm() {
+        for (played, own) in [(145.0, f64::INFINITY), (145.0, -126.0), (f64::NAN, 126.0), (f64::INFINITY, 126.0)] {
+            assert_eq!(speed(Some(played), Some(own)), None, "{played} {own}");
+        }
+    }
+
+    #[test]
+    fn speed_folds() {
+        assert_eq!(speed(Some(290.0), Some(145.0)), Some(1.0));
+        assert_eq!(off_key(Some(("A", "minor")), Some(2f64.powf(2.0 / 12.0))).unwrap(), Some("10A".into()));
+        assert_eq!(off_key(Some(("A", "minor")), speed(Some(145.0), Some(126.0))).unwrap(), None);
+    }
+
+    #[test]
+    fn mixing_ties_in_index_order() {
+        let names: Vec<String> = (0..40).map(|i| format!("S{i:02}")).collect(); // split_style's first part
+        let mut diff = vec![0f32; 40];
+        for i in [5, 17, 30, 33] {
+            diff[i] = 0.25;
+        }
+        for i in [2, 9] {
+            diff[i] = -0.5;
+        }
+        let (up, down) = mixing_effect(&diff, &names, 3, 0.05);
+        assert_eq!(up, ["S33 +0.25", "S30 +0.25", "S17 +0.25"]);
+        assert_eq!(down, ["S02 -0.50", "S09 -0.50"]);
+    }
+
+    #[test]
+    fn offset() {
+        assert_eq!(parse_offset(Some("1:02:03.5")).unwrap(), 3723.5);
+        assert!(parse_offset(Some("0:1x")).unwrap_err().starts_with("SystemExit"));
+    }
+
+    #[test]
+    fn highlights_pick_the_rise() {
+        // 300 s at 0.1 s hops: quiet, then a drop at 150 s (float32 values, as the binding widens them)
+        let mut short = vec![-20f32 as f64; 3000];
+        short[1500..2000].fill(-8.0);
+        short[..50].fill(f64::NAN);
+        // the party and aggressive heads both np.linspace(0, 1, 100): their mean is the same line
+        let mut e: Vec<f64> = (0..100).map(|k| k as f64 * (1.0 / 99.0)).collect(); // linspace's arange * step
+        e[99] = 1.0;
+        let e = mood_energy(&e, 300.0).unwrap();
+        assert_eq!(e.len(), 300);
+        let h = highlights(&short, 300.0, 1, 40.0, 0.1, Some(&e), 1.0).unwrap();
+        // the rising energy moves it on
+        assert_eq!(h.iter().map(|c| (c.start.as_str(), c.rank, c.lufs)).collect::<Vec<_>>(), [("2:36", 1, -8.0)]);
+    }
+
+    /// tests/test_ro_uri.py: a library under a folder with '#' or '?' in its name. Python's "file:<path>?mode=ro" cut
+    /// the name there and found no tracks (docs/notes/bugs.md); the binary opens it by its path.
+    #[test]
+    fn library_under_odd_path() {
+        let odd = if cfg!(windows) { "a#b c%20d" } else { "a#b?c%20d" }; // Windows refuses '?' in a name
+        let dir = std::env::temp_dir().join(format!("djta-ro-uri-{}", std::process::id())).join(odd);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("collection.db");
+        let moods: Vec<String> = ["aggressive", "happy", "party", "relaxed", "sad"].iter().map(|m| m.to_string()).collect();
+        let x = if cfg!(windows) { "\\m\\x.mp3" } else { "/m/x.mp3" }; // str(Path("/m/x.mp3"))
+        let con = rusqlite::Connection::open(&db).unwrap();
+        let cols: Vec<String> = moods.iter().map(|m| format!("mood_{m} REAL")).collect();
+        con.execute_batch(&format!("CREATE TABLE tracks (path TEXT, traktor_camelot TEXT, cnn_camelot TEXT, artist TEXT, \
+                                    title TEXT, genre TEXT, {})", cols.join(", "))).unwrap();
+        con.execute("INSERT INTO tracks (path, traktor_camelot, cnn_camelot, artist, title, genre) \
+                     VALUES (?, '8A', '9A', 'Ar', 'Ti', 'Techno')", [x]).unwrap();
+        drop(con);
+        let keys = crate::mixtools::library_keys(db.to_str(), &["/m/x.mp3".into(), "/m/none.mp3".into()]).unwrap();
+        assert_eq!(keys, store::pyjson::loads(r#"{"/m/x.mp3": ["8A", "9A", "Ar", "Ti"]}"#).unwrap());
+        let rows = library_at(&db, &moods, &["/m/x.mp3".into()]).unwrap();
+        assert_eq!(rows[0].as_ref().unwrap()[0], Value::Text("Techno".into()));
+        std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+    }
+
+    /// tests/test_tracklist_check.py: a tempo-view folder whose name isn't a number is skipped (float() crashed on
+    /// it), and an old view (no source_bpm column) is read without a write and gives no stretch (Python's _in_view
+    /// swapped analysis' globals and wrote the view's collection.db; the binary passes the view's paths along).
+    #[test]
+    fn odd_view_folder_and_in_view() {
+        let home = std::env::temp_dir().join(format!("djta-views-{}", std::process::id()));
+        for (name, cache) in [("at-1.2.3", true), ("at-150", true), ("at-126", false)] {
+            let d = home.join(name);
+            std::fs::create_dir_all(&d).unwrap();
+            if cache {
+                std::fs::write(d.join("cache.db"), b"").unwrap();
+            }
+        }
+        assert_eq!(views(&home), [150.0]);
+        let db = home.join("at-150").join("collection.db");
+        let con = rusqlite::Connection::open(&db).unwrap();
+        con.execute_batch("CREATE TABLE tracks (path TEXT, genre TEXT)").unwrap();
+        drop(con);
+        let before = std::fs::read(&db).unwrap();
+        assert!(view_stretch(&db, 150.0).is_empty());
+        assert_eq!(std::fs::read(&db).unwrap(), before);
+        assert!(!home.join("at-150").join("collection.db-journal").exists());
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+}

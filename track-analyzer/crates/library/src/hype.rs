@@ -189,3 +189,52 @@ mod tests {
         assert!(score(&[[f64::NAN; 6]]).is_err());
     }
 }
+
+#[cfg(test)]
+mod tests_e2 {
+    //! tests/test_traktor_write.py's hype_hand_value_for_a_gone_track (docs/RUST-tests.md, 15-7e2).
+    use super::*;
+    use crate::testsql::Mem;
+
+    struct H(Vec<String>);
+
+    impl HypeHooks for H {
+        fn classes(&mut self) -> Result<Vec<String>> {
+            Ok(self.0.clone())
+        }
+        fn acts(&mut self, path: &str) -> Result<Option<Vec<f32>>> {
+            let stem: f32 = path.trim_start_matches("/m/").trim_end_matches(".mp3").parse().unwrap();
+            Ok(Some(vec![stem / 25.0; self.0.len()]))
+        }
+        fn log(&mut self, _: &str) {}
+    }
+
+    /// A hand hype left for a path no longer in the library is skipped (Python's find raised KeyError on it).
+    #[test]
+    fn hand_value_for_a_gone_track() {
+        let d = std::env::temp_dir().join(format!("djta-hype-gone-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let db = d.join("collection.db");
+        let mut con = Mem(rusqlite::Connection::open(&db).unwrap());
+        con.0.execute_batch("CREATE TABLE tracks (path TEXT PRIMARY KEY, type TEXT, error TEXT, filename TEXT, lufs REAL, \
+                             mood_party REAL, mood_aggressive REAL, mood_relaxed REAL, hype INTEGER)").unwrap();
+        for i in 0..25 {
+            let f = i as f64;
+            con.0.execute("INSERT INTO tracks (path, type, filename, lufs, mood_party, mood_aggressive, mood_relaxed) \
+                           VALUES (?, 'track', ?, ?, ?, ?, ?)",
+                          rusqlite::params![format!("/m/{i}.mp3"), format!("{i}.mp3"), -10.0 + f / 10.0, f / 25.0, f / 50.0, 1.0 - f / 25.0]).unwrap();
+        }
+        colledit::manual_rows(&mut con).unwrap(); // makes the table
+        con.0.execute_batch("INSERT INTO manual (path, field, value, was) VALUES ('/m/0.mp3', 'hype', '9', '[null]'), \
+                             ('/gone.mp3', 'hype', '3', '[null]')").unwrap();
+        let names = RAVE.iter().chain(&DEEP).map(|n| format!("Electronic---{n}")).collect();
+        let hype = compute(&mut con, &mut H(names), db.to_str().unwrap()).unwrap();
+        assert_eq!(hype.len(), 25);
+        assert_eq!(hype.iter().find(|x| x.0 == "/m/0.mp3").unwrap().1, 9);
+        assert!(!hype.iter().any(|x| x.0 == "/gone.mp3"));
+        let stored: i64 = con.0.query_row("SELECT hype FROM tracks WHERE path='/m/0.mp3'", [], |r| r.get(0)).unwrap();
+        assert_eq!(stored, 9);
+        drop(con);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+}

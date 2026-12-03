@@ -449,7 +449,7 @@ pub(super) fn own_base() -> PathBuf {
 }
 
 fn starter_base() -> PathBuf {
-    host::package().join("starter/colors.joblib")
+    host::resources().join("starter/colors.joblib")
 }
 
 impl Bundles {
@@ -457,19 +457,7 @@ impl Bundles {
         let own = load(&own_base())?.map(Cb::new).transpose()?;
         let starter_ok = saved(&starter_base())?.is_some();
         let starter = load(&starter_base())?.map(Cb::new).transpose()?;
-        let mode = match &own {
-            None => "starter".to_string(),
-            Some(o) if o.truthy("starter") => "starter".into(),
-            Some(_) if !starter_ok => "mine".into(),
-            Some(o) => match setting(SETTING)? {
-                Some(Json::Str(c)) if MODEL_MODES.contains(&c.as_str()) => c,
-                _ => match o.get("switch").map(plain).transpose()?.and_then(|s| jkey(&s, "auto").cloned()) {
-                    Some(Json::Str(s)) if !s.is_empty() => s,
-                    Some(x) if x.truthy() => return bad_value(),
-                    _ => "mine".into(),
-                },
-            },
-        };
+        let mode = switch_mode(own.as_ref().map(|o| &o.b), starter_ok, || setting(SETTING))?;
         Ok(Bundles { own, starter, starter_ok, mode, inst: instrument_features()?, moods_present: mood_heads_present() })
     }
 
@@ -545,11 +533,16 @@ impl Bundles {
 
     /// analysis.predict_color(...): (colour, position, confidence) per the switch.
     pub(super) fn predict(&self, t: &Track) -> Result<Option<Pred>, Error> {
+        self.predict_with(|b| self.position(b, t))
+    }
+
+    /// predict with the positions from `position` (a bundle's place for the track, None: it can't place it).
+    fn predict_with(&self, position: impl Fn(Option<&Cb>) -> Result<Option<Placed>, Error>) -> Result<Option<Pred>, Error> {
         let starter = self.starter.as_ref();
         let b = if self.mode != "starter" { self.own.as_ref() } else { starter };
-        let got = self.position(b, t)?;
+        let got = position(b)?;
         let (pos, hard, prob, b) = if self.mode == "both" {
-            let st = self.position(starter, t)?;
+            let st = position(starter)?;
             match (got, st) {
                 (None, None) => return Ok(None),
                 (Some(g), Some(s)) => {
@@ -1690,6 +1683,29 @@ mod tests {
         assert_eq!((d.color, d.value, d.position, d.leaning), ("Green", 4, 3.74, Some("Yellow")));
         let d = describe_position(9.0);
         assert_eq!((d.color, d.value, d.leaning), ("Magenta", 7, None));
+    }
+
+    /// test_model_switches.py's both_mixes_colour_positions_by_the_measured_share (the bundles' positions stood in
+    /// for, as Python's color_position was).
+    #[test]
+    fn both_mixes_colour_positions_by_the_measured_share() {
+        let j = |t: &str| Cb::new(store::pyjson::loads(t).unwrap()).unwrap();
+        let bs = |mode: &str| Bundles { own: Some(j(r#"{"who": "mine", "switch": {"auto": "both", "both_weight": 0.75}}"#)),
+                                        starter: Some(j(r#"{"who": "starter", "starter": true}"#)), starter_ok: true,
+                                        mode: mode.into(), inst: vec![], moods_present: vec![] };
+        let at = |starter: Option<f64>| move |b: Option<&Cb>| -> Result<Option<Placed>, Error> {
+            Ok(match b.and_then(|b| b.get("who")) {
+                Some(Json::Str(w)) if w == "mine" => Some((6.0, None, None)),
+                Some(_) => starter.map(|s| (s, None, None)),
+                None => None,
+            })
+        };
+        let pos = |mode: &str, starter: Option<f64>| bs(mode).predict_with(at(starter)).unwrap().unwrap().position;
+        assert_eq!(pos("both", Some(2.0)), 5.0); // 0.75·6 + 0.25·2
+        assert_eq!(pos("starter", Some(2.0)), 2.0);
+        assert_eq!(pos("mine", Some(2.0)), 6.0);
+        assert_eq!(pos("both", None), 6.0); // the starter can't place this track (a feature it needs is missing): yours alone
+        assert!(bs("both").predict_with(at(None)).unwrap().unwrap().confidence.is_none());
     }
 
     #[test]

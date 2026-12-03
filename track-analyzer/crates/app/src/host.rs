@@ -82,15 +82,30 @@ impl Sql for Con {
     }
 }
 
-/// The project folder (the Python package's `parents[2]`).
+/// The app folder (the Python package's `parents[2]`): the one holding `resources/` (docs/RUST.md stage 15-6), found
+/// from the binary: `bin/<system>/..` in the release zip, `target/<profile>/..` in a checkout. Else (a test binary in
+/// `target/<profile>/deps/`, another `CARGO_TARGET_DIR`) the checkout it was built from.
 pub fn project() -> PathBuf {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    library::pathpy::canonical(&root).unwrap_or(root)
+    static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        std::env::current_exe().ok().and_then(|e| app_of(&e)).unwrap_or_else(|| {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            library::pathpy::canonical(&root).unwrap_or(root)
+        })
+    })
+    .clone()
 }
 
-/// The Python package folder (shipped files: dj_genres.json, the starter models).
-pub fn package() -> PathBuf {
-    project().join("src/dj_track_analyzer")
+/// The app folder of a binary at `exe` (its links followed): the nearest of its 3 parent folders with
+/// resources/dj_genres.json.
+fn app_of(exe: &Path) -> Option<PathBuf> {
+    let exe = library::pathpy::canonical(exe)?;
+    exe.ancestors().skip(1).take(3).find(|d| d.join("resources").join("dj_genres.json").is_file()).map(Path::to_path_buf)
+}
+
+/// The app's shipped files: the page (web/), dj_genres.json, the starter models and the key model's weights (starter/).
+pub fn resources() -> PathBuf {
+    project().join("resources")
 }
 
 /// analysis.HOME as Python spells it.
@@ -119,6 +134,24 @@ pub fn exit_message(m: &str) {
         eprintln!("{ERROR_MARK}{}", store::pyjson::dumps(&store::pyjson::Json::Str(m.into())));
     } else {
         log(m);
+    }
+}
+
+/// cli.lower_priority(): Windows, below-normal priority for this command and the workers it starts (they inherit it),
+/// so a scan using every core leaves the computer usable. Only the order Windows hands out CPU time changes, not
+/// results. The web page keeps normal priority (main calls this for every command but `web`).
+#[cfg(windows)]
+pub fn lower_priority() {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> *mut std::ffi::c_void;
+        fn SetPriorityClass(process: *mut std::ffi::c_void, class: u32) -> i32;
+    }
+    const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x4000;
+    // SAFETY: the current process's pseudo-handle, never closed
+    if unsafe { SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS) } == 0 {
+        let e = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
+        log(&format!("(couldn't lower this command's priority: Windows error {e})"));
     }
 }
 
@@ -173,6 +206,29 @@ pub fn job_signals() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The app folder of a binary: the zip's bin/<system>/ and a checkout's target/<profile>/, not a folder without
+    /// resources/ (stage 15-6).
+    #[test]
+    fn the_app_folder_is_found_from_the_binary() {
+        let root = std::env::temp_dir().join(format!("djta-appdir-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let root = library::pathpy::canonical(&root).unwrap(); // macOS' temp folder is behind a link
+        for (app, exe) in [("zip", "bin/macos-arm64/dj-track-analyzer"), ("checkout", "target/release/dj-track-analyzer")] {
+            let a = root.join(app);
+            std::fs::create_dir_all(a.join("resources")).unwrap();
+            std::fs::write(a.join("resources/dj_genres.json"), b"{}").unwrap();
+            std::fs::create_dir_all(a.join(exe).parent().unwrap()).unwrap();
+            std::fs::write(a.join(exe), b"").unwrap();
+            assert_eq!(app_of(&a.join(exe)), Some(a.clone()), "{exe}");
+        }
+        let lone = root.join("elsewhere/bin/x/dj-track-analyzer");
+        std::fs::create_dir_all(lone.parent().unwrap()).unwrap();
+        std::fs::write(&lone, b"").unwrap();
+        assert_eq!(app_of(&lone), None);
+        assert_eq!(app_of(&root.join("missing/dj-track-analyzer")), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn writes_wait_for_commit_as_in_python_sqlite3() {

@@ -2,7 +2,7 @@
 
 Detail moved out of CLAUDE.md so it loads only when needed. Code is the source of truth.
 
-Page source layout: `web/index.html` is the shell (head, header, nav); `web.page_html()` replaces its
+Page source layout (in `resources/`, beside `bin/`, since docs/RUST.md stage 15-6): `web/index.html` is the shell (head, header, nav); `web.page_html()` replaces its
 `/* include: … */` and `// include: …` lines with `web/style.css` and `web/js/*.js`, in the shell's order, so the
 browser (and Export snapshot) still gets one document with one script scope. Edit the part you need:
 `core.js` (constants, helpers), `library-overview.js` (library, router, Overview), `tracks.js` (Tracks, drawer),

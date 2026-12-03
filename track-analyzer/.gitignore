@@ -18,6 +18,7 @@ logs/*
 CLAUDE.local.md
 *.local.md
 *.local.html
+docs/puppi3-icon-1024.png
 
 # Databases, models, caches and backups (TRACK_ANALYZER_HOME default)
 data/

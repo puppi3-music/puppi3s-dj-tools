@@ -24,7 +24,7 @@ from pathlib import Path
 from . import analysis, collection, jobs, mixreport, traktor
 from .analysis import COLOR_NAMES, HOME, log
 
-PAGE = Path(__file__).with_name("web") / "index.html"
+PAGE = analysis.RESOURCES / "web" / "index.html"
 _INCLUDE = re.compile(r"^(?:/\* include: (\S+) \*/|// include: (\S+))$", re.M)
 
 

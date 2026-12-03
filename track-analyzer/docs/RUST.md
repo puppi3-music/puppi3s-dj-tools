@@ -367,10 +367,10 @@ Decisions (2026-12-01):
 | 15-3 | Class B: each becomes a one-line message and exit 1 (CLI) or the JSON error the page shows (web), worded from Python's exception, without a traceback. Unit tests per kind (done: log "Stage 15-3") |
 | 15-4 | Class C: whatever 15-1 finds, each with a gate case against Python. After this, `hand_off()` is reached by nothing a test or gate runs (split 15-4a..: a edge rows + repr, b non-UTF-8 names, c Windows rows, d the real rows that don't analyse, e the colours' deep pass and scan done; f `tempo scan/refresh` and `--lexicon`) |
 | 15-5 | Libraries (split: a `crates/nets` on dlopen, done: log "Stage 15-5a"; b TF's download, done: log "Stage 15-5b"; c FFmpeg in `bin/<system>/`, done: log "Stage 15-5c"; d app-build.sh and CI without the .venv (`TRACK_ANALYZER_NO_VENV=1`), the Intel Mac choice, Windows' TF build checked on CI, and the VC++ 2015-2022 runtime on Windows: Google's tensorflow.dll imports MSVCP140, VCRUNTIME140 and VCRUNTIME140_1, the binary VCRUNTIME140; shipped beside them or installed by 15b's setup.exe; done: log "Stage 15-5d"): `crates/nets` on dlopen; TF downloaded from its original sources (Decisions) by `setup` (the Setup tab's models step), pinned in `model_files`; FFmpeg in `bin/<system>/`; app-build.sh and CI without the .venv; the Intel Mac choice settled here (see Decisions: an `x86_64-apple-darwin` build with these gates run on it, or Intel dropped with the 1.x update card saying so). Gate: the nets, decode and demucs groups identical with the downloaded TF and shipped FFmpeg, from a copy with no .venv (macOS here, the Linux container, Windows CI) |
-| 15-6 | Files out of `src/`: `web/`, `starter/` (JSON only), `groove_genre/`, `dj_genres.json` move to a folder beside `bin/` that `host::package()` finds in a zip and in a checkout; `spec.rs` becomes hand-edited (header says so). `web/js/mixes.js` has uncommitted changes: `git mv` keeps them, but ask before moving it |
-| 15-7 | Tests: map each pytest test to the Rust test or gate that covers it; port the rest as Rust unit tests or integration tests in `crates/app/tests/` on conftest's made-up library (its builder ported; a stand-in analysis behind a test-only switch, as `fake_analysis`). Split by test file when it starts |
+| 15-6 | Files out of `src/`: `web/`, `starter/` (JSON only), `dj_genres.json` move to `resources/` beside `bin/`, which `host::resources()` finds in a zip and in a checkout; `spec.rs` becomes hand-edited (header says so). `groove_genre/` stays (Python imports it, Rust doesn't read it): it goes with `src/` at 15-9 (done: log "Stage 15-6") |
+| 15-7 | Tests: map each pytest test to the Rust test or gate that covers it; port the rest as Rust unit tests or integration tests in `crates/app/tests/` on conftest's made-up library (its builder ported; a stand-in analysis behind a test-only switch, as `fake_analysis`). Split by test file when it starts. The map: docs/RUST-tests.md (split: a the map, the harness (`tests/common/`, the `stand-in` feature) and the Traktor/CLI end-to-end files, done: log "Stage 15-7a"; b Rekordbox (a master.db builder: b1 the builder, test_rekordbox.py and test_rekordbox_write.py, done: log "Stage 15-7b1"; b2 cues, grids, sets, done: log "Stage 15-7b2"); c sync and the writers' bookkeeping, done: log "Stage 15-7c"; d the page, done (d1 the jobs and Setup: log "Stage 15-7d1"; d2 model switches, your genres, update, standalone's page tests: log "Stage 15-7d2"); e pure units, done (e1 anlz_splice to jobs_rust: log "Stage 15-7e1"; e2 mixtools_rs to warnings: log "Stage 15-7e2"); f DSP and mix units) |
 | 15-8 | Goldens: a last full run of every gate group with a fresh Python side (`NATIVE_FRESH=1`, a heavy run: ask first); the chosen groups' outputs on test data saved as golden files the Rust tests compare against (CLI help/parse/errors, NML writer lines, web JSON, tag bytes on synthetic files). The real-data ones go in a gitignored folder |
-| 15-9 | Remove Python: `src/` (but the shim), `uv.lock`, the real `pyproject.toml`, `crates/py`, `dsp/pyproject.toml`, `dsp-wheels.yml`, `tests/*.py`, the `dsp/check_*.py` gates and `*_side.py`, the scripts above; in crates/app `hand_off`, `TRACK_ANALYZER_PYTHON`, `DJTA_WHY`, `DJTA_NATIVE`, the `Unsupported` variants; launchers without uv; CI (tests.yml, app.yml, release.yml) on cargo only; the Docker test image on Rust; the skills' scripts on the binary or the Rust sources (`doc_drift.py` reads the binary's help) |
+| 15-9 | Remove Python: `src/` (but the shim), `uv.lock`, the real `pyproject.toml`, `crates/py` (and `library/warnlog.rs`, which only it calls), `dsp/pyproject.toml`, `dsp-wheels.yml`, `tests/*.py`, the `dsp/check_*.py` gates and `*_side.py`, the scripts above; in crates/app `hand_off`, `TRACK_ANALYZER_PYTHON`, `DJTA_WHY`, `DJTA_NATIVE`, the `Unsupported` variants; launchers without uv; CI (tests.yml, app.yml, release.yml) on cargo only (tests.yml also runs `ref_index.py --check`, which test_ref_index.py ran); the Docker test image on Rust; the skills' scripts on the binary or the Rust sources (`doc_drift.py` reads the binary's help) |
 | 15-9b | The repo becomes the app's own (`puppi3s-track-analyzer`). The rename on GitHub is the user's step, taken when this part starts: GitHub then redirects the old name's git, API and release-download URLs, but not its Pages site (the guide's address changes). `track-analyzer/*` moves to the root with `git mv` (the untracked `data/`, `logs/`, `target/` and `*.local.md` follow by hand; if the local `dj-tools` folder is renamed too, Claude Code's project memory, kept under a path made from the folder's, moves with it); the two `.claude/skills` merge (the root copy lacks `post-mix`); the root README and `site/index.html` give way to the app's; CI's path filters, `working-directory` lines and release.yml's `HEAD:track-analyzer` follow; the shim's stub `pyproject.toml` is committed at the root (15-10 needs it there). URLs to the new name: `REPOS` with it first (webjobs.rs), `DEMUCS_URL`, the page's source and "report it" links, README, GUIDE, RELEASING; the Demucs asset (`models-demucs-1`) is uploaded under it (TF has none: it comes from PyPI and Google). No repo may ever be created under the old name: that ends the redirect 1.x's update check and its uv index (`releases/expanded_assets/dsp-v0.5.0` in 1.x's pyproject.toml) rely on, checked with curl after the rename; the `dsp-v…` releases stay while 1.x is in use. Gate: every workflow green from the new paths, `cargo test`, the app running from a fresh clone |
 | 15-10 | The 1.x update path: the shim, and a check of what 1.x's `install_zip` does with files missing from the new zip. On an Intel Mac the shim stops with the launcher's message (Intel Macs stay on 1.5, Decisions) instead of failing to find a binary. Gate: a v1.5.0 zip install (temp folder, a copy of a data folder, its own HOME) updated from its page to the 2.0 candidate zip (release answer from a local fixture) ends with the binary serving the page, `scan` finding nothing new and the `.joblib` models converted (and kept); and a 1.x git clone updated from its page to the 2.0 candidate commit: its `data/`, `logs/` and own files follow the app to the root (`update._moved_to_root`, which looks for the root's `pyproject.toml`), and the page tells it to start from there: macOS here, the Linux container, Windows CI |
 | 15-11 | Docs (README's install without uv, the first-start download, GUIDE, docs/commands, CLAUDE.md's file table as crates, notes/*.md's `.py` references, THIRD-PARTY.md: TF Apache-2.0, FFmpeg's licence and source, ORT MIT, the Rust crates, WINDOWS.md, RELEASING.md, CHANGELOG, the update-docs skill), then the stage gate: a fresh install from the CI zip with no .venv and no uv on PATH on macOS arm64, Linux x86_64 (CI and the test container) and Windows (CI); an existing data folder opens with no rescan |
@@ -3062,3 +3062,146 @@ Agreed 2026-12-01; details settled when the stage starts.
     up (bugs.md); Windows' OS errors worded as Rust's, now as Python's open() words them (`fail::py_errno`: the C
     runtime's `_dosmaperr` and MSVC's texts; `io_type` by it); source locations with `\` on Windows. Open: clips.rs,
     lexicon.rs and webread.rs word errno themselves (POSIX numbers and texts): on Windows through `py_errno` too.
+- **Stage 15-6: the shipped files in `resources/` (December 2026).** `git mv` of `src/dj_track_analyzer/web/`,
+  `dj_genres.json` and the starters' `colors.json`, `cues.json`, `keynet.npz` and `keynet.LICENSE` to `resources/`
+  (beside `bin/` in the zip, which takes it from `git archive`; beside `target/` in a checkout).
+  - **Kept in `src/` until 15-9:** the starters' `.joblib` (check_joblib.py's inputs; make_starter.py still writes
+    one there, its JSON to `resources/starter/`). With the JSON in another folder, a `.joblib` newer than it in a
+    fresh checkout can no longer be picked first. `groove_genre/` too: a Python package `analysis.py` imports; Rust
+    never reads it (ported into `crates/features` and `crates/analysis`), so it goes with `src/`.
+  - **Rust:** `host::project()` is the app folder found from the binary (`app_of`: the nearest of the exe's 3 parent
+    folders with `resources/dj_genres.json`; `bin/<system>/..` or `target/<profile>/..`), the build's
+    `CARGO_MANIFEST_DIR` only as the fallback (test binaries in `deps/`, another `CARGO_TARGET_DIR`). `package()` is
+    `resources()`. The default data folder (no `TRACK_ANALYZER_HOME`), `logs/` and the jobs' working folder follow it:
+    before, a CI-built binary in the zip pointed at the runner's checkout for all of these (bugs.md). An update now
+    also removes files the new version dropped from `resources/` (`appcmds::gone`).
+  - **Python:** `analysis.RESOURCES` (`parents[2] / "resources"`): `STARTER_DIR`, `dj_rules()`'s fallback, `web.PAGE`,
+    `keycnn.WEIGHTS`; tests, check_native.py's two `!rules` cases, guide_labels.py, convert_keynet.py, the Dockerfile
+    (`COPY resources`) and `.ignore` follow.
+  - **spec.rs** is edited by hand; its header says so. `scripts/gen_cli_spec.py` writes nothing now: it prints a diff
+    against what cli.py's parser gives and exits 1 if they differ (matches today), until 15-9 removes both.
+  - Checks: `cargo test --release -p app --features tf` 52 (new: `the_app_folder_is_found_from_the_binary`,
+    `files_the_new_version_dropped_are_removed`); pytest 542 passed, 7 skipped
+    (test_rekordbox_grids.py read tracks.js beside web.py: now `web.PAGE`'s folder); the release binary copied
+    with its dylibs into a temp `bin/macos-arm64/` beside a copy of `resources/`, no `TRACK_ANALYZER_HOME`: the page
+    whole (every include filled in), `/api/setup`'s `home` the copy's own `data/`, both starters found.
+- **Stage 15-7a: the test map and the harness (December 2026).** docs/RUST-tests.md maps every pytest test to the
+  Rust test or gate group that covers it, to where it gets ported (U: a unit test beside the code; I: an integration
+  test in `crates/app/tests/`), or drops it with the reason (mostly the "Rust equals Python" proofs of a port, whose
+  outputs 15-8's goldens keep; a bug case inside one is still ported). The rest of 15-7 is split by that map (b-f).
+  - **Harness** (`crates/app/tests/common/`, conftest.py ported): a temp folder per test with `home/`, `data/` and
+    `music/`; the made-up library (three tracks with accents and Japanese names plus Traktor's recording, as FLAC
+    from a small writer of uncompressed VERBATIM frames, no PyAV), collection.nml and Settings.tsi as conftest
+    writes them; `Lib::cli`/`run` start the binary (`CARGO_BIN_EXE_…`) with that HOME, `TRACK_ANALYZER_HOME` and
+    `TRACK_ANALYZER_PYTHON` at a path that isn't there (a hand-off fails the test); `Lib::web` serves the page on a
+    free port, with a small HTTP client; `FakeTraktor` (a link to `sleep` named "Traktor Pro 4"; ping.exe on
+    Windows) under a lock no other test of the binary holds meanwhile; tags read and written with `crates/tags`.
+  - **The `stand-in` feature** (test-only, `stand-in = ["tf"]`): with DJTA_STAND_IN naming a JSON file {file name:
+    [genres, colour]}, `scanhost::analysed` and `analyze` return fake_analysis's result and `models_present()` is
+    true (native.rs `stand_in`). Release builds (`--features tf`) have none of it. Each test file is a `[[test]]`
+    with `required-features = ["stand-in"]`: `FFMPEG_DIR=$PWD/target/ffmpeg-8.1 cargo test --release -p app
+    --features tf,stand-in`. That build replaces `target/release/dj-track-analyzer` without the install-name fix of
+    `scripts/dsp-rust-mac.sh app` (the harness sets DYLD_LIBRARY_PATH to the binary's folder); run the script
+    again before pytest.
+  - **Ported:** test_traktor_write.py (5 + the Windows-only unplugged drive), test_names.py, and five CLI cases
+    (`tests/cli.rs`). first_scan_scores_hype checks the scorer's "(hype not scored: …)" line (three tracks are under
+    its 20) where pytest counted calls of a stand-in; genres_only_in_traktor sets the hand genre as `set_manual`
+    does (`edit --genre` also holds it). Python's injected KeyboardInterrupt (scan_stops_on_ctrl_c_as_python) moves to
+    part d, as a real Ctrl-C into a scan of slow stand-ins beside the Stop button's test.
+  - **Bug found (Rust only):** the Tracks tab answered 500 ("no such table: genre_keep") and a second scan would stop
+    on a library only the binary had scanned: the hold tables were read on a plain connection where Python's
+    `_hold_db` makes them first. `webread` and `scanhost` read them through `hold_db()` now (bugs.md).
+
+- **Stage 15-7b1: Rekordbox's master.db in the tests (December 2026).** `tests/common/rekordbox.rs` builds
+  conftest.make_master_db's database: an empty file opened with `library::rekordbox::open` (Rekordbox's key), the
+  tables from `tests/fixtures/master-schema.sql` (pyrekordbox 0.5.0's models dumped once with SQLAlchemy, every column
+  nullable but the key), and rows filled as pyrekordbox's models fill them (dates, rb_* zero). `Lib::choose_rekordbox`
+  picks the app and the database as the Setup tab does; `FakeTraktor::rekordbox` is a running "rekordbox" for the
+  refusals. Ported: test_rekordbox.py (one page test for the app switch, the database check and the Setup counts;
+  the plain-rows cases as unit tests beside the code: `rb_from` split out of native.rs `rb_source` and
+  `rb_meta_of` out of webread.rs `rb_meta` so rows can be given) and test_rekordbox_write.py (10 tests). rekordbox.cues
+  dropped: nothing calls it. `hype --traktor` scores 20 tracks or none, so the undo chains write hype with `edit
+  --hype`. No Python bug found on the way. Left for b2: test_rekordbox_cues.py, _grids.py (an ANLZ writer), _sets.py.
+- **Stage 15-7b2: Rekordbox's cues, grids and sets in the tests (December 2026).** `tests/common/rekordbox.rs`
+  writes test_rekordbox_grids._dat's ANLZ file (PMAI header + one PQTZ grid, `write_dat`) and points a djmdContent
+  row at it (`rb_anlz`: AnalysisDataPath from share/, Length 30; `grid_all` grids every track), since the Rust
+  reader finds grids in the real files where pytest stood in for `first_downbeat`. Ported through the CLI and the
+  page: test_rekordbox_cues.py (`tests/rekordbox_cues.rs`, 9: `cues.set_plan` is `/api/cues/approve`, `cues.apply`
+  is `cues apply`, `restore=True` a `sync --only cues`, `other=True` a `sync --copy --only cues` on a collection.nml
+  with hot cues; the grids cache test became "the page sees master.db change", the page reads it on every request;
+  `shift_ms` split out of `library::rekordbox::grids_on` for mp3_times_move_one_frame), test_rekordbox_grids.py
+  (`tests/rekordbox_grids.rs`, 4: `/api/grid/approve`, `grids apply`, `/api/grid/write`, `/api/grid/undo`,
+  `/api/cues/undo`; "approved on another grid" is the .DAT rewritten after approving), test_rekordbox_sets.py
+  (`tests/rekordbox_sets.rs`, 6: `set --traktor --name`, `set --remove`, `crates --traktor`, `set --playlist`,
+  `tempo load` / `native` on the scanned view with known values written into at-145/collection.db; colours and hype
+  edited by hand, as scoring hype needs 20 tracks; the History tests call `history_rows` + `rb_histories` on a
+  built master.db, as no command shows play lengths). Test helpers `num`, `qs`, `body` in `tests/common/mod.rs`.
+  No Python bug found on the way. Row 15-7's b is done.
+- **Stage 15-7c: sync and the writers' bookkeeping in the tests (December 2026).** Ported through the CLI and the
+  page: test_sync.py (`tests/sync.rs`, 17: every step of `sync` and `sync --copy` on Traktor and Rekordbox, the one
+  undo, samples, moved and added tracks, Traktor's grid and cues into Rekordbox and the other way, `scan --traktor`
+  reading both apps), test_backup_names.py (`tests/backups.rs`), test_offset_cache.py (`tests/offsets.rs`: MP3
+  frames written by the test, cache.db's audio_offset rows as the evidence of a probe), test_stamp.py
+  (`tests/stamp.rs`, through `edit --colour`), test_sync_page.py (`tests/page_sync.rs`: /api/jobs's command lines,
+  /api/setup's labels and undo flags), test_view_missing.py (`tests/page_tracks.rs`). Where pytest faked something
+  the binary can't be told: hype set in collection.db (3 tracks are too few to score), so a sync's second write is
+  the crates step's; the clock not frozen but every second of the next minute's names taken. Unit tests:
+  `library::plans::steps_of` (split out of native.rs's sync text) for text_tells_a_step…, `rbwrite::backup` order,
+  `write::stamp_key`. No Python bug found on the way. Row 15-7's c is done.
+- **Stage 15-7d1: the page's jobs and Setup tab in the tests (December 2026).** d split at a file boundary (d2:
+  model_switches, mygenres, update, standalone's page tests). Ported through the page: test_doing.py
+  (`tests/page_doing.rs`; the guards as `web.rs` unit tests), test_jobs.py (`tests/page_jobs.rs`),
+  test_colour_kept.py (`tests/page_colours.rs`), test_collection_choice.py's page tests and test_tools.py's
+  (`tests/page_setup.rs`), scanloop's Ctrl-C and clipdesc's page_job_arguments (`tests/page_jobs.rs`). Where pytest
+  monkeypatched, the binary is given something real: a stand-in track that takes seconds (a third element in the
+  stand-in's table), a `brew` on the page's PATH whose interpreter is gone (a job that can't start), an
+  `osascript`/`zenity` on its PATH that answers or cancels (Browse…). The Stop test now stops a real scan: a scan
+  catches its Ctrl-C, saves what it has and exits 0, as Python's did (pytest's stood-in job exited 130). Two Python
+  behaviours the port had missed, now in Rust: Windows' below-normal priority for every command but `web`
+  (`host::lower_priority`, cli.lower_priority), and the job log reader's Windows mode, where "\r\n" is a line end
+  even split across reads (a winget line was shown only as the live meter, then dropped). Split out for unit tests:
+  `appcmds::unpack_rubberband`, `webread::installer`. new_labels' cache test dropped (the page keeps no cache of
+  those counts); the two real Rubber Band installs on Windows dropped (unpack_rubberband's test checks the download;
+  the installers' smoke test, 15b, installs one). No Python bug found on the way.
+- **Stage 15-7d2: model switches, your genres, update and the mix page in the tests (December 2026).** Row 15-7's d
+  done (d1 + d2). Ported: test_model_switches.py, test_mygenres.py, test_update.py whole and test_standalone.py's
+  three page tests (map: docs/RUST-tests.md). Where Python monkeypatched a model or a path, the Rust function now
+  takes what Python's did: `bundle::switch_mode` (colours' and cues' copies of analysis.switch_mode, one function now;
+  the setting read only where it was), `bundle::hash_of`, `cues::scores` (Both's per-bar mix), `Bundles::predict_with`,
+  `colortrain::measured`/`disagreements`, `cuetrain::measured` (the starter's scores from a closure, Python's `Const`),
+  `appcmds::install_zip_with`/`undo_at`/`git_update` (the app and backups folders, the file writer),
+  `webjobs::releases_with`/`check_at`/`steps_in`/`install_kind_at`/`installed_commit_at`/`git_blocker_at` (the unused
+  app_dir() `git_blocker` dropped). Integration tests: `tests/switches.rs`, `tests/mygenres.rs` (made-up embeddings
+  written into cache.db with store's own `emb_put`, through a small `common::Sqlite`), `tests/update.rs` (the binary
+  on a made-up app with TRACK_ANALYZER_APP and GitHub's answers in TRACK_ANALYZER_RELEASES), `tests/page_mix.rs`.
+  Two asserts changed with the destination: traktor.known_genres() is seen as the Setup status's `in_use` (both
+  follow my_genres_in_use()), and the pre-switch database is moved over by the binary's `db()` on the native file,
+  so the hand-set genre is put back there (pytest read a copy apply_manual leaves alone). The app suite: 192 tests.
+  No Python bug found on the way.
+- **Stage 15-7e1: the pure units, anlz_splice to jobs_rust (December 2026).** e split at a file boundary (e2:
+  mixtools_rs to warnings). Ported as unit tests beside the code, with Python's answers written in: the e rows of
+  anlz_splice, collection_choice, collection_rust, colledit_rust, dj_genres, edits_rust, find_library, history_find
+  and jobs_rust (map: docs/RUST-tests.md). Where Python monkeypatched, the function takes what Python's did:
+  `find::auto_collection_in` and `find_collection_in` (the Documents folders; find_collection still asks for them
+  only when nothing chosen answers), `find::newer_collection_with` (the collection found), `webread::label_with`
+  (the chosen app's name, the tempo view's state), `native::rules_of` (dj_genres.json's text: crates/analysis can't
+  read JSON without `core`, so the genre rules are checked in crates/app on the shipped file). The library's tests
+  use an in-memory SQLite (`library::testsql::Mem`). Dropped: jobs_rust's rekordbox_caches_apart (Rust has no such
+  cache); collection_choice's Windows dialog test was already ported in d1. One difference kept, not fixed: a
+  settings.json holding an int past 64 bits, which Python read and kept, is a ValueError in the binary and the file
+  is left as it was (`settings_bigint_is_refused_and_kept`). Tests: library 90, the app suite 202. No Python bug
+  found on the way.
+- **Stage 15-7e2: the pure units, mixtools_rs to warnings (December 2026).** Ported as unit tests beside the code,
+  with Python's answers written in: mixtools_rs, paths, ref_index, ro_uri, scanloop_rust's e part, smalls_rust,
+  store, tempo_lexicon_rs's e part, tempo_unload_colours, tracklist_check, tracklist_clips_rs, tracklist_speed_ties,
+  traktor_write's e part and warnings (map: docs/RUST-tests.md). Where Python monkeypatched, the function takes what
+  Python's did: `collection::win_missing_for_good` (Windows' folder check), `tk::check_closed_with` (the running
+  state), `mix::rejudged_basis` (the genre basis text, out of `rejudge`). crates/store's tests run in crates/library
+  (`store_tests.rs` on `testsql::Mem`): crates/store has no SQLite of its own. Chapters, describe_highlights and
+  _runs are tested on crates/app's versions over the saved result (crates/py's go at 15-9); tracklist.check in its
+  parts (the view folders, the untitled play's name, no "at None BPM", the summary's line), as `check` measures
+  real audio (gate group `mix`). Dropped: the warnings tests and smalls_rust's lone surrogate (the binary has no
+  Python warnings; `library/warnlog.rs` is called only by crates/py, so it can go with it at 15-9), the urllib size
+  check (no urllib fallback in the binary). ref_index's check is the script's own `--check` on plain python3; 15-9
+  runs it in CI. Tests: library 121, the app suite 211 (mygenres' train_gives_your_genre… once
+  reset its page connection, then passed five runs in a row), pytest 542. No Python bug found on the way.

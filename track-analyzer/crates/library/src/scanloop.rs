@@ -653,6 +653,16 @@ mod tests {
         assert_eq!(v[2].0, "/c");
     }
 
+    /// tests/test_scanloop_rust.py's traktor_info_not_finite_is_none (docs/RUST-tests.md, 15-7e2): Python's
+    /// load_traktor_info raised or hung on an infinite BPM; a NaN one is None too.
+    #[test]
+    fn traktor_info_not_finite_is_none() {
+        let v = traktor_info(&[("/a.mp3".into(), Value::Real(f64::INFINITY), t("8A")), ("/b.mp3".into(), Value::Real(f64::NAN), Value::Null),
+                               ("/c.mp3".into(), Value::Real(63.0), t("1B"))], &[], 85.0, 220.0).unwrap();
+        assert_eq!(v, [("/a.mp3".to_string(), Value::Null, t("8A")), ("/b.mp3".to_string(), Value::Null, Value::Null),
+                       ("/c.mp3".to_string(), Value::Int(126), t("1B"))]);
+    }
+
     #[test]
     fn padding() {
         assert_eq!(pad("é", 3, true), "  é");

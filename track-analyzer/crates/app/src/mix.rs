@@ -1007,6 +1007,13 @@ fn check(r: &mut Obj, a: &Analyzer, tl: &Tl, st: &analysis::pipeline::MixState, 
     Ok(())
 }
 
+/// genre_basis' dj_genre after _rejudge_genres; with no BPM played no "at None BPM" (docs/notes/bugs.md).
+fn rejudged_basis(played_bpm: Option<i64>, gated: f64) -> String {
+    let at = played_bpm.map_or(String::new(), |b| format!(" at {b} BPM"));
+    format!("the mix as heard{at}, psy and juke held to 1.5x each track's own-tempo level ({:.0}% of the mix; the rest \
+             has no scan)", gated * 100.0)
+}
+
 /// _rejudge_genres: with the tempo changed, the mix's genre judged at the tracks' own BPMs, psy and juke held.
 #[allow(clippy::too_many_arguments)]
 fn rejudge(r: &mut Obj, ps: &[P], acts: &Acts, h: &Hold, rules: &[analysis::Rule], scores: Option<&[(String, f64)]>,
@@ -1112,9 +1119,7 @@ fn rejudge(r: &mut Obj, ps: &[P], acts: &Acts, h: &Hold, rules: &[analysis::Rule
     };
     oset(r, "discogs_styles_limited", limited);
     let mut gb = match oget(r, "genre_basis") { Some(Json::Object(o)) => o.clone(), _ => vec![] };
-    let at = played_bpm.map_or(String::new(), |b| format!(" at {b} BPM"));
-    oset(&mut gb, "dj_genre", s(format!("the mix as heard{at}, psy and juke held to 1.5x each track's own-tempo level \
-                                         ({:.0}% of the mix; the rest has no scan)", gated * 100.0)));
+    oset(&mut gb, "dj_genre", s(rejudged_basis(played_bpm, gated)));
     oset(r, "genre_basis", Json::Object(gb));
     if let Some(mx) = mixing {
         oset(r, "mixing", mixing_json(mx));
@@ -1525,4 +1530,66 @@ pub(super) fn summary(r: &Obj) -> Result<String, Error> {
         }
     }
     Ok(lines.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    //! tests/test_tracklist_clips_rs.py's chapters, describe_highlights and _runs over the saved result, and
+    //! test_tracklist_check.py's check_odd_view_folder_no_title_no_bpm in its parts (docs/RUST-tests.md, 15-7e2):
+    //! Python's answers written in. `check` itself measures real audio (the gates' `mix` group).
+    use super::*;
+    use store::pyjson::loads;
+
+    fn obj(t: &str) -> Obj {
+        match loads(t).unwrap() {
+            Json::Object(o) => o,
+            _ => panic!(),
+        }
+    }
+
+    const RESULT: &str = r#"{"duration": "6:00", "first_sound_seconds": 2.0, "highlights": [{"start": "1:00", "end": "1:40"}],
+        "tracklist": {"tracks": [{"n": 1, "artist": "A", "title": "One", "start": "0:30"}, {"n": 2, "title": "Two", "start": "0:35"},
+                                 {"n": 3, "start": "1:20"}, {"n": 4, "artist": "D", "start": "3:00"}]}}"#;
+
+    #[test]
+    fn chapters_fold_short_plays() {
+        assert_eq!(chapters(&obj(RESULT), 14.0).unwrap(), ["0:00 Intro", "0:14 A - One / Two", "1:04 ?", "2:44 D"]);
+        assert!(chapters(&obj(r#"{"tracklist": null}"#), 0.0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn describe_highlights_as_python() {
+        let mut r = obj(RESULT);
+        describe_highlights(&mut r, Some(14.0)).unwrap();
+        let Some(Json::List(hs)) = oget(&r, "highlights") else { panic!() };
+        assert_eq!(hs[0], loads(r#"{"start": "1:00", "end": "1:40", "video": "0:44-1:24", "track": "Two",
+                                   "tracks": [{"name": "Two", "seconds": 20}, {"name": "track 3", "seconds": 20}]}"#).unwrap());
+    }
+
+    #[test]
+    fn runs_merge_neighbours() {
+        let segs = loads(r#"[{"start": "0:00", "end": "2:00", "g": "Trance"}, {"start": "2:00", "end": "4:00", "g": "Trance"},
+                             {"start": "4:00", "end": "6:00"}]"#).unwrap();
+        let Json::List(segs) = segs else { panic!() };
+        assert_eq!(runs(&segs, "g").unwrap(), ["0:00-4:00 Trance"]);
+    }
+
+    /// A play with no title and no path is named "" in the timeline (Python's Path(None) crashed), a rejudged mix
+    /// with no BPM doesn't say "at None BPM", and the summary counts the tracks from the history file.
+    #[test]
+    fn check_odd_view_folder_no_title_no_bpm() {
+        assert_eq!(stem(""), "");
+        assert_eq!(stem("/m/a.b.mp3"), "a.b");
+        let none = rejudged_basis(None, 0.5);
+        assert!(none.starts_with("the mix as heard, psy and juke held") && !none.contains("None"), "{none}");
+        assert!(rejudged_basis(Some(145), 0.5).starts_with("the mix as heard at 145 BPM, psy"));
+        let r = obj(r#"{"file": "/x/mix.wav", "duration": "16:40", "timeline": [{"start": "0:00", "end": "16:40", "dj_genre": "House", "tracks": [""]}],
+            "tracklist": {"history": "/h/history.nml", "recording_start": "2026-11-03 21:00:00", "overlap_share": 0.1,
+                          "keylock": {"verdict": "on", "matches_with_keylock_on": 1, "matches_with_keylock_off": 0,
+                                      "blend_lag_seconds": 150, "summary": "s"},
+                          "tracks": [{"n": 1, "start": "0:00", "artist": "A", "title": "First", "bpm": 126, "played_bpm": 145},
+                                     {"n": 2, "start": "1:40", "bpm": null}]}}"#);
+        let text = summary(&r).unwrap();
+        assert!(text.contains("Tracklist  2 tracks from history.nml"), "{text}");
+    }
 }

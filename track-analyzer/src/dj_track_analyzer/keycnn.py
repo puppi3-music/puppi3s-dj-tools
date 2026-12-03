@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-WEIGHTS = Path(__file__).resolve().parent / "starter" / "keynet.npz"
+WEIGHTS = Path(__file__).resolve().parents[2] / "resources" / "starter" / "keynet.npz"
 # The repo's preprocess_audio(): what the checkpoint was trained on.
 SR, HOP, N_BINS, BINS_PER_OCTAVE, FMIN = 44100, 8820, 105, 24, 65
 # Blocks: conv layers, then 2x2 max pooling after conv2, conv4 and conv6.

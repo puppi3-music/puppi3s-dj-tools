@@ -4,7 +4,7 @@ Prints candidates; prose labels ("On a Mac:", "Tip:") are expected noise. Run fr
 python3 .claude/skills/update-docs/scripts/guide_labels.py [README.md]  (Markdown: **bold** names)"""
 import glob, html, re, sys
 
-W = "src/dj_track_analyzer/web"
+W = "resources/web"
 page = html.unescape("".join(open(f, encoding="utf-8").read()
                              for f in [f"{W}/index.html", "src/dj_track_analyzer/web.py", *glob.glob(f"{W}/js/*.js")]))
 page = page.replace("\\u2026", "…")

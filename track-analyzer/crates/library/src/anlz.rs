@@ -148,4 +148,29 @@ mod tests {
         assert!(set_grid(&dat, &[(1, 12600, -1)]).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    /// test_anlz_splice.py's unreadable_anlz_is_not_analysed: a header past 28 bytes (pyrekordbox's build cut it
+    /// short) is no grid and refuses a write, rather than a file rebuilt wrong.
+    #[test]
+    fn unreadable_anlz_is_not_analysed() {
+        let mut q = b"PQTZ".to_vec();
+        for v in [24u32, 32, 0, 0x80000, 1] {
+            q.extend_from_slice(&v.to_be_bytes());
+        }
+        q.extend_from_slice(&[0, 1, 0x2e, 0xe0, 0, 0, 0, 5]);
+        let mut d = b"PMAI".to_vec();
+        d.extend_from_slice(&32u32.to_be_bytes());
+        d.extend_from_slice(&((32 + q.len()) as u32).to_be_bytes());
+        d.extend((1u8..=20).collect::<Vec<_>>());
+        d.extend(&q);
+        let dir = std::env::temp_dir().join(format!("anlz-odd-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dat = dir.join("ANLZ0000.DAT");
+        std::fs::write(&dat, &d).unwrap();
+        assert_eq!(read_grid(&dat), None);
+        assert!(set_grid(&dat, &[(1, 12000, 0)]).unwrap_err().contains("not an ANLZ file this can rewrite"));
+        std::fs::write(&dat, file(&[q])).unwrap(); // the same grid under a 28-byte header reads
+        assert_eq!(read_grid(&dat), Some(vec![(1, 12000, 5)]));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

@@ -276,7 +276,7 @@ fn scan(nml: Option<&str>, workers: Option<i64>, rescan: bool) -> Result<Json, E
 /// cues.model_mode() and cues.has_starter() (the web page's correction counts key on them).
 pub(super) fn mode_and_starter() -> Result<(String, Option<PathBuf>), Error> {
     let b = Bundles::read()?;
-    Ok((b.mode()?, crate::native::bundle::saved(&host::package().join("starter/cues.joblib"))?))
+    Ok((b.mode()?, crate::native::bundle::saved(&host::resources().join("starter/cues.joblib"))?))
 }
 
 /// cues.model(): your cue model's bundle, else the starter's.
@@ -293,7 +293,7 @@ struct Bundles {
 impl Bundles {
     fn read() -> Result<Bundles, Error> {
         let own = load(&host::home().join("my_cues.json"))?;
-        let starter_raw = load(&host::package().join("starter/cues.joblib"))?;
+        let starter_raw = load(&host::resources().join("starter/cues.joblib"))?;
         Ok(Bundles { own, starter_raw })
     }
 
@@ -309,24 +309,7 @@ impl Bundles {
 
     /// analysis.switch_mode("cue_model_mode", own, starter_ok)
     fn mode(&self) -> Result<String, Error> {
-        let Some(own) = &self.own else { return Ok("starter".into()) };
-        if truthy_key(own, "starter") {
-            return Ok("starter".into());
-        }
-        if self.starter().is_none() {
-            return Ok("mine".into());
-        }
-        if let Some(Json::Str(c)) = setting(SETTING)?
-            && MODEL_MODES.contains(&c.as_str())
-        {
-            return Ok(c);
-        }
-        let auto = jkey(own, "switch").map(plain).transpose()?.and_then(|s| jkey(&s, "auto").cloned());
-        match auto {
-            Some(Json::Str(s)) if !s.is_empty() => Ok(s),
-            Some(x) if x.truthy() => bad_value(),
-            _ => Ok("mine".into()),
-        }
+        switch_mode(self.own.as_ref(), self.starter().is_some(), || setting(SETTING))
     }
 }
 
@@ -389,6 +372,19 @@ pub(super) fn active() -> Result<Option<Active>, Error> {
     };
     let Some(b) = b else { return Ok(None) };
     Ok(Some(Active { b: Ready::new(b)?, mix: mix.map(Ready::new).transpose()?, w, mode }))
+}
+
+/// cues.scores(mine, starter, w, X) from the models' per-bar scores: Both mixes yours (share w) with the starter's,
+/// cue and loop each; a loop model only one of them has scores alone.
+fn scores(pc: Vec<f64>, pl: Option<Vec<f64>>, starter: Option<(Vec<f64>, Option<Vec<f64>>)>, w: f64) -> (Vec<f64>, Option<Vec<f64>>) {
+    let Some((sc, sl)) = starter else { return (pc, pl) };
+    let mix = |a: &[f64], b: &[f64]| -> Vec<f64> { a.iter().zip(b).map(|(p, q)| w * p + (1.0 - w) * q).collect() };
+    let pl = match (pl, sl) {
+        (None, sl) => sl,
+        (pl, None) => pl,
+        (Some(p), Some(q)) => Some(mix(&p, &q)),
+    };
+    (mix(&pc, &sc), pl)
 }
 
 fn proba1(m: &ml::Model, x: &[f64], rows: usize) -> Result<Vec<f64>, Error> {
@@ -648,19 +644,13 @@ pub(super) fn suggest(a: &Active, path: &str, bpm: f64, grid_ms: f64, measure_if
     let s = cb::similarity(&fm);
     let (x, ncol, info) = cb::features(starts, &fm, &s, grid_ms, grids::kick_on);
     let _ = ncol;
-    let mut pc = proba1(&a.b.cue, &x, nb)?;
-    let mut pl = a.b.loop_.as_ref().map(|m| proba1(m, &x, nb)).transpose()?;
-    if let Some(mix) = &a.mix {
-        let w = a.w;
-        let mc = proba1(&mix.cue, &x, nb)?;
-        pc = pc.iter().zip(&mc).map(|(p, q)| w * p + (1.0 - w) * q).collect();
-        let sl = mix.loop_.as_ref().map(|m| proba1(m, &x, nb)).transpose()?;
-        pl = match (pl, sl) {
-            (None, sl) => sl,
-            (pl, None) => pl,
-            (Some(p), Some(q)) => Some(p.iter().zip(&q).map(|(p, q)| w * p + (1.0 - w) * q).collect()),
-        };
-    }
+    let pc = proba1(&a.b.cue, &x, nb)?;
+    let pl = a.b.loop_.as_ref().map(|m| proba1(m, &x, nb)).transpose()?;
+    let starter = match &a.mix {
+        Some(mix) => Some((proba1(&mix.cue, &x, nb)?, mix.loop_.as_ref().map(|m| proba1(m, &x, nb)).transpose()?)),
+        None => None,
+    };
+    let (pc, pl) = scores(pc, pl, starter, a.w);
     let max_cues = a.b.num("max_cues")?;
     let thr = a.b.num("threshold")?;
     let picks = cb::pick(&pc, max_cues.max(0.0) as usize, thr);
@@ -1086,4 +1076,42 @@ pub(super) fn cues(ns: &Namespace) -> R {
     };
     print_json(&out);
     Ok(Done::Code(ExitCode::SUCCESS))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn j(t: &str) -> Json {
+        store::pyjson::loads(t).unwrap()
+    }
+
+    /// test_model_switches.py's old_starter_cue_features_are_not_mixed_in: a starter whose bars were measured another
+    /// way isn't one to use, so yours applies whatever training measured.
+    #[test]
+    fn old_starter_cue_features_are_not_mixed_in() {
+        let b = Bundles { own: Some(j(r#"{"trained_at": "t", "switch": {"auto": "both"}}"#)),
+                          starter_raw: Some(j(r#"{"starter": true, "version": "bars-1", "trained_at": "s"}"#)) };
+        assert!(b.starter().is_none());
+        assert_eq!(switch_mode(b.own.as_ref(), b.starter().is_some(), || Ok(None)).unwrap(), "mine");
+        let now = Bundles { starter_raw: Some(j(r#"{"starter": true, "version": "bars-3"}"#)), ..b };
+        assert!(now.starter().is_some());
+        assert_eq!(switch_mode(now.own.as_ref(), true, || Ok(None)).unwrap(), "both");
+    }
+
+    /// test_model_switches.py's both_mixes_cue_and_loop_scores_per_bar (Const: column 0 of X, scaled).
+    #[test]
+    fn both_mixes_cue_and_loop_scores_per_bar() {
+        let x = [0.2, 0.8, 0.4];
+        let half: Vec<f64> = x.iter().map(|v| v * 0.5).collect();
+        let (pc, pl) = scores(x.to_vec(), None, Some((half, Some(x.to_vec()))), 0.5);
+        for i in 0..3 {
+            assert!((pc[i] - (0.5 * x[i] + 0.5 * 0.5 * x[i])).abs() < 1e-12);
+        }
+        assert_eq!(pl.unwrap(), x); // yours has no loop model: the starter's loop scores alone
+        let (pc, pl) = scores(x.to_vec(), None, None, 1.0);
+        assert!(pc == x && pl.is_none());
+        let (_, pl) = scores(x.to_vec(), Some(vec![1.0; 3]), Some((x.to_vec(), Some(vec![0.0; 3]))), 0.25);
+        assert_eq!(pl.unwrap(), [0.25; 3]);
+    }
 }

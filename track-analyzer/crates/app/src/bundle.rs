@@ -306,11 +306,39 @@ pub(super) fn track_hash(p: &str) -> String {
         Json::Str(s) if !s.is_empty() => Some(s.clone()),
         _ => None,
     });
-    let ident = match (tag("artist"), tag("title")) {
+    hash_of(tag("artist"), tag("title"), p)
+}
+
+/// track_hash from the tags read: the release (artist and title, normalised), else the file's name.
+fn hash_of(artist: Option<String>, title: Option<String>, p: &str) -> String {
+    let ident = match (artist, title) {
         (Some(a), Some(t)) => format!("{}|{}", norm_ident(&a), norm_ident(&t)),
         _ => format!("file|{}", norm_ident(py_stem(p))),
     };
     sha256_hex(format!("{STARTER_SALT}|{ident}").as_bytes())[..16].to_string()
+}
+
+/// analysis.switch_mode(key, own, starter_ok): the starter until you've trained; then your choice (`chosen`, the
+/// setting), else the lowest error measured at training; yours alone when there's no starter to use.
+pub(super) fn switch_mode(own: Option<&Json>, starter_ok: bool, chosen: impl FnOnce() -> Result<Option<Json>, Error>)
+                          -> Result<String, Error> {
+    let Some(own) = own else { return Ok("starter".into()) };
+    if truthy_key(own, "starter") {
+        return Ok("starter".into());
+    }
+    if !starter_ok {
+        return Ok("mine".into());
+    }
+    if let Some(Json::Str(c)) = chosen()?
+        && MODEL_MODES.contains(&c.as_str())
+    {
+        return Ok(c);
+    }
+    match jkey(own, "switch").map(plain).transpose()?.and_then(|s| jkey(&s, "auto").cloned()) {
+        Some(Json::Str(s)) if !s.is_empty() => Ok(s),
+        Some(x) if x.truthy() => bad_value(),
+        _ => Ok("mine".into()),
+    }
 }
 
 /// np.float16(x) as a float (numpy's double-to-half: one rounding, ties to even).
@@ -333,4 +361,51 @@ pub(super) fn f16_array(v: &[f64]) -> Json {
         ("shape", Json::List(vec![Json::Int(v.len() as i64)])),
         ("data", Json::List(v.iter().map(|&x| Json::Float(f16(x))).collect())),
     ]))])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn j(t: &str) -> Json {
+        store::pyjson::loads(t).unwrap()
+    }
+
+    fn mode(own: Option<&Json>, starter_ok: bool, chosen: Option<&str>) -> String {
+        switch_mode(own, starter_ok, || Ok(chosen.map(|c| Json::Str(c.into())))).unwrap()
+    }
+
+    /// test_model_switches.py's starter_until_trained_then_measured_auto_then_your_choice (the choice as the setting
+    /// holds it; a starter that's gone as starter_ok false).
+    #[test]
+    fn starter_until_trained_then_measured_auto_then_your_choice() {
+        assert_eq!(mode(None, true, None), "starter");
+        assert_eq!(mode(None, true, Some("mine")), "starter"); // a choice can't apply before you've trained
+        let old = j(r#"{"trained_at": "t"}"#); // trained before the switch measured anything: as before
+        assert_eq!(mode(Some(&old), true, None), "mine");
+        let own = j(r#"{"trained_at": "t2", "switch": {"auto": "both", "both_weight": 0.25}}"#);
+        assert_eq!(mode(Some(&own), true, None), "both");
+        assert_eq!(switch_weight(&own).unwrap(), 0.25);
+        assert_eq!(switch_weight(&old).unwrap(), SWITCH_DEFAULT_WEIGHT);
+        assert_eq!(mode(Some(&own), true, Some("starter")), "starter");
+        assert_eq!(mode(Some(&own), true, Some("half")), "both"); // not a choice
+        // no starter in this copy: yours, whatever was chosen
+        assert_eq!(mode(Some(&own), false, Some("starter")), "mine");
+        assert_eq!(mode(Some(&j(r#"{"starter": true}"#)), true, Some("mine")), "starter");
+    }
+
+    /// test_model_switches.py's track_hash_same_release_same_hash: the tags as read.
+    #[test]
+    fn track_hash_same_release_same_hash() {
+        let s = |x: &str| Some(x.to_string());
+        let a = hash_of(s("Beyoncé"), s("Halo (Original Mix)"), "/m/a.mp3");
+        let b = hash_of(s("BEYONCE"), s("Halo"), "/m/b.flac");
+        let c = hash_of(s("Beyonce"), s("Halo (Dub)"), "/m/c.mp3");
+        assert!(a == b && b != c);
+        assert!(a.len() == 16 && !a.contains("halo"));
+        // no tags: by the file's name, wherever it is
+        assert_eq!(hash_of(None, None, "/m/d.mp3"), hash_of(None, s("Halo"), "/m/elsewhere/d.mp3"));
+        // a file that isn't there has no tags
+        assert_eq!(track_hash("/nowhere/d.mp3"), hash_of(None, None, "/m/d.mp3"));
+    }
 }

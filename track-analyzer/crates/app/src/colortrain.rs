@@ -200,6 +200,23 @@ fn instrument_check(rows: &[Option<&Json>], y: &[i64], used: &[i64], names: &[St
     }).collect()))
 }
 
+/// colors._disagreements(paths, y, pos): the tracks placed 1.5 colours or more from yours, the biggest gap first.
+fn disagreements(paths: &[&str], y: &[i64], pos: &[f64]) -> Vec<Json> {
+    let mut dis: Vec<(f64, Json)> = vec![];
+    for (i, p) in paths.iter().enumerate() {
+        let (ps, a) = (pos[i], y[i] as f64);
+        if (ps - a).abs() >= 1.5 {
+            let gap = np::py_round((ps - a).abs(), 2);
+            dis.push((gap, obj(vec![("file", Json::Str(file_name(p))), ("path", Json::Str(p.to_string())),
+                                    ("your_colour", Json::Str(COLOR_NAMES[y[i] as usize - 1].into())),
+                                    ("sounds_like", Json::Str(describe_position(ps).color.into())),
+                                    ("position", r(ps, 2)), ("gap", Json::Float(gap))])));
+        }
+    }
+    dis.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
+    dis.into_iter().map(|d| d.1).collect()
+}
+
 /// colors.measure_switch(paths, y, mine, raws)
 fn measure_switch(bs: &Bundles, pairs: &[Pair], y: &[i64], mine: &[f64]) -> Result<Option<Json>, Error> {
     let Some(sb) = bs.starter.as_ref() else { return Ok(None) };
@@ -207,6 +224,14 @@ fn measure_switch(bs: &Bundles, pairs: &[Pair], y: &[i64], mine: &[f64]) -> Resu
     for p in pairs {
         sp.push(bs.position(Some(sb), &p.hit.track(&p.info))?.map(|g| np::py_round(g.0, 3)));
     }
+    let paths: Vec<&str> = pairs.iter().map(|p| p.path.as_str()).collect();
+    measured(sb, &paths, sp, y, mine, track_hash)
+}
+
+/// measure_switch with the starter's positions `sp` (rounded; None: it couldn't place the track) and `hash` for the
+/// tracks it learned from.
+fn measured(sb: &Cb, paths: &[&str], sp: Vec<Option<f64>>, y: &[i64], mine: &[f64], hash: impl Fn(&str) -> String)
+            -> Result<Option<Json>, Error> {
     let placed: Vec<usize> = (0..sp.len()).filter(|&i| sp[i].is_some()).collect();
     let learned: Vec<String> = match sb.get("learned_from").map(plain).transpose()? {
         Some(Json::List(l)) => l.into_iter().map(|v| if let Json::Str(s) = v { Ok(s) } else { bad_value() }).collect::<Result<_, _>>()?,
@@ -214,7 +239,7 @@ fn measure_switch(bs: &Bundles, pairs: &[Pair], y: &[i64], mine: &[f64]) -> Resu
     };
     let learned: HashSet<String> = learned.into_iter().collect();
     let seen: HashSet<usize> = if learned.is_empty() { placed.iter().copied().collect() } else {
-        placed.iter().copied().filter(|&i| learned.contains(&track_hash(&pairs[i].path))).collect()
+        placed.iter().copied().filter(|&i| learned.contains(&hash(paths[i]))).collect()
     };
     let fair: Vec<usize> = placed.iter().copied().filter(|i| !seen.contains(i)).collect();
     let n = y.len();
@@ -522,19 +547,7 @@ fn train(ns: &Namespace, bs: &Bundles, heads: &Heads, pairs: &mut [Pair], (all, 
             ("exact", r(idx.iter().filter(|&&i| hard[i] == c).count() as f64 / k, 2)),
             ("within_one", r(idx.iter().filter(|&&i| (hard[i] - c).abs() <= 1).count() as f64 / k, 2))]))
     }).collect();
-    let mut dis: Vec<(f64, Json)> = vec![];
-    for i in 0..n {
-        let (ps, a) = (pos[i], y[i] as f64);
-        if (ps - a).abs() >= 1.5 {
-            let gap = np::py_round((ps - a).abs(), 2);
-            dis.push((gap, obj(vec![("file", Json::Str(file_name(&pairs[i].path))), ("path", Json::Str(pairs[i].path.clone())),
-                                    ("your_colour", Json::Str(COLOR_NAMES[y[i] as usize - 1].into())),
-                                    ("sounds_like", Json::Str(describe_position(ps).color.into())),
-                                    ("position", r(ps, 2)), ("gap", Json::Float(gap))])));
-        }
-    }
-    dis.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
-    let dis: Vec<Json> = dis.into_iter().map(|d| d.1).collect();
+    let dis = disagreements(&pairs.iter().map(|p| p.path.as_str()).collect::<Vec<_>>(), &y, &pos);
     // the scale check
     let mut sanity: Vec<(String, Json)> = vec![];
     for &c in &used {
@@ -634,4 +647,69 @@ fn train(ns: &Namespace, bs: &Bundles, heads: &Heads, pairs: &mut [Pair], (all, 
         out.push(("views_refreshed".into(), Json::List(vs.iter().map(|v| Json::Float(v.1)).collect())));
     }
     Ok(Json::Object(out))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn get<'a>(v: &'a Json, k: &str) -> &'a Json {
+        jkey(v, k).unwrap_or_else(|| panic!("no {k} in {}", store::pyjson::dumps(v)))
+    }
+
+    /// test_model_switches.py's _colour_case: n tracks of colours 1..7 in turn, the starter placing colour c at
+    /// starter_at(c), its learned_from as given; the hash is the path (as the test's track_hash).
+    fn case(n: usize, starter_at: fn(i64) -> f64, learned: &[String], mine: impl Fn(usize, i64) -> f64) -> Json {
+        let paths: Vec<String> = (0..n).map(|i| format!("/music/t{i}.mp3")).collect();
+        let y: Vec<i64> = (0..n).map(|i| 1 + i as i64 % 7).collect();
+        let sb = Cb::new(obj(vec![("starter", Json::Bool(true)), ("trained_at", Json::Str("s".into())),
+                                  ("learned_from", Json::List(learned.iter().map(|s| Json::Str(s.clone())).collect()))])).unwrap();
+        let sp = y.iter().map(|&c| Some(starter_at(c))).collect();
+        let mine: Vec<f64> = y.iter().enumerate().map(|(i, &c)| mine(i, c)).collect();
+        let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
+        measured(&sb, &refs, sp, &y, &mine, |p| p.to_string()).unwrap().unwrap()
+    }
+
+    #[test]
+    fn colour_measurement_picks_the_starter_when_it_knows_your_habits() {
+        let sw = case(70, |c| c as f64, &["/music/t0.mp3".into()],
+                      |i, c| (c as f64 + if i % 2 == 1 { 1.2 } else { -1.2 }).clamp(1.0, 7.0));
+        assert_eq!(get(&sw, "measured_on"), &Json::Int(69)); // the track it learned from: left out
+        assert_eq!(get(&sw, "starter_learned_from_these"), &Json::Int(1));
+        assert_eq!(get(&sw, "auto"), &Json::Str("starter".into()));
+        assert_eq!(jnum(get(get(get(&sw, "errors"), "starter"), "average_error_per_colour")), Some(0.0));
+        assert_eq!(get(&sw, "both_weight"), &Json::Float(0.25));
+        assert!(matches!(get(&sw, "starter_position"), Json::List(l) if l.len() == 70));
+    }
+
+    #[test]
+    fn colour_measurement_picks_yours_when_the_starter_reads_the_scale_backwards() {
+        let sw = case(70, |c| (8 - c) as f64, &[], |_, c| c as f64);
+        // a starter without its list can't be judged fairly
+        assert!(get(&sw, "errors") == &Json::Null && get(&sw, "auto") == &Json::Str("mine".into()));
+        assert!(matches!(get(&sw, "note"), Json::Str(n) if n.contains("doesn't list")));
+        let sw = case(70, |c| (8 - c) as f64, &["x".into()], |_, c| (c as f64 + 0.4).clamp(1.0, 7.0));
+        assert_eq!(get(&sw, "auto"), &Json::Str("mine".into()));
+        assert_eq!(get(&sw, "both_weight"), &Json::Float(0.75));
+    }
+
+    #[test]
+    fn colour_measurement_falls_back_to_yours_when_the_starter_learned_from_your_tracks() {
+        let learned: Vec<String> = (0..50).map(|i| format!("/music/t{i}.mp3")).collect();
+        let sw = case(70, |c| c as f64, &learned, |_, c| c as f64);
+        assert_eq!(get(&sw, "measured_on"), &Json::Int(20));
+        assert!(get(&sw, "errors") == &Json::Null && get(&sw, "auto") == &Json::Str("mine".into()));
+        let Json::Str(note) = get(&sw, "note") else { panic!() };
+        assert!(note.contains("learned from 50 of your 70") && note.contains("needs 30"), "{note}");
+    }
+
+    /// test_model_switches.py's disagreements_are_plain_numbers: Python's gap was a numpy float, saved tagged as one.
+    #[test]
+    fn disagreements_are_plain_numbers() {
+        let d = disagreements(&["/a.mp3", "/b.mp3", "/c.mp3"], &[1, 7, 4], &[4.6, 5.2, 4.2]);
+        assert_eq!(d.iter().map(|x| get(x, "file").clone()).collect::<Vec<_>>(), [Json::Str("a.mp3".into()), Json::Str("b.mp3".into())]);
+        assert_eq!(d.iter().map(|x| get(x, "gap").clone()).collect::<Vec<_>>(), [Json::Float(3.6), Json::Float(1.8)]);
+        assert!(d.iter().all(|x| matches!(get(x, "position"), Json::Float(_))));
+        assert!(!store::pyjson::dumps(&Json::List(d)).contains("__np__"));
+    }
 }

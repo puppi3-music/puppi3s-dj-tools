@@ -706,6 +706,26 @@ pub fn sync_undoable(file: &str, app: &str) -> Result<bool> {
 mod tests {
     use super::*;
 
+    /// test_tools.py's install_buttons, the job half: the Setup tab's Install runs Homebrew, winget or Rubber Band's
+    /// own build; with none of them it's the ValueError the page shows (with the command to type).
+    #[test]
+    fn install_jobs() {
+        let ctx = |brew: Option<&str>, winget: Option<&str>| Ctx {
+            app_name: "Traktor".into(), brew: brew.map(String::from), winget: winget.map(String::from), audio_exts: vec![],
+            mix_dir: String::new(), hints: vec![("ffmpeg".into(), "brew install ffmpeg".into())],
+        };
+        let tool = |t: &str| vec![("tool".to_string(), Json::Str(t.into()))];
+        assert_eq!(tool_install(&tool("ffmpeg"), &ctx(Some("/opt/homebrew/bin/brew"), None)).unwrap(),
+                   ["/opt/homebrew/bin/brew", "install", "ffmpeg"]);
+        assert!(tool_install(&tool("gimp"), &ctx(Some("brew"), None)).is_err());
+        if WIN {
+            assert_eq!(tool_install(&tool("ffmpeg"), &ctx(None, Some("winget.exe"))).unwrap()[..3], ["winget.exe", "install", "--id"]);
+            assert_eq!(tool_install(&tool("rubberband"), &ctx(None, Some("winget.exe"))).unwrap(), ["install", "rubberband"]);
+            assert_eq!(tool_install(&tool("rubberband"), &ctx(None, None)).unwrap(), ["install", "rubberband"]);
+        }
+        assert!(tool_install(&tool("ffmpeg"), &ctx(None, None)).is_err()); // no winget / Linux without Homebrew
+    }
+
     #[test]
     fn regexes() {
         assert!(is_start("2026-11-29 21:00") && is_start("2026-11-29T21:00:05") && !is_start("2026-11-29 21:0"));
@@ -744,4 +764,54 @@ mod tests {
         assert_eq!((name("/a/b.tar.gz"), suffix("/a/b.tar.gz"), stem("/a/b.tar.gz")), t("b.tar.gz", ".gz", "b.tar"));
         assert_eq!((suffix("/a/.flac"), stem("/a/.flac"), suffix("/a/x.")), t("", ".flac", ""));
     }
+
+    fn home(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("jobs-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// test_jobs_rust.py's tempo_view_name_float_cant_read: a folder "at-1.2.3" with a collection.db raised
+    /// ValueError and broke the Setup tab.
+    #[test]
+    fn tempo_view_name_float_cant_read() {
+        let h = home("views");
+        for n in ["at-145", "at-1.2.3", "at-.", "at-135.5"] {
+            std::fs::create_dir(h.join(n)).unwrap();
+            std::fs::write(h.join(n).join("collection.db"), "").unwrap();
+        }
+        std::fs::create_dir(h.join("at-150")).unwrap(); // no collection.db
+        assert_eq!(tempo_views(h.to_str().unwrap()).unwrap(), [135.5, 145.0]);
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// test_jobs_rust.py's sync_record_not_an_object and sync_record: JSON that isn't an object in sync-last.json
+    /// raised AttributeError in setup_status; no copy-last.json is nothing to undo.
+    #[test]
+    fn sync_record_not_an_object() {
+        let h = home("sync");
+        let f = h.join("sync-last.json");
+        for content in ["[]", "null", "\"traktor\"", "3"] {
+            std::fs::write(&f, content).unwrap();
+            assert!(!sync_undoable(f.to_str().unwrap(), "traktor").unwrap(), "{content}");
+        }
+        std::fs::write(&f, r#"{"app": "traktor"}"#).unwrap();
+        assert!(sync_undoable(f.to_str().unwrap(), "traktor").unwrap());
+        assert!(!sync_undoable(h.join("copy-last.json").to_str().unwrap(), "traktor").unwrap());
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// test_jobs_rust.py's coloured_and_command_line, Python's answers written in.
+    #[test]
+    fn coloured_file_and_command_line() {
+        let h = home("coloured");
+        let nml = h.join("c.nml");
+        std::fs::write(&nml, r#"<INFO COLOR="3"><INFO a COLOR="9"><INFOX COLOR="1"><INFO x COLOR="2" y COLOR="5">"#).unwrap();
+        assert_eq!(coloured_file(nml.to_str().unwrap()).unwrap(), 2);
+        assert_eq!(command_line(&["scan".into(), "it's".into(), "".into()], None, None),
+                   "uv run dj-track-analyzer scan 'it'\"'\"'s' ''");
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
 }

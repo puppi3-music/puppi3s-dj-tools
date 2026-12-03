@@ -165,21 +165,7 @@ pub(super) fn install(_ns: &Namespace) -> R {
             if !fetch(url, &z) {
                 return tk::exit("Couldn't download Rubber Band. Check the internet connection and try again.");
             }
-            let got = library::model_files::sha256_file(&z)?;
-            if got != sha {
-                return tk::exit(format!("The Rubber Band download isn't the expected file (SHA-256 {got}); nothing installed."));
-            }
-            let zip = Zip::open(&z).map_err(Error::Py)?;
-            let _ = std::fs::remove_dir_all(&dest);
-            std::fs::create_dir_all(&dest)?;
-            for i in zip.infos.iter().filter(|i| !i.is_dir()) {
-                // the zip has one folder: rubberband.exe, its sndfile.dll, the licence
-                let name = i.filename.rsplit('/').next().unwrap_or(&i.filename);
-                if !name.is_empty() && name != ".." && name != "." {
-                    std::fs::write(dest.join(name), zip.read(i).map_err(Error::Py)?)?;
-                }
-            }
-            Ok(())
+            unpack_rubberband(&z, sha, &dest)
         })();
         let _ = std::fs::remove_dir_all(&tmp);
         res?;
@@ -190,6 +176,25 @@ pub(super) fn install(_ns: &Namespace) -> R {
     })())
 }
 
+/// The downloaded Rubber Band zip `z` into `dest`, once its SHA-256 is `sha`; a wrong file leaves `dest` as it was.
+fn unpack_rubberband(z: &Path, sha: &str, dest: &Path) -> Result<(), Error> {
+    let got = library::model_files::sha256_file(z)?;
+    if got != sha {
+        return tk::exit(format!("The Rubber Band download isn't the expected file (SHA-256 {got}); nothing installed."));
+    }
+    let zip = Zip::open(z).map_err(Error::Py)?;
+    let _ = std::fs::remove_dir_all(dest);
+    std::fs::create_dir_all(dest)?;
+    for i in zip.infos.iter().filter(|i| !i.is_dir()) {
+        // the zip has one folder: rubberband.exe, its sndfile.dll, the licence
+        let name = i.filename.rsplit('/').next().unwrap_or(&i.filename);
+        if !name.is_empty() && name != ".." && name != "." {
+            std::fs::write(dest.join(name), zip.read(i).map_err(Error::Py)?)?;
+        }
+    }
+    Ok(())
+}
+
 // ---- a release zip -----------------------------------------------------------------------------------------------
 
 fn backups_dir() -> PathBuf {
@@ -197,7 +202,7 @@ fn backups_dir() -> PathBuf {
 }
 
 /// update.installed_version(app) for another folder (the clone's top after the move).
-fn version_at(app: &Path) -> Result<String, Error> {
+pub(crate) fn version_at(app: &Path) -> Result<String, Error> {
     static V: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r#"(?m)^version\s*=\s*"([^"]+)""#).unwrap());
     let text = read_text(&app.join("pyproject.toml"))?;
     match V.captures(&text) {
@@ -286,6 +291,12 @@ fn py_suffix(name: &str) -> &str {
     }
 }
 
+/// The app's own files the new version doesn't have (update.plan's `removed`, without COMMIT): under src/, and under
+/// resources/ (stage 15-6: the page, the starters and dj_genres.json moved there from src/).
+fn gone(app: &Path, names: &HashSet<&str>) -> Vec<String> {
+    ["src", "resources"].iter().flat_map(|d| app_files(app, d)).filter(|r| !names.contains(r.as_str())).collect()
+}
+
 /// update._app_files(app, under): the app's own files under a folder (relative, '/'), without Python's caches.
 fn app_files(app: &Path, under: &str) -> Vec<String> {
     fn walk(d: &Path, out: &mut Vec<PathBuf>) {
@@ -341,7 +352,7 @@ fn plan(zip_path: &Path, app: &Path) -> Result<Plan, Error> {
         }
     }
     let names: HashSet<&str> = files.iter().map(|x| x.0.as_str()).collect();
-    let mut removed: Vec<String> = app_files(app, "src").into_iter().filter(|r| !names.contains(r.as_str())).collect();
+    let mut removed = gone(app, &names);
     if app.join("COMMIT").is_file() && !names.contains("COMMIT") {
         removed.push("COMMIT".into()); // a release over a dev build: it's no dev build now
     }
@@ -450,9 +461,9 @@ fn prune(backups: &Path) {
     }
 }
 
-/// update.last_backup(): (its folder, its update.json).
-fn last_backup() -> Result<Option<(PathBuf, Json)>, Error> {
-    let Some(d) = backup_dirs(&backups_dir()).pop() else { return Ok(None) };
+/// update.last_backup(backups): (its folder, its update.json).
+fn last_backup(backups: &Path) -> Result<Option<(PathBuf, Json)>, Error> {
+    let Some(d) = backup_dirs(backups).pop() else { return Ok(None) };
     let t = read_text(&d.join("update.json"))?;
     Ok(Some((d, pyjson::loads(&t).map_err(|m| Error::Py(format!("json.decoder.JSONDecodeError: {m}")))?)))
 }
@@ -491,10 +502,15 @@ impl Drop for CatchStop {
     }
 }
 
-/// update.install_zip(zip, app): the release over the app, every replaced or removed file backed up first.
-fn install_zip(zip_path: &Path, app: &Path) -> Result<Row, Error> {
+/// update.install_zip(zip, app, backups): the release over the app, every replaced or removed file backed up first.
+fn install_zip(zip_path: &Path, app: &Path, backups: &Path) -> Result<Row, Error> {
+    install_zip_with(zip_path, app, backups, replace)
+}
+
+/// install_zip writing each file with `put` (update._replace).
+fn install_zip_with(zip_path: &Path, app: &Path, backups: &Path, put: impl Fn(&Path, &[u8], Option<u32>) -> Result<(), String>)
+                    -> Result<Row, Error> {
     let p = plan(zip_path, app)?;
-    let backups = backups_dir();
     if p.added.is_empty() && p.changed.is_empty() && p.removed.is_empty() {
         let mut r = counts(&p);
         r.push(("changed".into(), Json::Bool(false)));
@@ -532,7 +548,7 @@ fn install_zip(zip_path: &Path, app: &Path) -> Result<Row, Error> {
             let i = files.iter().find(|x| &x.0 == rel).unwrap().1;
             let data = zip.read(&zip.infos[i]).map_err(|m| m.split_once(": ").map_or(m.clone(), |x| x.1.to_string()))?;
             let dest = app.join(rel);
-            replace(&dest, &data, mode_of(zip.infos[i].external_attr))?;
+            put(&dest, &data, mode_of(zip.infos[i].external_attr))?;
             done.insert(rel.clone());
             stop.check()?;
         }
@@ -553,7 +569,7 @@ fn install_zip(zip_path: &Path, app: &Path) -> Result<Row, Error> {
         return tk::exit(format!("The update failed and nothing was changed: {err}"));
     }
     drop(stop);
-    prune(&backups);
+    prune(backups);
     host::log(&format!("Updated {} → {}: {} new, {} changed, {} removed files. Backup: {}", p.from, p.to, p.added.len(),
                        p.changed.len(), p.removed.len(), ps(&bdir)));
     let mut r = counts(&p);
@@ -583,8 +599,8 @@ fn lines(t: &str) -> Vec<String> {
 }
 
 /// update._git_update(app, dry_run): `git pull --ff-only` on main, only without local changes.
-fn git_update(app: &Path, dry: bool) -> Result<Row, Error> {
-    if let Some(why) = wj::git_blocker() {
+fn git_update(app: &Path, dry: bool, backups: &Path) -> Result<Row, Error> {
+    if let Some(why) = wj::git_blocker_at(app) {
         return tk::exit(why);
     }
     let before = version_at(app)?;
@@ -618,14 +634,13 @@ fn git_update(app: &Path, dry: bool) -> Result<Row, Error> {
         }
         return Ok(out);
     }
-    let backups = backups_dir();
-    std::fs::create_dir_all(&backups)?;
+    std::fs::create_dir_all(backups)?;
     let bdir = backups.join(format!("{before}-git-{}", local_time(true)));
     std::fs::create_dir(&bdir)?;
     let now = version_at(app)?;
     write_record(&bdir, &vec![("kind".into(), s("git")), ("from".into(), s(&before)), ("to".into(), s(&now)),
                               ("from_commit".into(), s(&head)), ("to_commit".into(), s(&theirs)), ("at".into(), s(local_time(false)))])?;
-    prune(&backups);
+    prune(backups);
     put(&mut out, "to", s(now));
     out.push(("backup".into(), s(ps(&bdir))));
     Ok(out)
@@ -740,7 +755,7 @@ fn do_update(dry: bool) -> Result<Row, Error> {
     let app = wj::app_dir();
     let kind = wj::install_kind();
     let mut res = match kind {
-        "git" => git_update(&app, dry)?,
+        "git" => git_update(&app, dry, &backups_dir())?,
         _ => {
             let st = wj::check()?; // asked once: GitHub allows 60 unauthenticated calls an hour
             let installed = field(&st, "installed").cloned().unwrap_or(Json::Null);
@@ -759,7 +774,7 @@ fn do_update(dry: bool) -> Result<Row, Error> {
                 r.push(("changed".into(), Json::Bool(true)));
                 r
             } else {
-                install_zip(&z, &app)?
+                install_zip(&z, &app, &backups_dir())?
             }
         }
     };
@@ -787,9 +802,13 @@ fn do_update(dry: bool) -> Result<Row, Error> {
 
 /// update.undo(dry_run): back to the version before the last update.
 fn do_undo(dry: bool) -> Result<Row, Error> {
-    let app = wj::app_dir();
-    let Some((bdir, rec)) = last_backup()? else { return tk::exit("There's no update to undo.") };
-    let now = version_at(&app)?;
+    undo_at(dry, &wj::app_dir(), &backups_dir())
+}
+
+/// update.undo(dry_run, app, backups)
+fn undo_at(dry: bool, app: &Path, backups: &Path) -> Result<Row, Error> {
+    let Some((bdir, rec)) = last_backup(backups)? else { return tk::exit("There's no update to undo.") };
+    let now = version_at(app)?;
     let f = |k: &str| field(&rec, k).cloned().ok_or_else(|| Error::Py(format!("KeyError: '{k}'")));
     let to = f("to")?;
     if to != s(&now) {
@@ -797,18 +816,18 @@ fn do_undo(dry: bool) -> Result<Row, Error> {
     }
     let mut out: Row;
     if f("kind")? == s("git") {
-        if let Some(why) = wj::git_blocker() {
+        if let Some(why) = wj::git_blocker_at(app) {
             return tk::exit(why);
         }
         let to_commit = f("to_commit")?;
-        if s(git_out(&app, &["rev-parse", "HEAD"])?) != to_commit {
+        if s(git_out(app, &["rev-parse", "HEAD"])?) != to_commit {
             return tk::exit("The clone moved on since the update: go back with git yourself.");
         }
         let from_commit = super::webread::py_str(&f("from_commit")?);
         out = vec![("from".into(), s(&now)), ("to".into(), f("from")?), ("changed".into(), Json::Bool(true)),
                    ("note".into(), s(format!("Back to commit {}.", from_commit.chars().take(9).collect::<String>())))];
         if !dry {
-            git_out(&app, &["reset", "--keep", &from_commit])?;
+            git_out(app, &["reset", "--keep", &from_commit])?;
         }
     } else {
         let n = |k: &str| list_of(&rec, k).len() as i64;
@@ -818,7 +837,7 @@ fn do_undo(dry: bool) -> Result<Row, Error> {
         out = vec![("from".into(), s(&now)), ("to".into(), f("from")?), ("changed".into(), Json::Bool(true)),
                    ("files_put_back".into(), Json::Int(n("changed") + n("removed"))), ("files_removed".into(), Json::Int(n("added")))];
         if !dry {
-            restore(&rec, &bdir, &app, None)?;
+            restore(&rec, &bdir, app, None)?;
         }
     }
     if !dry {
@@ -846,6 +865,333 @@ pub(super) fn update(ns: &Namespace) -> R {
 
 #[cfg(test)]
 mod tests {
+    /// test_tools.py's rubberband_download_is_checked: a download that isn't the zip installs nothing and leaves a
+    /// Rubber Band installed earlier as it was.
+    #[test]
+    fn rubberband_download_is_checked() {
+        let d = std::env::temp_dir().join(format!("djta-rb-{}", std::process::id()));
+        let dest = d.join("tools").join("rubberband");
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::write(dest.join("rubberband.exe"), b"an earlier one").unwrap();
+        let z = d.join("rubberband.zip");
+        std::fs::write(&z, b"not the zip").unwrap();
+        let e = super::unpack_rubberband(&z, super::RUBBERBAND_WINDOWS.1, &dest).unwrap_err();
+        assert!(format!("{e:?}").contains("isn't the expected file"), "{e:?}");
+        assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 1);
+        assert_eq!(std::fs::read(dest.join("rubberband.exe")).unwrap(), b"an earlier one");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// An update removes what the new version dropped from src/ and resources/, nothing elsewhere.
+    #[test]
+    fn files_the_new_version_dropped_are_removed() {
+        let app = std::env::temp_dir().join(format!("djta-gone-{}", std::process::id()));
+        for f in ["src/a.py", "src/b.py", "resources/web/x.js", "resources/web/y.js", "data/mine.json", "README.md"] {
+            std::fs::create_dir_all(app.join(f).parent().unwrap()).unwrap();
+            std::fs::write(app.join(f), b"x").unwrap();
+        }
+        let names = ["src/a.py", "resources/web/x.js"].into_iter().collect();
+        let mut got = super::gone(&app, &names);
+        got.sort();
+        assert_eq!(got, ["resources/web/y.js", "src/b.py"]);
+        let _ = std::fs::remove_dir_all(&app);
+    }
+
+    // ---- test_update.py ----
+
+    use super::*;
+    use std::collections::BTreeMap;
+
+    const OLD: [(&str, &str); 9] = [
+        ("pyproject.toml", "name = \"x\"\nversion = \"1.0.1\"\n"),
+        ("src/dj_track_analyzer/__init__.py", ""),
+        ("src/dj_track_analyzer/a.py", "A = 1\n"),
+        ("src/dj_track_analyzer/gone.py", "GONE = 1\n"),
+        ("README.md", "old readme\n"),
+        ("Start.command", "#!/bin/bash\necho old\n"),
+        ("data/collection.db", "your scans"),
+        ("logs/run.json", "{}"),
+        ("notes-of-mine.txt", "mine"), // not the app's, not in the zip: stays
+    ];
+    const NEW: [(&str, &str); 8] = [
+        ("pyproject.toml", "name = \"x\"\nversion = \"1.0.2\"\n"),
+        ("src/dj_track_analyzer/__init__.py", ""),
+        ("src/dj_track_analyzer/a.py", "A = 2\n"),
+        ("src/dj_track_analyzer/b.py", "B = 1\n"),
+        ("README.md", "old readme\n"),
+        ("Start.command", "#!/bin/bash\necho new\n"),
+        ("data/collection.db", "a zip must never write here"),
+        ("logs/.gitkeep", ""),
+    ];
+    const TOP: &str = "puppi3s-track-analyzer-1.0.2/";
+
+    struct Tmp(PathBuf);
+
+    impl Tmp {
+        fn new(name: &str) -> Tmp {
+            static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let d = std::env::temp_dir().join(format!("djta-update-{name}-{}-{}", std::process::id(),
+                                                       N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
+            let _ = std::fs::remove_dir_all(&d);
+            std::fs::create_dir_all(&d).unwrap();
+            Tmp(d)
+        }
+    }
+
+    impl Drop for Tmp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn write_all(root: &Path, files: &[(&str, &str)]) {
+        for (rel, text) in files {
+            std::fs::create_dir_all(root.join(rel).parent().unwrap()).unwrap();
+            std::fs::write(root.join(rel), text).unwrap();
+        }
+    }
+
+    /// The app folder as 1.0.1 left it, with Python's cache.
+    fn make_app(root: &Path) -> PathBuf {
+        let app = root.join("app");
+        write_all(&app, &OLD);
+        write_all(&app, &[("src/dj_track_analyzer/__pycache__/a.cpython-311.pyc", "cache")]);
+        app
+    }
+
+    /// A release zip (stored, as made on Unix: the launchers executable).
+    fn make_zip(root: &Path, files: &[(&str, &str)]) -> PathBuf {
+        let (mut out, mut central) = (vec![], vec![]);
+        for (rel, text) in files {
+            let name = format!("{TOP}{rel}");
+            let mut crc = flate2::Crc::new();
+            crc.update(text.as_bytes());
+            let (crc, n) = (crc.sum(), text.len() as u32);
+            let mode: u32 = if rel.ends_with(".command") { 0o100755 } else { 0o100644 };
+            let at = out.len() as u32;
+            let head = |sig: u32| -> Vec<u8> {
+                let mut h = sig.to_le_bytes().to_vec();
+                if sig == 0x02014b50 {
+                    h.extend((3u16 << 8 | 20).to_le_bytes()); // made by: Unix
+                }
+                for v in [20u16, 0, 0, 0, 0x21] {
+                    h.extend(v.to_le_bytes()); // version, flags, stored, time, date
+                }
+                for v in [crc, n, n] {
+                    h.extend(v.to_le_bytes());
+                }
+                h.extend((name.len() as u16).to_le_bytes());
+                h.extend(0u16.to_le_bytes());
+                h
+            };
+            out.extend(head(0x04034b50));
+            out.extend(name.as_bytes());
+            out.extend(text.as_bytes());
+            let mut c = head(0x02014b50);
+            for v in [0u16, 0, 0] {
+                c.extend(v.to_le_bytes()); // comment, disk, internal attributes
+            }
+            c.extend((mode << 16).to_le_bytes());
+            c.extend(at.to_le_bytes());
+            c.extend(name.as_bytes());
+            central.push(c);
+        }
+        let (cd_at, cd): (u32, Vec<u8>) = (out.len() as u32, central.concat());
+        out.extend(&cd);
+        out.extend(0x06054b50u32.to_le_bytes());
+        for v in [0u16, 0, files.len() as u16, files.len() as u16] {
+            out.extend(v.to_le_bytes());
+        }
+        out.extend((cd.len() as u32).to_le_bytes());
+        out.extend(cd_at.to_le_bytes());
+        out.extend(0u16.to_le_bytes());
+        let z = root.join("release.zip");
+        std::fs::write(&z, out).unwrap();
+        z
+    }
+
+    fn snapshot(app: &Path) -> BTreeMap<String, Vec<u8>> {
+        fn walk(d: &Path, out: &mut Vec<PathBuf>) {
+            for e in std::fs::read_dir(d).unwrap().flatten() {
+                if e.path().is_dir() { walk(&e.path(), out) } else { out.push(e.path()) }
+            }
+        }
+        let mut files = vec![];
+        walk(app, &mut files);
+        files.into_iter().map(|p| (p.strip_prefix(app).unwrap().to_string_lossy().replace('\\', "/"), std::fs::read(&p).unwrap())).collect()
+    }
+
+    fn message<T: std::fmt::Debug>(r: Result<T, Error>) -> String {
+        format!("{:?}", r.unwrap_err())
+    }
+
+    fn text(r: &Row, k: &str) -> String {
+        match get_k(r, k) {
+            Some(Json::Str(t)) => t.clone(),
+            other => panic!("{k}: {other:?}"),
+        }
+    }
+
+    #[cfg(unix)] // Windows' replace moves a folder in the way aside, as it does a running program
+    #[test]
+    fn a_failed_write_leaves_no_temporary_file() {
+        let t = Tmp::new("fail");
+        let dest = t.0.join("a.py");
+        std::fs::create_dir_all(dest.join("in-the-way")).unwrap(); // the rename fails: a folder that isn't empty
+        assert!(replace(&dest, b"x", None).is_err());
+        assert_eq!(std::fs::read_dir(&t.0).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn install_writes_only_the_apps_files_and_undo_puts_them_back() {
+        let t = Tmp::new("install");
+        let (app, backups) = (make_app(&t.0), t.0.join("backups"));
+        let before = snapshot(&app);
+        let p = plan(&make_zip(&t.0, &NEW), &app).unwrap();
+        assert_eq!((p.from.as_str(), p.to.as_str()), ("1.0.1", "1.0.2"));
+        assert_eq!(p.added, ["src/dj_track_analyzer/b.py"]);
+        let mut changed = p.changed.clone();
+        changed.sort();
+        assert_eq!(changed, ["Start.command", "pyproject.toml", "src/dj_track_analyzer/a.py"]);
+        assert_eq!(p.removed, ["src/dj_track_analyzer/gone.py"]); // in src/ only; the cache isn't the app's
+
+        let res = install_zip(&make_zip(&t.0, &NEW), &app, &backups).unwrap();
+        assert!(get_k(&res, "changed").unwrap().truthy() && Path::new(&text(&res, "backup")).is_dir());
+        assert_eq!(version_at(&app).unwrap(), "1.0.2");
+        assert_eq!(std::fs::read_to_string(app.join("src/dj_track_analyzer/a.py")).unwrap(), "A = 2\n");
+        assert!(!app.join("src/dj_track_analyzer/gone.py").exists());
+        assert_eq!(std::fs::read_to_string(app.join("data/collection.db")).unwrap(), "your scans"); // protected
+        assert!(app.join("logs/run.json").exists() && !app.join("logs/.gitkeep").exists());
+        assert_eq!(std::fs::read_to_string(app.join("notes-of-mine.txt")).unwrap(), "mine");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert!(std::fs::metadata(app.join("Start.command")).unwrap().permissions().mode() & 0o100 != 0); // still runnable
+        }
+        assert!(!snapshot(&app).keys().any(|k| k.ends_with(".update-part")));
+
+        let dry = undo_at(true, &app, &backups).unwrap();
+        assert_eq!(text(&dry, "to"), "1.0.1");
+        assert_eq!(version_at(&app).unwrap(), "1.0.2"); // a dry run changes nothing
+        undo_at(false, &app, &backups).unwrap();
+        assert_eq!(snapshot(&app), before);
+        assert!(message(undo_at(false, &app, &backups)).contains("no update to undo"));
+    }
+
+    #[test]
+    fn installing_the_same_release_again_changes_nothing() {
+        let t = Tmp::new("again");
+        let (app, backups) = (make_app(&t.0), t.0.join("backups"));
+        install_zip(&make_zip(&t.0, &NEW), &app, &backups).unwrap();
+        let again = install_zip(&make_zip(&t.0, &NEW), &app, &backups).unwrap();
+        assert!(!get_k(&again, "changed").unwrap().truthy());
+    }
+
+    #[test]
+    fn a_failure_halfway_puts_everything_back() {
+        let t = Tmp::new("halfway");
+        let (app, backups) = (make_app(&t.0), t.0.join("backups"));
+        let before = snapshot(&app);
+        let calls = std::cell::Cell::new(0);
+        let flaky = |dest: &Path, data: &[u8], mode: Option<u32>| {
+            calls.set(calls.get() + 1);
+            if calls.get() == 3 {
+                return Err("disk full".to_string());
+            }
+            replace(dest, data, mode)
+        };
+        let m = message(install_zip_with(&make_zip(&t.0, &NEW), &app, &backups, flaky));
+        assert!(m.contains("nothing was changed") && m.contains("disk full"), "{m}");
+        assert_eq!(snapshot(&app), before);
+        assert!(last_backup(&backups).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_wrong_zip_is_refused() {
+        let with = |extra: (&'static str, &'static str)| { let mut v = NEW.to_vec(); v.push(extra); v };
+        for (files, why) in [(with(("../escape.py", "x")), "unsafe path"),
+                             (with(("src/a.py:hidden", "x")), "unsafe path"), // an NTFS stream
+                             (vec![("pyproject.toml", "x")], "isn't Puppi3")] {
+            let t = Tmp::new("wrong");
+            let app = make_app(&t.0);
+            let before = snapshot(&app);
+            let m = message(install_zip(&make_zip(&t.0, &files), &app, &t.0.join("backups")));
+            assert!(m.contains(why), "{m}");
+            assert_eq!(snapshot(&app), before);
+        }
+    }
+
+    #[test]
+    fn a_dev_zip_brings_its_commit_and_a_release_takes_it_away() {
+        let sha = "a".repeat(40);
+        let t = Tmp::new("commit");
+        let (app, backups) = (make_app(&t.0), t.0.join("backups"));
+        assert_eq!(wj::installed_commit_at(&app), None);
+        let commit = format!("{sha}\n");
+        let mut dev = NEW.to_vec();
+        dev.push(("COMMIT", &commit));
+        install_zip(&make_zip(&t.0, &dev), &app, &backups).unwrap();
+        assert_eq!(wj::installed_commit_at(&app), Some(sha.clone()));
+        let mut newer = NEW.to_vec();
+        newer[0].1 = "name = \"x\"\nversion = \"1.0.3\"\n";
+        assert!(plan(&make_zip(&t.0, &newer), &app).unwrap().removed.contains(&"COMMIT".to_string()));
+        install_zip(&make_zip(&t.0, &newer), &app, &backups).unwrap();
+        assert!(wj::installed_commit_at(&app).is_none() && !app.join("COMMIT").exists());
+        undo_at(false, &app, &backups).unwrap(); // going back puts the dev build's commit back too
+        assert_eq!(wj::installed_commit_at(&app), Some(sha));
+    }
+
+    fn git(cwd: &Path, args: &[&str]) {
+        let st = std::process::Command::new("git").args(args).current_dir(cwd)
+            .envs([("GIT_AUTHOR_NAME", "t"), ("GIT_AUTHOR_EMAIL", "t@t"), ("GIT_COMMITTER_NAME", "t"), ("GIT_COMMITTER_EMAIL", "t@t")])
+            .env("GIT_CONFIG_GLOBAL", cwd.join("no-gitconfig")).env("GIT_CONFIG_NOSYSTEM", "1")
+            .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().unwrap();
+        assert!(st.success(), "git {args:?}");
+    }
+
+    #[test]
+    fn a_pull_that_moves_the_app_to_the_top_takes_your_data_along() {
+        if wj::which("git").is_none() {
+            eprintln!("skipped: needs git");
+            return;
+        }
+        let t = Tmp::new("move");
+        let (origin, clone, backups) = (t.0.join("origin"), t.0.join("clone"), t.0.join("backups"));
+        std::fs::create_dir(&origin).unwrap();
+        git(&origin, &["init", "-q", "-b", "main"]);
+        write_all(&origin, &[("README.md", "index\n"), ("track-analyzer/pyproject.toml", "version = \"1.0.1\"\n"),
+                             ("track-analyzer/src/a.py", "A = 1\n"), ("track-analyzer/docs/GUIDE.html", "guide"),
+                             ("track-analyzer/.gitignore", "data/\nlogs/\n.venv/\n__pycache__/\n*.local.*\n")]);
+        git(&origin, &["add", "-A"]);
+        git(&origin, &["commit", "-qm", "one"]);
+        git(&t.0, &["clone", "-q", origin.to_str().unwrap(), clone.to_str().unwrap()]);
+        let app = clone.join("track-analyzer");
+        write_all(&app, &[("data/collection.db", "your scans"), ("logs/run.json", "{}"), ("docs/POSTING.local.html", "mine"),
+                          (".venv/bin/python", ""), ("src/__pycache__/a.pyc", ""), ("CLAUDE.local.md", "notes")]);
+        std::fs::remove_file(origin.join("README.md")).unwrap();
+        let mut moving: Vec<String> = std::fs::read_dir(origin.join("track-analyzer")).unwrap().flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        moving.sort();
+        for n in moving {
+            git(&origin, &["mv", &format!("track-analyzer/{n}"), &n]); // the move: everything up one folder
+        }
+        std::fs::write(origin.join("pyproject.toml"), "version = \"1.0.2\"\n").unwrap();
+        git(&origin, &["add", "-A"]);
+        git(&origin, &["commit", "-qm", "two"]);
+
+        let res = git_update(&app, false, &backups).unwrap();
+        assert_eq!(text(&res, "to"), "1.0.2");
+        assert_eq!(text(&res, "moved_to"), ps(&clone));
+        assert!(get_k(&res, "no_restart").unwrap().truthy() && !get_k(&res, "not_moved").unwrap().truthy());
+        assert_eq!(std::fs::read_to_string(clone.join("data/collection.db")).unwrap(), "your scans");
+        assert!(clone.join("logs/run.json").exists() && clone.join("CLAUDE.local.md").exists());
+        assert_eq!(std::fs::read_to_string(clone.join("docs/POSTING.local.html")).unwrap(), "mine");
+        assert!(clone.join("docs/GUIDE.html").exists());
+        let left: Vec<String> = std::fs::read_dir(&app).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(left, [".venv"]); // left for the old launcher; the new one makes its own
+        assert!(!backups.exists()); // no undo across the move
+    }
+
     /// Windows refuses to replace a running .exe (the page's own binary on an update) but lets it be renamed (bugs.md).
     #[cfg(windows)]
     #[test]

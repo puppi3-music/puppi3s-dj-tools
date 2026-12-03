@@ -226,8 +226,13 @@ pub fn traktor_glob(rest: &str) -> Result<Vec<String>> {
 
 /// [`traktor_glob`] with the matches as OS names (a .tsi that isn't UTF-8 is read as Python reads it).
 fn traktor_glob_os(rest: &str) -> Result<Vec<OsString>> {
+    traktor_glob_os_in(&documents_dirs()?, rest)
+}
+
+/// [`traktor_glob_os`] in these Documents folders.
+fn traktor_glob_os_in(docs: &[String], rest: &str) -> Result<Vec<OsString>> {
     let mut out = Vec::new();
-    for d in documents_dirs()?.iter().flat_map(|d| escaped_dirs(d)) {
+    for d in docs.iter().flat_map(|d| escaped_dirs(d)) {
         let ni = pp::os_join(&d, &["Native Instruments"], WIN);
         for t in glob_one_os(OsStr::new(&ni), "Traktor*", true) {
             // rest may span folders ("History/history_*.nml"): a literal folder is joined as glob does, a
@@ -339,8 +344,13 @@ fn cmp_key(a: &(Version, bool, f64), b: &(Version, bool, f64)) -> Ordering {
 /// `traktor.auto_collection()`: the newest Traktor version's collection.nml, as str(Path). Only files count: a
 /// folder or a broken link named collection.nml was taken (or crashed getmtime) before 13-1 (docs/notes/bugs.md).
 pub fn auto_collection() -> Result<Option<String>> {
+    auto_collection_in(&documents_dirs()?)
+}
+
+/// [`auto_collection`] in these Documents folders (`documents_dirs()`'s, which tests give their own).
+pub fn auto_collection_in(docs: &[String]) -> Result<Option<String>> {
     let mut best: Option<(String, (Version, bool, f64))> = None;
-    for c in traktor_glob("collection.nml")? {
+    for c in texts(traktor_glob_os_in(docs, "collection.nml")?)? {
         if !pp::os_exists(&c) || !std::fs::metadata(&c).map(|m| m.is_file()).unwrap_or(false) {
             continue;
         }
@@ -418,6 +428,11 @@ fn given(p: &str) -> Result<String> {
 
 /// `traktor.find_collection(nml)`.
 pub fn find_collection(file: &Path, nml: Option<&str>) -> Result<String> {
+    find_collection_in(file, nml, &documents_dirs)
+}
+
+/// [`find_collection`] with `docs` as documents_dirs() (asked only when the chosen paths don't answer, as Python).
+pub fn find_collection_in(file: &Path, nml: Option<&str>, docs: &dyn Fn() -> Result<Vec<String>>) -> Result<String> {
     if let Some(n) = nml.filter(|n| !n.is_empty()) {
         return given(n);
     }
@@ -428,14 +443,14 @@ pub fn find_collection(file: &Path, nml: Option<&str>) -> Result<String> {
         return Err(py_err("SystemExit", format!("The Traktor collection chosen in Setup, {c}, isn't there any more \
             (moved, or on a drive that isn't connected). Choose it again on the Setup tab, or let it be found automatically.")));
     }
-    if let Some(f) = auto_collection()? {
+    if let Some(f) = auto_collection_in(&docs()?)? {
         return Ok(f);
     }
     if cfg!(target_os = "linux") {
         return Err(py_err("SystemExit", "Traktor doesn't run on Linux, so the Traktor steps are skipped. Everything \
             else works on your music folders."));
     }
-    let looked = documents_dirs()?
+    let looked = docs()?
         .iter()
         .map(|d| pp::path_join(d, "Native Instruments", WIN))
         .collect::<Result<Vec<_>>>()?
@@ -446,7 +461,12 @@ pub fn find_collection(file: &Path, nml: Option<&str>) -> Result<String> {
 
 /// `traktor.newer_collection()`.
 pub fn newer_collection(file: &Path) -> Result<Option<String>> {
-    let (Some(chosen), Some(found)) = (chosen_collection(file)?, auto_collection()?) else { return Ok(None) };
+    newer_collection_with(file, auto_collection()?)
+}
+
+/// [`newer_collection`] with `found` as what auto_collection() finds.
+pub fn newer_collection_with(file: &Path, found: Option<String>) -> Result<Option<String>> {
+    let (Some(chosen), Some(found)) = (chosen_collection(file)?, found) else { return Ok(None) };
     if !pp::exists(&chosen)? {
         return Ok(None);
     }
@@ -693,5 +713,185 @@ mod tests {
         assert!(whole_drive("C:") && whole_drive("c:\\") && !whole_drive("C:\\x"));
         assert_eq!(repr("a'b").unwrap(), "\"a'b\"");
         assert_eq!(repr("Café\u{200b}\u{378}").unwrap(), "'Café\\u200b\\u0378'"); // Python 3.11: printable é, Cf, unassigned
+    }
+
+    fn home(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("find-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// home/Documents/Native Instruments/<name>, made.
+    fn traktor(home: &Path, name: &str) -> std::path::PathBuf {
+        let d = home.join("Documents").join("Native Instruments").join(name);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn docs(home: &Path) -> Vec<String> {
+        vec![home.join("Documents").to_str().unwrap().to_string()]
+    }
+
+    /// test_find_library.py's wrong_types_in_settings_count_as_not_chosen: a list as dj_app crashed `in APPS`
+    /// (TypeError), a number as a chosen path crashed Path().
+    #[test]
+    fn wrong_types_in_settings_count_as_not_chosen() {
+        let h = home("types");
+        let f = h.join("settings.json");
+        for content in [r#"{"dj_app": ["x"], "traktor_collection": 5, "rekordbox_database": 1.5}"#,
+                        r#"{"dj_app": {}, "traktor_collection": [], "rekordbox_database": true}"#] {
+            std::fs::write(&f, content).unwrap();
+            assert_eq!(app(&f).unwrap(), "traktor");
+            assert_eq!(chosen_collection(&f).unwrap(), None);
+            assert_eq!(chosen_database(&f).unwrap(), None);
+        }
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// test_find_library.py's auto_collection_takes_only_files: a folder or a broken link named collection.nml in a
+    /// newer Traktor folder was taken, or crashed getmtime.
+    #[cfg(unix)]
+    #[test]
+    fn auto_collection_takes_only_files() {
+        let h = home("files");
+        let good = traktor(&h, "Traktor 4.5.0").join("collection.nml");
+        std::fs::write(&good, "<NML></NML>").unwrap();
+        std::fs::create_dir(traktor(&h, "Traktor 5.0").join("collection.nml")).unwrap();
+        std::os::unix::fs::symlink(h.join("gone.nml"), traktor(&h, "Traktor 6.0").join("collection.nml")).unwrap();
+        assert_eq!(auto_collection_in(&docs(&h)).unwrap().as_deref(), good.to_str());
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// test_find_library.py's traktor_folder_beats_its_copy_in_rust (and test_collection_choice.py's): the copy
+    /// saved later still loses.
+    #[test]
+    fn traktor_folder_beats_its_copy() {
+        let h = home("copy");
+        let real = traktor(&h, "Traktor 4.5.0").join("collection.nml");
+        let copy = traktor(&h, "Traktor 4.5.0 copy").join("collection.nml");
+        std::fs::write(&copy, "<NML></NML>").unwrap();
+        std::fs::write(&real, "<NML></NML>").unwrap();
+        let later = std::time::UNIX_EPOCH + std::time::Duration::from_secs(2_000_000_000);
+        std::fs::File::options().write(true).open(&copy).unwrap().set_modified(later).unwrap();
+        assert_eq!(auto_collection_in(&docs(&h)).unwrap().as_deref(), real.to_str());
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// test_find_library.py's choose_writes_the_same_file, Python's bytes written in: the other settings kept as
+    /// UTF-8, the chosen collection resolved, choosing Traktor (the default) takes dj_app out.
+    #[test]
+    fn choose_writes_settings_as_python() {
+        let h = home("choose");
+        let folder = traktor(&h, "Traktor 4.5.0");
+        std::fs::write(folder.join("collection.nml"), "<NML></NML>").unwrap();
+        let f = h.join("data").join("settings.json");
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(&f, "{\"keep\": \"é\", \"dj_app\": \"rekordbox\"}").unwrap();
+        let got = choose_collection(&f, Some(folder.to_str().unwrap())).unwrap().unwrap();
+        let real = folder.join("collection.nml").canonicalize().unwrap().to_str().unwrap().to_string();
+        assert_eq!(got, real);
+        assert_eq!(choose_app(&f, "traktor").unwrap(), "traktor");
+        let nl = if cfg!(windows) { "\r\n" } else { "\n" };
+        assert_eq!(std::fs::read_to_string(&f).unwrap(),
+                   format!("{{{nl}  \"keep\": \"é\",{nl}  \"traktor_collection\": {}{nl}}}",
+                           store::pyjson::dumps(&Json::Str(real.clone()))));
+        assert!(choose_app(&f, "x").is_err());
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// test_collection_choice.py's newer_traktor_version_is_offered: `found` stands in for auto_collection(), as
+    /// Python's monkeypatch did.
+    #[test]
+    fn newer_traktor_version_is_offered() {
+        let h = home("newer");
+        let f = h.join("settings.json");
+        let (old, new) = (traktor(&h, "Traktor 4.5.0"), traktor(&h, "Traktor 4.10.0"));
+        for d in [&old, &new] {
+            std::fs::write(d.join("collection.nml"), "<NML VERSION=\"20\"></NML>").unwrap();
+        }
+        let new_nml = new.join("collection.nml").canonicalize().unwrap().to_str().unwrap().to_string();
+        choose_collection(&f, Some(old.to_str().unwrap())).unwrap();
+        assert_eq!(newer_collection_with(&f, Some(new_nml.clone())).unwrap(), Some(new_nml.clone()));
+        choose_collection(&f, Some(new.to_str().unwrap())).unwrap();
+        assert_eq!(newer_collection_with(&f, Some(new_nml)).unwrap(), None);
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// test_find_library.py's linux_message (and where it looked, elsewhere): no Traktor anywhere.
+    #[test]
+    fn nothing_found_says_why() {
+        let h = home("none");
+        let f = h.join("settings.json");
+        let e = find_collection_in(&f, None, &|| Ok(docs(&h))).unwrap_err();
+        let Error::Py(m) = e else { panic!("{e:?}") };
+        if cfg!(target_os = "linux") {
+            assert!(m.starts_with("SystemExit: Traktor doesn't run on Linux"), "{m}");
+        } else {
+            let ni = pp::path_join(&docs(&h)[0], "Native Instruments", WIN).unwrap();
+            assert!(m.contains(&format!("(looked in {ni})")), "{m}");
+        }
+        // a path given is used as it is, without looking
+        let given_one = h.join("c.nml");
+        std::fs::write(&given_one, "<NML>").unwrap();
+        assert_eq!(find_collection_in(&f, given_one.to_str(), &|| panic!("looked")).unwrap(), given_one.to_str().unwrap());
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// test_find_library.py's settings_bigint_falls_back. Python read an int past 64 bits and kept it; the binary
+    /// can't hold one, so it says so (a ValueError naming settings.json) and leaves the file as it was.
+    #[test]
+    fn settings_bigint_is_refused_and_kept() {
+        let h = home("bigint");
+        let f = h.join("settings.json");
+        let text = "{\"n\": 123456789012345678901234567890}";
+        std::fs::write(&f, text).unwrap();
+        assert!(matches!(app(&f), Err(Error::Unsupported(m)) if m.contains("settings.json")));
+        assert!(choose_app(&f, "rekordbox").is_err());
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), text);
+        assert!(!h.join("settings.json.part").exists());
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+}
+
+#[cfg(test)]
+mod tests_paths {
+    /// tests/test_paths.py's settings_paths (docs/RUST-tests.md, 15-7e2): Traktor's settings-file paths.
+    #[test]
+    fn settings_paths() {
+        for (value, want) in [("C:\\Users\\me\\Music\\Traktor\\Samples", Some("C:\\Users\\me\\Music\\Traktor\\Samples")),
+                              ("D:\\DJing\\Recordings\\Audio-Recordings\\", Some("D:\\DJing\\Recordings\\Audio-Recordings")),
+                              ("C:/Users/x/", Some("C:\\Users\\x")), ("\\\\nas\\music\\DJ\\", Some("\\\\nas\\music\\DJ")),
+                              ("D:\\", Some("D:\\")), ("Macintosh HD:Users:Shared:Traktor:Samples:", Some("/Users/Shared/Traktor/Samples")),
+                              ("/Users/x/", Some("/Users/x")), ("", None)] {
+            assert_eq!(super::mac_path(value).unwrap().as_deref(), want, "{value}");
+        }
+    }
+
+    /// tests/test_traktor_write.py's collection_found_in_moved_documents (docs/RUST-tests.md, 15-7e2): Windows'
+    /// Documents moved (OneDrive backup, another drive), Traktor's folder there and none in ~/Documents. The
+    /// Documents folders as documents_dirs() gives them on Windows (Python monkeypatched _windows_documents).
+    #[test]
+    fn collection_found_in_moved_documents() {
+        let root = std::env::temp_dir().join(format!("find-moved-{}", std::process::id()));
+        let moved = root.join("OneDrive").join("Documents");
+        for v in ["4.1.0", "4.10.2"] {
+            let d = moved.join("Native Instruments").join(format!("Traktor {v}"));
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("collection.nml"), "<NML/>").unwrap();
+        }
+        let docs = vec![root.join("nobody").join("Documents").to_str().unwrap().to_string(), moved.to_str().unwrap().to_string()];
+        let got = super::find_collection_in(&root.join("settings.json"), None, &|| Ok(docs.clone())).unwrap();
+        assert_eq!(got, moved.join("Native Instruments").join("Traktor 4.10.2").join("collection.nml").to_str().unwrap());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// test_traktor_write.py's windows_knows_its_documents_folder: asks Windows itself (CI shows its error).
+    #[cfg(windows)]
+    #[test]
+    fn windows_knows_its_documents_folder() {
+        assert!(super::known_documents().unwrap().is_some_and(|d| !d.is_empty()));
+        assert!(super::documents_dirs().unwrap().len() >= 2);
     }
 }

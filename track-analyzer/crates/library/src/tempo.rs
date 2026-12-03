@@ -611,3 +611,47 @@ pub fn unload_pass(t: &str, tracks: &HashMap<String, Vec<Change>>) -> TkResult<U
     .ok_or_else(|| Error::Unsupported("no COLLECTION".into()))?;
     Ok(UnloadPass { text, restored, kept_your_changes: n_kept, kept })
 }
+
+#[cfg(test)]
+mod tests_e2 {
+    //! tests/test_tempo_lexicon_rs.py's report_negative_limit_shows_none and test_tempo_unload_colours.py
+    //! (docs/RUST-tests.md, 15-7e2), Python's answers written in.
+    use super::*;
+
+    #[test]
+    fn report_limit_zero_shows_none() {
+        // the binary takes a negative --limit as 0 (native.rs tempo_report, webread.rs): Python's [:-2] showed some
+        let rows: Vec<Joined> = (0..6).map(|i| Joined {
+            path: format!("/m/{i}.mp3"), artist: Some("A".into()), title: Some(format!("T{i}")),
+            filename: Some(format!("{i}.mp3")), source_bpm: Some(120.0 + i as f64),
+            genre: Some(["House", "Techno"][i % 2].into()), genres_multi: None,
+            color_position: Some(2.0 + i as f64 / 3.0), native_color_position: Some(2.5), hype: Some(3 + i as i64),
+            native_genre: Some(["House", "Techno"][i % 2].into()), native_genres_multi: None,
+            traktor_color: [Some("Red"), Some("Blue"), None][i % 3].map(String::from), native_hype: Some(3 + i as i64),
+        }).collect();
+        let c = compare(145.0, &rows).unwrap();
+        let r = report(&c, 0).unwrap().unwrap();
+        assert!(r.genre_flips.is_empty() && r.hardest_turns.is_empty());
+        assert_eq!(r.tracks, 6);
+        assert_eq!(report(&c, 2).unwrap().unwrap().hardest_turns.len(), 2);
+    }
+
+    const NML: &str = concat!(r#"<NML><COLLECTION ENTRIES="1"><ENTRY MODIFIED_DATE="2026/1/1" MODIFIED_TIME="5" TITLE="t">"#,
+        r#"<LOCATION DIR="/:m/:" FILE="a.mp3" VOLUME=""></LOCATION><INFO COLOR="{c}" GENRE="Mine"></INFO></ENTRY>"#,
+        "</COLLECTION></NML>");
+
+    /// unload's "kept your change" names a colour only for 1-7: "0" was shown as Magenta and "8" raised IndexError
+    /// (docs/notes/bugs.md).
+    #[test]
+    fn kept_colour_shown() {
+        for (now, shown) in [("0", "0"), ("8", "8"), ("3", "Yellow"), ("", "(empty)")] {
+            let tracks: HashMap<String, Vec<Change>> = [("|/:m/:|a.mp3".to_string(), vec![
+                ("COLOR".to_string(), Some("7".to_string()), Some("6".to_string())),
+                ("GENRE".to_string(), Some("Yours".to_string()), Some("Mine".to_string()))])].into_iter().collect();
+            let p = unload_pass(&NML.replace("{c}", now), &tracks).unwrap();
+            assert_eq!((p.restored, p.kept_your_changes), (1, 1), "{now}");
+            assert_eq!(p.kept, [format!("a.mp3: color {shown} (view had Violet, normally Magenta)")]);
+            assert!(p.text.contains(r#"GENRE="Yours""#) && p.text.contains(&format!(r#"COLOR="{now}""#)));
+        }
+    }
+}

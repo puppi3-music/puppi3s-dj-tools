@@ -2476,7 +2476,7 @@ def _x15_action(a: str, home: Path) -> None:
     """Stage 15-4a's set-ups (C15, RBSET)."""
     name, _, v = a.partition("=")
     if name == "!x15rules":  # one rule's "needs" in a shape Python iterates as it comes
-        d = json.loads((ROOT / "src/dj_track_analyzer/dj_genres.json").read_text(encoding="utf-8"))
+        d = json.loads((ROOT / "resources/dj_genres.json").read_text(encoding="utf-8"))
         first = next(iter(d["genres"].values()))
         first["needs"] = {"str": "Techno", "dict": {"Techno": 1, "Zzz": 2}, "num": 3, "null": None,
                           "nested": [["Techno", ["x"]]], "numstyle": [["Techno", 7, "Zzz"]], "onlynum": [[7]]}[v]
@@ -3227,7 +3227,7 @@ def _action(a: str, home: Path, tracks: list[str]) -> None:
         st = json.loads((home / "settings.json").read_text())
         (home / "settings.json").write_text(json.dumps({**st, "traktor_collection": str(home / "moved" / "collection.nml")}))
     elif a == "!rules":  # a user dj_genres.json: one rule's tempo moved, one rule gone
-        d = json.loads((ROOT / "src/dj_track_analyzer/dj_genres.json").read_text(encoding="utf-8"))
+        d = json.loads((ROOT / "resources/dj_genres.json").read_text(encoding="utf-8"))
         rules = d["genres"]
         names = list(rules)
         for n in names[:6]:

@@ -1,4 +1,4 @@
-"""Copy your trained colour and cue models into the package as starter models, without anything personal.
+"""Copy your trained colour and cue models into resources/starter/ as starter models, without anything personal.
 
 The starters are used by anyone who hasn't trained their own (`colors train`, `cues train`), which replaces them.
 Kept: the fitted models, their settings and accuracy numbers, and the colour model's cross-validated positions
@@ -38,6 +38,10 @@ def learned_from(b: dict) -> list[str]:
     return sorted({analysis.track_hash(p) for p in paths})
 
 
+# The JSON goes to resources/starter/ (analysis.STARTER_DIR); a .joblib stays in the package (docs/RUST.md stage 15-6).
+JOBLIB_DIR = Path(__file__).resolve().parents[1] / "src/dj_track_analyzer/starter"
+
+
 def clean(src: Path, dst: Path, keep: list[str], empty: dict) -> None:
     src = ml.saved(src)  # .json since stage 7 (colours) and 8 (cues); an older .joblib still works
     if src is None:
@@ -56,9 +60,9 @@ def clean(src: Path, dst: Path, keep: list[str], empty: dict) -> None:
         found = PERSONAL.search(raw)
         if found:
             raise SystemExit(f"{dst.name}: still holds {raw[max(0, found.start() - 40):found.end() + 40]!r}; not written")
-        joblib.dump(out, dst, compress=3)
+        joblib.dump(out, JOBLIB_DIR / dst.with_suffix(".joblib").name, compress=3)
     else:  # trained in Rust: JSON only; a starter .joblib left from before would be older than it, so unused
-        dst.with_suffix(".joblib").unlink(missing_ok=True)
+        (JOBLIB_DIR / dst.with_suffix(".joblib").name).unlink(missing_ok=True)
     ml.write_json(dst, text)
     shown = ml.json_path(dst)
     print(f"{shown}  ({shown.stat().st_size // 1024} KB, trained {out['trained_at']})")

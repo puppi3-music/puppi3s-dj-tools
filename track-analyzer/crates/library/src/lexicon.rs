@@ -304,4 +304,34 @@ mod tests {
         assert_eq!(cur(&Val::Nil, "energy"), Val::Int(0));
         assert_eq!(cur(&Val::Float(0.0), "genre"), Val::Str(String::new()));
     }
+
+    /// tests/test_tempo_lexicon_rs.py's restore_plan_on_saved_state (docs/RUST-tests.md, 15-7e2).
+    #[test]
+    fn restore_plan_on_saved_state() {
+        let st = |s: &str| Val::Str(s.into());
+        let state: Vec<Remembered> = vec![
+            ("1".into(), "A".into(), vec![("genre".into(), st("House"), st("Techno")), ("energy".into(), Val::Int(0), Val::Int(7))]),
+            ("2".into(), "B".into(), vec![("color".into(), st("red"), st("blue"))]),
+            ("3".into(), "C".into(), vec![("energy".into(), Val::Int(5), Val::Int(6))]),
+        ];
+        let track = |id: &str, genre: Val, color: Val, energy: Val| (id.to_string(), Track {
+            id: id.into(), location: None, title: None, genre, color, comment: Val::Nil, energy });
+        let now: HashMap<String, Track> = [track("1", st("Techno"), Val::Nil, Val::Float(7.0)),
+                                           track("2", Val::Nil, st("green"), Val::Nil),
+                                           track("4", Val::Nil, Val::Nil, Val::Nil)].into_iter().collect();
+        let r = restore(&state, &now);
+        assert_eq!(r.edits, [("1".to_string(), vec![("genre".to_string(), st("House")), ("energy".to_string(), Val::Int(0))]),
+                             ("2".to_string(), vec![])]);
+        assert_eq!((r.restored, r.kept_your_changes, r.gone_from_lexicon), (2, 1, 1));
+        assert_eq!(r.kept, ["B: color green (view had blue, normally red)"]);
+    }
+
+    /// tests/test_paths.py's lexicon_locations (docs/RUST-tests.md, 15-7e2): Windows Lexicon (seen 2026-11-02) and
+    /// the Mac's boot-drive form.
+    #[test]
+    fn lexicon_locations() {
+        assert_eq!(paths(Some("C:/Users/me/Music/Traktor/Tracks/Café - Été.mp3")),
+                   ["C:\\Users\\me\\Music\\Traktor\\Tracks\\Café - Été.mp3"]);
+        assert_eq!(paths(Some("/Volumes/Macintosh HD/Users/me/x.mp3")), ["/Volumes/Macintosh HD/Users/me/x.mp3", "/Users/me/x.mp3"]);
+    }
 }

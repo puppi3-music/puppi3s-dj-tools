@@ -4,7 +4,8 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
 
 - `colors.py`: `colors train|review|explain|apply`: learns a Traktor colour scale from already-coloured tracks.
 - Saved models are `.json` (`ml.save`), predicted in Rust (crates/ml). A 1.x `.joblib` (or one newer than its `.json`) is turned into the `.json` beside it on first read and kept: `ml.load` in Python, `ml::joblib` in the binary (docs/RUST.md stage 15-2: a pickle reader for what joblib writes, the same JSON byte for byte).
-- Starter models (`src/dj_track_analyzer/starter/{colors,cues}.joblib`, built by `scripts/make_starter.py` from the
+- Starter models (`resources/starter/{colors,cues}.json`; the `.joblib` they came from stays in
+  `src/dj_track_analyzer/starter/` until Python goes, docs/RUST.md stage 15-6; built by `scripts/make_starter.py` from the
   developer's trained models with every track path and the collection path dropped, `starter: True`):
   `analysis.own_or_starter()` loads them in `color_model()` / `cues.model()` (both cached per path + mtime) until
   `data/my_*.joblib` exists. With a starter: `colors review` refuses, `cues.suggest` proposes no corrections or moves

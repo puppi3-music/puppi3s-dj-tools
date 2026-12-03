@@ -1170,6 +1170,19 @@ pub fn save_loop(_: &Ctx, b: &Body) -> J {
 mod tests {
     use super::*;
 
+    /// test_collection_choice.py's windows_dialog_script_parses: CI can't click a dialog, but PowerShell can check
+    /// the script without running it.
+    #[cfg(windows)]
+    #[test]
+    fn windows_dialog_script_parses() {
+        let check = "$e = $null; [System.Management.Automation.Language.Parser]::ParseInput($env:TA_SCRIPT, [ref]$null, [ref]$e) \
+                     | Out-Null; if ($e.Count) { $e | ForEach-Object { $_.Message }; exit 1 }";
+        let r = std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", check])
+            .env("TA_SCRIPT", PS_PICK).output().unwrap();
+        assert!(r.status.success(), "{}{}", String::from_utf8_lossy(&r.stdout), String::from_utf8_lossy(&r.stderr));
+        assert!(pick_command(None, false, PICK_TITLE).is_some());
+    }
+
     #[test]
     fn cos_as_numpy() {
         // np.cos(np.linspace(0, np.pi, 221, dtype=np.float32)).view(np.uint32) from numpy 1.26 (its SIMD loop): a

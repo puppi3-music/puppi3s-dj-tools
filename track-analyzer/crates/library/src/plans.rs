@@ -106,6 +106,21 @@ pub fn listed(folder: &str, playlists: &[(String, i64)]) -> Vec<String> {
 /// One step for sync.text: (name, why it was skipped, changed).
 pub type Step = (String, Option<String>, bool);
 
+/// sync.text's steps from the run's {step: result}: "skipped" as a reason (a string) skips the step; the cues and
+/// grids steps list the tracks they left alone under "skipped", which is no reason (the text read "cues: skipped
+/// ([])" once).
+pub fn steps_of(out: &[(String, store::pyjson::Json)]) -> Vec<Step> {
+    use store::pyjson::Json;
+    let field = |r: &Json, k: &str| match r {
+        Json::Object(o) => o.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone()),
+        _ => None,
+    };
+    out.iter().map(|(s, r)| {
+        let skipped = match field(r, "skipped") { Some(Json::Str(m)) => Some(m), _ => None };
+        (s.clone(), skipped, field(r, "changed").is_some_and(|v| v.truthy()))
+    }).collect()
+}
+
 /// sync.text.
 pub fn text(app: &str, from: Option<&str>, dry_run: bool, steps: &[Step], undo: Option<&str>) -> String {
     let mut lines = vec![format!("{}{}:", match from {
@@ -127,6 +142,22 @@ pub fn text(app: &str, from: Option<&str>, dry_run: bool, steps: &[Step], undo: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// tests/test_sync.py: a step that ran tells from a skipped one.
+    #[test]
+    fn text_tells_a_step_that_ran_from_a_skipped_one() {
+        use store::pyjson::Json;
+        let o = |v: Vec<(&str, Json)>| Json::Object(v.into_iter().map(|(k, x)| (k.to_string(), x)).collect());
+        let out = vec![
+            ("cues".to_string(), o(vec![("changed", Json::Bool(true)), ("skipped", Json::List(vec![]))])),
+            ("grids".to_string(), o(vec![("changed", Json::Bool(false)),
+                                         ("skipped", Json::List(vec![Json::Str("a.mp3: grid changed".into())]))])),
+            ("hype".to_string(), o(vec![("skipped", Json::Str("Nothing to do".into()))])),
+        ];
+        let t = text("Traktor", None, false, &steps_of(&out), None);
+        assert_eq!(t.lines().skip(1).collect::<Vec<_>>(),
+                   ["  cues: changes", "  grids: nothing to change", "  hype: skipped (Nothing to do)"]);
+    }
 
     #[test]
     fn casefold_is_pythons() {

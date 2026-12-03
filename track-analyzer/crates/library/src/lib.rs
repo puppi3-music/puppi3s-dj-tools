@@ -53,3 +53,61 @@ pub mod tracks;
 pub mod traktor;
 pub mod write;
 pub mod xml;
+
+#[cfg(test)]
+mod store_tests;
+
+/// A `store::Sql` on an in-memory SQLite for the unit tests (Python's sqlite3 connection in the pytest ones).
+#[cfg(test)]
+pub(crate) mod testsql {
+    use store::{BoxError, Value};
+
+    pub struct Mem(pub rusqlite::Connection);
+
+    impl Mem {
+        pub fn new(setup: &str) -> Mem {
+            let c = rusqlite::Connection::open_in_memory().unwrap();
+            c.execute_batch(setup).unwrap();
+            Mem(c)
+        }
+    }
+
+    fn param(v: &Value) -> rusqlite::types::Value {
+        use rusqlite::types::Value as V;
+        match v {
+            Value::Null => V::Null,
+            Value::Int(i) => V::Integer(*i),
+            Value::Real(x) => V::Real(*x),
+            Value::Text(s) => V::Text(s.clone()),
+            Value::Blob(b) => V::Blob(b.clone()),
+        }
+    }
+
+    impl store::Sql for Mem {
+        fn execute(&mut self, sql: &str, params: &[Value]) -> Result<(), BoxError> {
+            self.query(sql, params).map(|_| ())
+        }
+
+        fn query(&mut self, sql: &str, params: &[Value]) -> Result<Vec<Vec<Value>>, BoxError> {
+            use rusqlite::types::ValueRef;
+            let mut st = self.0.prepare(sql)?;
+            let n = st.column_count();
+            let mut rows = st.query(rusqlite::params_from_iter(params.iter().map(param)))?;
+            let mut out = vec![];
+            while let Some(r) = rows.next()? {
+                out.push((0..n).map(|i| Ok(match r.get_ref(i)? {
+                    ValueRef::Null => Value::Null,
+                    ValueRef::Integer(i) => Value::Int(i),
+                    ValueRef::Real(x) => Value::Real(x),
+                    ValueRef::Text(t) => Value::Text(String::from_utf8(t.to_vec())?),
+                    ValueRef::Blob(b) => Value::Blob(b.to_vec()),
+                })).collect::<Result<_, BoxError>>()?);
+            }
+            Ok(out)
+        }
+
+        fn commit(&mut self) -> Result<(), BoxError> {
+            Ok(())
+        }
+    }
+}
