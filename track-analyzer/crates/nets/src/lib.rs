@@ -84,16 +84,6 @@ api! {
     TF_TensorData: fn(*const TfTensor) -> *mut c_void;
 }
 
-/// The library file that exports the C API, as the pinned wheels ship it: tensorflow-macos's and tensorflow's
-/// libtensorflow_cc, tensorflow-intel's extension module (which imports python311.dll).
-pub const LIBRARY: &str = if cfg!(target_os = "macos") {
-    "libtensorflow_cc.2.dylib"
-} else if cfg!(windows) {
-    "_pywrap_tensorflow_internal.pyd"
-} else {
-    "libtensorflow_cc.so.2"
-};
-
 struct Loaded {
     api: Api,
     path: PathBuf,
@@ -103,7 +93,8 @@ struct Loaded {
 static LOADED: OnceLock<Loaded> = OnceLock::new();
 static LOADING: Mutex<()> = Mutex::new(());
 
-/// Opens the library at `path` (LIBRARY, with libtensorflow_framework beside it) for the rest of the process: it is
+/// Opens the library at `path` (the file that exports the C API: library::model_files::tf_source's first file, with
+/// its libtensorflow_framework beside it on a Mac and Linux) for the rest of the process: it is
 /// never closed. Once one is loaded, later calls change nothing.
 pub fn load(path: &Path) -> Result<(), Error> {
     let _one = LOADING.lock().unwrap_or_else(|e| e.into_inner());
@@ -123,8 +114,7 @@ pub fn load(path: &Path) -> Result<(), Error> {
 // SAFETY (both): loading runs the library's initialisers; the file is a TensorFlow build named by the caller
 #[cfg(unix)]
 fn open(path: &Path) -> Result<libloading::Library, libloading::Error> {
-    // RTLD_GLOBAL, as a linked library is loaded: Python TensorFlow imported after it (the py module's tests) binds
-    // its weak symbols to this copy, which macOS doesn't do with an RTLD_LOCAL one
+    // RTLD_GLOBAL, as a linked library is loaded
     use libloading::os::unix::{Library, RTLD_GLOBAL, RTLD_LAZY};
     unsafe { Library::open(Some(path), RTLD_LAZY | RTLD_GLOBAL) }.map(Into::into)
 }
@@ -375,10 +365,11 @@ mod tests {
     }
 
     // the TensorFlow library: TRACK_ANALYZER_TENSORFLOW (setup downloads one into the data folder's models/)
-    fn tf() {
+    fn tf() -> PathBuf {
         let lib = std::env::var_os("TRACK_ANALYZER_TENSORFLOW").map(PathBuf::from)
             .expect("no TensorFlow library: set TRACK_ANALYZER_TENSORFLOW (setup downloads it)");
         load(&lib).unwrap();
+        lib
     }
 
     fn graph() -> Session {
@@ -392,9 +383,9 @@ mod tests {
 
     #[test]
     fn version_is_2_15() {
-        tf();
+        let lib = tf();
         assert_eq!(version().unwrap(), "2.15.0");
-        assert!(loaded().unwrap().ends_with(LIBRARY));
+        assert_eq!(loaded().unwrap(), lib);
     }
 
     #[test]
@@ -422,6 +413,6 @@ mod tests {
         assert!(matches!(Session::load(Path::new("/no/such/model.pb")), Err(Error::NotFound(_))));
         // once one is loaded, another path changes nothing
         assert!(load(Path::new("/no/such/libtensorflow")).is_ok());
-        assert!(loaded().unwrap().ends_with(LIBRARY));
+        assert_eq!(loaded().unwrap(), tf());
     }
 }

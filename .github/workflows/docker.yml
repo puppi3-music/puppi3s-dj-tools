@@ -1,13 +1,14 @@
-# The Docker test environment (track-analyzer/Dockerfile, target test): real models on a synthetic library,
-# scripts/docker_smoke.py end to end, run as the last build step (target smoke). Builds only; nothing is published.
+# The Docker test environment (track-analyzer/Dockerfile, target test): the binary built as on CI, real models on a
+# synthetic library, scripts/docker_smoke.py end to end, run as the last build step (target smoke). Builds only;
+# nothing is published.
 name: docker
 
 on:
   push:
     branches: [main]
-    paths: ["track-analyzer/**", ".github/workflows/docker.yml", "!track-analyzer/docs/**", "!track-analyzer/dsp/**", "!track-analyzer/crates/**", "!track-analyzer/Cargo.*"]
+    paths: ["track-analyzer/**", ".github/workflows/docker.yml", "!track-analyzer/docs/**"]
   pull_request:
-    paths: ["track-analyzer/**", ".github/workflows/docker.yml", "!track-analyzer/docs/**", "!track-analyzer/dsp/**", "!track-analyzer/crates/**", "!track-analyzer/Cargo.*"]
+    paths: ["track-analyzer/**", ".github/workflows/docker.yml", "!track-analyzer/docs/**"]
   workflow_dispatch:
 
 # A new push to the same pull request (or branch) cancels the smoke run still going for the previous one
@@ -29,6 +30,7 @@ jobs:
           cache-from: type=gha
           # Only main saves to the cache; pull requests read main's. GitHub keeps 10 GB per repository and drops what
           # was used longest ago, and a rebuilt layer is a new copy (its bytes differ): with every pull request saving
-          # its own ~2-3 GB, main's big layers (Python packages 1.5 GB, models 350 MB) were dropped, so every run
-          # rebuilt them and saved yet more copies.
+          # its own ~2-3 GB, main's big layers were dropped, so every run rebuilt them and saved yet more copies. (The
+          # models layer is made by the binary's setup, so it's downloaded again on each code change here, but its
+          # files' times are fixed: the same bytes, saved once.)
           cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=max' || '' }}

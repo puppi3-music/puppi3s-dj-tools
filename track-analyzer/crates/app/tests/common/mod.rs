@@ -156,7 +156,9 @@ impl Lib {
     pub fn command(&self, args: &[&str]) -> Command {
         let mut c = Command::new(app());
         c.args(args).stdin(Stdio::null());
-        for k in ["TRACK_ANALYZER_CONTAINER", "TRACK_ANALYZER_TRAKTOR_CLOSED", "PYTHONUTF8"] {
+        // nothing from your own setup (your TensorFlow too: the tests never load one)
+        for k in ["TRACK_ANALYZER_CONTAINER", "TRACK_ANALYZER_TRAKTOR_CLOSED", "TRACK_ANALYZER_TENSORFLOW",
+                  "PYTHONUTF8"] {
             c.env_remove(k);
         }
         c.env("HOME", &self.home).env("USERPROFILE", &self.home).env("TRACK_ANALYZER_HOME", &self.data)

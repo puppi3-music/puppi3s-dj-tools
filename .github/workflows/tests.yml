@@ -1,11 +1,12 @@
-# The track analyzer's tests (track-analyzer/tests) on Windows, Linux and macOS, and its launchers: each one has to
-# install and open the web page. The tests use a made-up library and Traktor collection; see tests/conftest.py.
+# The track analyzer's tests (cargo test: track-analyzer/crates/*) on Windows, Linux and macOS, and its launchers:
+# each one has to open the web page. The app's tests use a made-up library and Traktor collection; see
+# crates/app/tests/common/mod.rs.
 name: tests
 
 on:
   push:
     branches: [main, windows-port]
-    paths: ["track-analyzer/**", ".github/workflows/tests.yml", "!track-analyzer/docs/**", "!track-analyzer/dsp/**"]  # crates too: the CLI tests run the binary
+    paths: ["track-analyzer/**", ".github/workflows/tests.yml", "!track-analyzer/docs/**"]
   pull_request:  # every pull request: main requires these checks before a merge
   workflow_dispatch:  # by hand, e.g. on one system: gh workflow run tests.yml --ref <branch> -f os='["windows-latest"]'
     inputs:
@@ -33,20 +34,13 @@ jobs:
         working-directory: track-analyzer
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-        with:
-          enable-cache: true
-          cache-dependency-glob: track-analyzer/uv.lock
       # The runner is a throwaway VM that runs only this repo; Defender scanning every file the tests write made the
       # Windows run ~4x slower than Linux.
       - name: Turn off Defender's real-time scanning (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: Set-MpPreference -DisableRealtimeMonitoring $true
-      - name: Install
-        run: uv sync --frozen --group test
-      # tests/conftest.py's cli() runs the Rust binary (docs/RUST.md stage 14-6c), built here as app.yml does, with
-      # FFmpeg's libraries beside it (15-5c); it finds the .venv's TensorFlow itself (15-5d: python311.dll on Windows too).
+      # the binary, built as app.yml does, with FFmpeg's libraries beside it (docs/RUST.md stage 15-5c)
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: track-analyzer
@@ -63,28 +57,42 @@ jobs:
             export OPENSSL_SRC_PERL='C:\Strawberry\perl\bin\perl.exe'
           fi
           sh scripts/app-build.sh
-      # the Rust module (track_analyzer_dsp) from this checkout, in place of the published wheel uv.lock names: the
-      # Python code calls what the branch added to it (ml_*, MlModel, collection_*). --no-sync below keeps it there.
-      - name: Build the Python module
+      # crates/nets' tests open TensorFlow's C library: the binary's own `setup` downloads this system's pinned one
+      # (library::model_files::tf_source), kept between runs. The models it fetches too aren't used here, so only
+      # TensorFlow has to be there afterwards.
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/tf-data/models/tensorflow-2.15.0
+          key: tf-2.15.0-${{ runner.os }}-${{ hashFiles('track-analyzer/crates/library/src/model_files.rs') }}
+      - name: TensorFlow for the tests
         shell: bash
         run: |
-          export VIRTUAL_ENV="$(uv run --frozen --no-sync python -c 'import sys; print(sys.prefix)')"
-          cd dsp && uvx --from 'maturin>=1.9,<2' maturin develop --release --uv
+          case "$RUNNER_OS" in macOS) lib=libtensorflow_cc.2.dylib ;; Linux) lib=libtensorflow.so.2 ;; *) lib=tensorflow.dll ;; esac
+          tf="$RUNNER_TEMP/tf-data/models/tensorflow-2.15.0/$lib"
+          [ -f "$tf" ] || TRACK_ANALYZER_HOME="$RUNNER_TEMP/tf-data" target/app-dist/dj-track-analyzer setup --no-maest || true
+          [ -f "$tf" ] || { echo "setup didn't download TensorFlow: no $tf"; exit 1; }
+          echo "TRACK_ANALYZER_TENSORFLOW=$tf" >> "$GITHUB_ENV"
+      # the app's tests with the style analysis stood in for (crates/app/tests/common/mod.rs), then every other crate's,
+      # in the build's environment (scripts/app-build.sh suite: nothing is rebuilt but the stand-in binary)
       - name: Tests
-        run: uv run --frozen --no-sync pytest -v -n auto --dist loadfile  # one test file per worker: a file's tests stay in order
-      # docs/RUST.md stage 15-4c: the binary's Windows path rules against this runner's Python 3.11 on a real folder
-      # tree, then the tests again with no Python for the binary to hand a command to (a hand-off fails its test)
+        shell: bash
+        run: sh scripts/app-build.sh suite
+      - name: Search index is current (Linux)
+        if: runner.os == 'Linux' && !cancelled()
+        shell: bash
+        run: python3 .claude/skills/update-docs/scripts/ref_index.py --check
+      # docs/RUST.md stage 15-4c: the binary's Windows path rules against Python 3.11's (1.x's; 3.13 changed
+      # ntpath.isabs) on a real folder tree
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Windows' && !cancelled()
+        with:
+          python-version: "3.11"
       - name: Windows path rules (Windows)
         if: runner.os == 'Windows' && !cancelled()
         shell: bash
         run: |
-          uv run --frozen --no-sync python dsp/check_windows_paths.py
+          python dsp/check_windows_paths.py
           cargo test --release -q -p library --lib -- canonical_as_python name_rules_like_python  # Path.resolve's spelling (no \\?\ prefix); Path.name, basename, is_relative_to
-      - name: Tests without Python (Windows)
-        if: runner.os == 'Windows' && !cancelled()
-        env:
-          DJTA_TEST_PYTHON: 'C:\nonexistent\python.exe'
-        run: uv run --frozen --no-sync pytest -q -n auto --dist loadfile
 
       - name: Launcher opens the page (Windows)
         if: runner.os == 'Windows' && !cancelled()  # needs only the build: a failed test step doesn't hide it
@@ -103,7 +111,7 @@ jobs:
             curl.exe -s -i --max-time 5 http://127.0.0.1:8766/api/libraries
             netstat -ano | Select-String ':8766'
           }
-          # the page came from the binary the build step made, not the Python fallback
+          # the page came from the binary the build step made
           $bin = Get-CimInstance Win32_Process -Filter "Name = 'dj-track-analyzer.exe'" |
                  Where-Object { $_.ExecutablePath -like '*\target\release\dj-track-analyzer.exe' }
           taskkill /T /F /PID $p.Id 2>$null | Out-Null
@@ -123,7 +131,7 @@ jobs:
             kill -0 $pid 2>/dev/null || break
             sleep 2
           done
-          # the page came from the binary the build step made, not the Python fallback
+          # the page came from the binary the build step made
           bin=$(pgrep -af "target/release/dj-track-analyzer web" || true)
           pkill -INT -f "dj-track-analyzer web" || true
           cat launcher.log

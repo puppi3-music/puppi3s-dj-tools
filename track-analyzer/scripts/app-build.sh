@@ -1,23 +1,25 @@
 #!/bin/sh
 # Builds the dj-track-analyzer binary (crates/app with the decoder and the model graphs, `--features tf`) with no
 # .venv (docs/RUST.md stage 15-5d): FFmpeg is PyAV 18.1.0's, its pinned wheel for this system downloaded into
-# target/wheels/ (sha256 checked, and checked against uv.lock while there is one) and its libraries (av.libs/, or
+# target/wheels/ (sha256 checked) and its libraries (av.libs/, or
 # av/.dylibs on a Mac; names hashed by auditwheel or delvewheel) unpacked into target/pyav-18.1.0/. The binary gets
 # a copy beside it and finds them there (stage 15-5c: rpath $ORIGIN on Linux, @executable_path on a Mac, its own
 # folder on Windows). TensorFlow isn't linked (stage 15-5a): the binary opens it (tflib.rs: TRACK_ANALYZER_TENSORFLOW,
-# the data folder's download, a checkout's .venv) at the first model. Windows also gets the VC++ 2015-2022 runtime
+# else the data folder's download) at the first model. Windows also gets the VC++ 2015-2022 runtime
 # beside it (MSVC's redist folder: msvcp140, vcruntime140, vcruntime140_1), which Google's tensorflow.dll imports.
 # target/app-dist/ then holds what the release zip's bin/<system>/ gets: the binary and those libraries.
 # Headers: Homebrew's ffmpeg@8 bottle on a Mac, else BtbN's FFmpeg 8.1 shared build (only include/), each checked
 # against PyAV's libavcodec major.minor.
 #   sh scripts/app-build.sh          build target/release/dj-track-analyzer[.exe]
-#   sh scripts/app-build.sh test     also cargo test --release -p app
+#   sh scripts/app-build.sh test     also cargo test --release -p app (app.yml: the tests that need no stand-in)
+#   sh scripts/app-build.sh suite    also the whole suite (tests.yml): crates/app's with the `stand-in` feature, then
+#                                    every other crate's (crates/nets' need TRACK_ANALYZER_TENSORFLOW: setup's download)
 #   sh scripts/app-build.sh avlibs   only download and unpack PyAV's libraries; print their folder
 # macOS: hands over to scripts/dsp-rust-mac.sh app. Windows: run from Git Bash inside an MSVC developer environment
 # (dumpbin and lib make the import libraries the wheels don't ship; VCToolsRedistDir names the runtime's folder).
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
-# PyAV 18.1.0's wheel per system: URL, sha256 (uv.lock's pins)
+# PyAV 18.1.0's wheel per system: URL, sha256 (PyPI's)
 case "$(uname -s)" in
   Darwin) os=macos; whl=https://files.pythonhosted.org/packages/3f/c9/37a619297492256b77d5ed906e7d8166c10a26ed251dccf1ae03ab19bff6/av-18.1.0-cp311-abi3-macosx_14_0_arm64.whl
     sha=b30a4e8d934558e19602b68998a4d9ac9f250fa0dacef216f7e8e40153b13316; inner='av/.dylibs'; pat='*.dylib' ;;
@@ -41,9 +43,6 @@ fetch() {
 }
 # PyAV's FFmpeg libraries unpacked from the wheel into target/pyav-18.1.0/<os>/ (unchanged files: the gates' bits)
 avlibs="$root/target/pyav-18.1.0/$os"
-if [ -f "$root/uv.lock" ] && ! grep -q "$sha" "$root/uv.lock"; then
-  echo "uv.lock no longer pins PyAV's wheel $sha: update the pins here" >&2; exit 1
-fi
 if [ ! -f "$avlibs/.sha256" ] || [ "$(cat "$avlibs/.sha256")" != "$sha" ]; then
   fetch "$whl" "$sha" "$root/target/wheels"
   rm -rf "$avlibs.part" && mkdir -p "$avlibs.part"
@@ -60,6 +59,13 @@ dist() {
   for b in dj-track-analyzer dj-track-analyzer.exe; do [ -f "$root/target/release/$b" ] && cp -p "$root/target/release/$b" "$d/"; done
   for f in "$avlibs"/$pat ${vcrt:+"$vcrt"/*.dll}; do cp -p "$root/target/release/$(basename "$f")" "$d/"; done
 }
+# suite: the whole test suite, in this script's environment (FFmpeg's libraries found, the same RUSTFLAGS, so nothing
+# is rebuilt for it). The stand-in build replaces target/release's binary (it acts only while DJTA_STAND_IN is set);
+# target/app-dist/ keeps the plain one.
+suite() {
+  cargo test --release -p app --features tf,stand-in
+  cargo test --release --workspace --exclude app
+}
 vcrt=
 if [ "$os" = macos ]; then
   AV_DYLIBS="$avlibs" sh "$root/scripts/dsp-rust-mac.sh" app
@@ -67,6 +73,9 @@ if [ "$os" = macos ]; then
   if [ "${1:-}" = test ]; then
     cd "$root" && FFMPEG_DIR="$root/target/ffmpeg-8.1" DYLD_LIBRARY_PATH="$avlibs" \
       cargo test --release -p app --features tf
+  fi
+  if [ "${1:-}" = suite ]; then
+    cd "$root" && export FFMPEG_DIR="$root/target/ffmpeg-8.1" DYLD_LIBRARY_PATH="$avlibs" && suite
   fi
   exit
 fi
@@ -163,4 +172,5 @@ if [ "$os" = windows ]; then  # DirectML.dll only delay-loaded (crates/app/build
   if echo "$deps" | grep -qix 'directml.dll'; then echo "dj-track-analyzer.exe loads DirectML.dll at start" >&2; exit 1; fi
 fi
 [ "${1:-}" = test ] && cargo test --release -p app --features tf
+[ "${1:-}" = suite ] && suite
 echo "dj-track-analyzer built with FFmpeg's libraries beside it (from $avlibs), in target/app-dist/ too"

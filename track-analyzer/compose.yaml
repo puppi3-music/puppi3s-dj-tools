@@ -2,7 +2,8 @@
 # launcher ("Start Puppi3's Track Analyzer.command" / .bat); there's no user image.
 #
 #   docker compose run --rm test              smoke test on a synthetic library (models + fixtures built in)
-#   docker compose run --rm dev               a shell in the test image with ./src and ./scripts live from here
+#   docker compose run --rm dev               a shell in the test image with ./resources and ./scripts live from
+#                                             here (the binary is the image's: rebuild it for a Rust change)
 #                                             (the page: dj-track-analyzer web --host 0.0.0.0, on 127.0.0.1:8767)
 x-image: &image
   platform: linux/amd64
@@ -21,7 +22,7 @@ services:
     profiles: [dev]
     ports: ["127.0.0.1:8767:8766"]
     volumes:
-      - ./src:/app/src
+      - ./resources:/app/resources
       - ./scripts:/app/scripts
     stdin_open: true
     tty: true
