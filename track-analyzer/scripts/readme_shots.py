@@ -1,39 +1,45 @@
 """Take the README's screenshots (docs/img/) from your own scanned library, with every track name, artist, album and
-file path replaced by made-up ones in the browser first. Starts the page's app on a spare port (nothing opened,
-nothing written), then drives headless Chrome (readme_shots.mjs; needs Chrome/Brave/Chromium and node 22+).
+file path replaced by made-up ones in the browser first. Starts the built binary's `web` on a spare port (nothing
+opened, nothing written; sh scripts/app-build.sh first), then drives headless Chrome (readme_shots.mjs; needs
+Chrome/Brave/Chromium and node 22+). Plain python3, from anywhere.
 
-    uv run python scripts/readme_shots.py                   # the first track with your own cues
-    uv run python scripts/readme_shots.py --track "Title"   # a track whose path contains this
+    python3 scripts/readme_shots.py                   # the first track with your own cues
+    python3 scripts/readme_shots.py --track "Title"   # a track whose path contains this
 
 Look at every picture before committing: the swap covers what the page shows today, not text added later.
 """
 
 import argparse
+import atexit
 import json
+import os
 import shutil
 import socket
 import subprocess
-import threading
+import sys
 import time
 import urllib.request
 from pathlib import Path
-
-from dj_track_analyzer import web
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE.parent / "docs" / "img"
 
 
 def start() -> str:
-    """The page's app (web.build_app) under uvicorn on a free port, in a daemon thread."""
-    import uvicorn
-
+    """The binary's `web` on a free port (no browser), stopped when this script ends."""
+    root = HERE.parent
+    exe = root / "target/release" / ("dj-track-analyzer.exe" if sys.platform == "win32" else "dj-track-analyzer")
+    if not exe.is_file():
+        raise SystemExit(f"no binary at {exe}: build it (sh scripts/app-build.sh)")
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     base = f"http://127.0.0.1:{port}"
-    server = uvicorn.Server(uvicorn.Config(web.build_app([web.LOGS]), host="127.0.0.1", port=port, log_level="critical"))
-    threading.Thread(target=server.run, daemon=True).start()
+    # a plain cargo build finds FFmpeg's dylibs beside it this way
+    env = {**os.environ, **({"DYLD_LIBRARY_PATH": str(exe.parent)} if sys.platform == "darwin" else {})}
+    server = subprocess.Popen([str(exe), "web", "--host", "127.0.0.1", "--port", str(port), "--no-open"], env=env,
+                              cwd=root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    atexit.register(server.terminate)
     for _ in range(100):
         try:
             urllib.request.urlopen(base + "/api/jobs", timeout=1)

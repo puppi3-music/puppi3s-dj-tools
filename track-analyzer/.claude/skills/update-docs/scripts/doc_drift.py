@@ -1,93 +1,20 @@
 """Compare the CLI surface in the code with what README.md, docs/GUIDE.html and docs/IDEAS.md mention.
 
-Run from the project root:  uv run python .claude/skills/update-docs/scripts/doc_drift.py
-Read-only. Prints the real CLI (commands, options, defaults), then what each doc is missing,
+Run from track-analyzer/, with the binary built:  python3 .claude/skills/update-docs/scripts/doc_drift.py
+Read-only. Prints the real CLI (commands, options, defaults; read from the binary, cli_spec.py), then what each doc is missing,
 broken in-page anchors/links in docs/GUIDE.html, and docs mentioning options that no longer exist.
 """
-import argparse
 import re
-import sys
-from pathlib import Path
 
-ROOT = Path.cwd()
+from cli_spec import ROOT, spec
+
 DOCS = ["README.md", "docs/GUIDE.html", "docs/IDEAS.md"]
 NOT_OURS = {"--directory", "--version", "--project", "--python", "--extra", "--inexact",  # uv / tool flags the docs may show
             "--rm"}  # docker compose run --rm
 
 
-class _Captured(Exception):
-    pass
-
-
-def cli_parser() -> argparse.ArgumentParser:
-    """Build cli.main()'s parser without running anything (parse_args is intercepted)."""
-    from dj_track_analyzer import cli
-
-    holder = {}
-    original = argparse.ArgumentParser.parse_args
-
-    def grab(self, *a, **k):
-        holder["p"] = self
-        raise _Captured
-
-    argparse.ArgumentParser.parse_args = grab
-    try:
-        cli.main()
-    except _Captured:
-        pass
-    finally:
-        argparse.ArgumentParser.parse_args = original
-    return holder["p"]
-
-
-def surface(parser):
-    """{command: [(option strings, choices, default, help)]}"""
-    out = {}
-    for act in parser._actions:
-        if isinstance(act, argparse._SubParsersAction):
-            for name, sp in act.choices.items():
-                opts = []
-                for a in sp._actions:
-                    if isinstance(a, argparse._HelpAction):
-                        continue
-                    opts.append((a.option_strings or [a.dest], a.choices, a.default, a.help or ""))
-                # a hidden parser typed as two words (`clips describe` runs `clips-describe`): its prog says how
-                out[sp.prog.split(" ", 1)[1] if " " in sp.prog and "-" in name else name] = opts
-    return out
-
-
-def rust_surface() -> dict | None:
-    """The Rust CLI's commands and options (crates/app, docs/RUST.md stage 14) in surface()'s form, or None when
-    the binary isn't built (cargo build --release -p app)."""
-    import json
-    import os
-    import subprocess
-
-    exe = ROOT / "target/release" / ("dj-track-analyzer.exe" if sys.platform == "win32" else "dj-track-analyzer")
-    if not exe.exists():
-        return None
-    out = subprocess.run([str(exe)], env={**os.environ, "DJTA_DUMP_SPEC": "1"}, capture_output=True, text=True,
-                         check=True).stdout
-    return {cmd: [(s, c, d, h) for s, c, d, h in opts] for cmd, opts in json.loads(out).items()}
-
-
-def cli_differences(py: dict, rs: dict) -> list[str]:
-    """What one CLI has and the other lacks, or has differently (choices, default, help)."""
-    out = [f"{cmd}: only in {side}" for side, a, b in (("Python", py, rs), ("Rust", rs, py)) for cmd in a if cmd not in b]
-    for cmd in py.keys() & rs.keys():
-        p = {s: (list(c) if c else None, d, h) for strings, c, d, h in py[cmd] for s in strings}
-        r = {s: (list(c) if c else None, d, h) for strings, c, d, h in rs[cmd] for s in strings}
-        out += [f"{cmd} {s}: only in Python" for s in p if s not in r]
-        out += [f"{cmd} {s}: only in Rust" for s in r if s not in p]
-        for s in p.keys() & r.keys():
-            for what, x, y in zip(("choices", "default", "help"), p[s], r[s]):
-                if x != y:
-                    out.append(f"{cmd} {s}: {what} {x!r} in Python, {y!r} in Rust")
-    return sorted(out)
-
-
 def main() -> None:
-    cli = surface(cli_parser())
+    cli = spec()
     docs = {d: (ROOT / d).read_text() if (ROOT / d).exists() else "" for d in DOCS}
 
     print("== CLI in the code ==")
@@ -95,17 +22,9 @@ def main() -> None:
         print(f"\n{cmd}")
         for strings, choices, default, help_ in opts:
             extra = f" choices={list(choices)}" if choices else ""
-            if default not in (None, False, [], argparse.SUPPRESS):
+            if default not in (None, False, [], "==SUPPRESS=="):
                 extra += f" default={default}"
             print(f"  {', '.join(strings):28}{extra}  {help_}")
-
-    rs = rust_surface()
-    print("\n== Rust CLI vs Python CLI (until stage 15 removes Python) ==")
-    if rs is None:
-        print("  not built: cargo build --release -p app")
-    else:
-        diff = cli_differences(cli, rs)
-        print("  " + ("\n  ".join(diff) if diff else "the same commands and options"))
 
     print("\n== Missing from docs (README = reference, so it should have everything) ==")
     for d in ("README.md", "docs/GUIDE.html"):

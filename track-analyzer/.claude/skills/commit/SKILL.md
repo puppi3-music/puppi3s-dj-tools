@@ -29,7 +29,7 @@ The `update-docs` skill (`track-analyzer/.claude/skills/update-docs/SKILL.md`) o
 its doc table and style rules, and run its drift check from `track-analyzer/`:
 
 ```
-uv run python .claude/skills/update-docs/scripts/doc_drift.py 2>/dev/null
+python3 .claude/skills/update-docs/scripts/doc_drift.py 2>/dev/null
 ```
 
 Then, for each change, ask which doc covers it, grep for it, and read that whole section (never a whole guide):

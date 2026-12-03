@@ -11,7 +11,7 @@ findings, then ask the user before fixing (they prefer to decide; see CLAUDE.md)
 ## 1. Run the live checks (real models and data on this Mac)
 
 ```
-uv run python .claude/skills/audit-analysis/scripts/checks.py 2>&1 | grep -vi warn
+python3 .claude/skills/audit-analysis/scripts/checks.py 2>&1 | grep -vi warn
 ```
 
 Checks: `rules` (style names in dj_genres.json vs both models), `heads` (node names and classes from
@@ -28,7 +28,7 @@ Baselines (2026-10-22, 471 tracks; all checks re-run 2026-10-25 after the window
 
 ## 2. Read the code with this checklist
 
-**Model wiring** (analysis.py)
+**Model wiring** (crates/analysis, crates/app analyze.rs)
 - Hard-coded input/output node names match `heads` output (MAEST input is `melspectrogram`; see CLAUDE.md).
 - Positive-class index from the JSON (`classes.index(...)`), never assumed 0/1 (mood_party is `[non_party, party]`).
 - Sample rates: models get 16 kHz mono with `quality=4` (as in Essentia's docs); rhythm/key get 44.1 kHz.

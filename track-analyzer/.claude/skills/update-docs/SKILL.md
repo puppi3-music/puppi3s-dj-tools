@@ -25,7 +25,7 @@ Don't copy long passages between docs; link instead (GUIDE ↔ README sections, 
 ## 1. Find the drift (mechanical)
 
 ```
-uv run python .claude/skills/update-docs/scripts/doc_drift.py 2>/dev/null
+python3 .claude/skills/update-docs/scripts/doc_drift.py 2>/dev/null
 ```
 
 It prints the real CLI (every command, option, choice, default, help text), then:
@@ -64,10 +64,10 @@ one finds nothing new. Never stop at a count (3 finds is not "done"). Tell the u
 One or two items per fresh session is cheaper than all of them in one long session (2026-11-05: 7 items in one
 pass cost 60k tokens as the context grew 55k → 95k).
 
-1. **Commands**: `uv run python .claude/skills/update-docs/scripts/guide_commands.py` parses every command in
+1. **Commands**: `python3 .claude/skills/update-docs/scripts/guide_commands.py` parses every command in
    GUIDE.html with the real parser. Rejections from placeholders (`X`, `a|b`, pipes) are expected.
 2. **Options and links**: `doc_drift.py` (step 1). For the command reference (`docs/commands/*.html`, one page per area):
-   `uv run python .claude/skills/update-docs/scripts/ref_coverage.py` lists every command, action and option its page misses.
+   `python3 .claude/skills/update-docs/scripts/ref_coverage.py` lists every command, action and option its page misses.
    After changing a reference page, rebuild its search index with `ref_index.py` (`--check` says if it's stale; a test fails if so).
 3. **Button, tab, filter and step names**: `python3 .claude/skills/update-docs/scripts/guide_labels.py` lists bold
    names not found in the page (`${…}` counts as a wildcard). Prose labels are noise; names the page builds from
@@ -76,11 +76,11 @@ pass cost 60k tokens as the context grew 55k → 95k).
 5. **Numbers and defaults**: the guide's minimums, thresholds, defaults and counts against the code (`MIN_`, `default=`).
 6. **Each platform**: grep `brew`, `⌘`, `Finder`, `~/`, `Terminal`, `.command`, paths. Every Mac-only step is marked
    "on a Mac" and has a Windows and a Linux form. Linux has no Traktor or Rekordbox.
-7. **Each DJ app**: Traktor-only wording against `library.app()` / `rekordbox` branches in the code (e.g. `sync.py`
-   steps that refuse with Rekordbox).
+7. **Each DJ app**: Traktor-only wording against `tk::app()` / `rekordbox` branches in the code (e.g. the `sync`
+   steps in native.rs that refuse with Rekordbox).
 8. **Same fix everywhere**: when a pass fixes one row or line, grep for the same pattern elsewhere before moving on.
 9. **Safety claims** (step 2): every write in the guide says to quit the DJ app, what gets backed up, and how to
-   undo it; the guide's undo table has a row for every writer in `sync.py` `STEPS`/`COPY_STEPS` and `web.py`'s write endpoints.
+   undo it; the guide's undo table has a row for every writer in native.rs `SYNC_STEPS`/`COPY_STEPS` and webwrite.rs's write endpoints.
 10. **Page ↔ terminal**: the guide's "terminal only" list matches reality (no button for it in `web/js`), and its
     "fine with your DJ app open" lists match what `traktor_running()` callers refuse.
 11. **README ↔ GUIDE agree**: the same number, default, requirement or step says the same in both (grep the number).

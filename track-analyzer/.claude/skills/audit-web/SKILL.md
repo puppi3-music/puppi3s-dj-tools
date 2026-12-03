@@ -1,6 +1,6 @@
 ---
 name: audit-web
-description: Audit the web page (`web` command: web.py + web/index.html, style.css, js/*.js) for bugs, slow endpoints, security gaps of a local server, and visual problems in light/dark and at phone width. Use when asked to review, audit, check, speed up or polish the web interface or page.
+description: Audit the web page (`web` command: crates/app web*.rs + resources/web/index.html, style.css, js/*.js) for bugs, slow endpoints, security gaps of a local server, and visual problems in light/dark and at phone width. Use when asked to review, audit, check, speed up or polish the web interface or page.
 ---
 
 # Audit the web page
@@ -11,9 +11,9 @@ then ask the user before fixing (they prefer to decide; see CLAUDE.md).
 ## 1. Run the live checks (real data on this Mac)
 
 ```
-uv run python .claude/skills/audit-web/scripts/checks.py 2>&1 | grep -vi warn | tee logs/audit-web.txt
-uv run python .claude/skills/audit-web/scripts/checks.py shots <scratch dir>     # screenshots, ~5 min
-uv run python .claude/skills/audit-web/scripts/checks.py export                  # snapshot time/size, slow
+python3 .claude/skills/audit-web/scripts/checks.py 2>&1 | grep -vi warn | tee logs/audit-web.txt
+python3 .claude/skills/audit-web/scripts/checks.py shots <scratch dir>     # screenshots, ~5 min
+python3 .claude/skills/audit-web/scripts/checks.py export                  # snapshot time/size, slow
 ```
 
 The script starts the page's own app (`web.build_app`) on a spare port in-process and calls it, so it works
@@ -55,10 +55,10 @@ Baselines (2026-10-28 after the fixes, 473 tracks, views at-135 and at-145; rech
 
 ## 2. Read the code with this checklist
 
-**Server (web.py)**
+**Server (crates/app web.rs, webread.rs, webwrite.rs, webjobs.rs, webmedia.rs)**
 - Every endpoint answers JSON on failure via `failed()`: SystemExit (CLI advice) → 409, bad input → 400, else
-  500 + logged. New endpoints use `respond()` / `post()` (body parsed inside the try), not one-off copies.
-- Host check (`allowed_hosts` + TrustedHostMiddleware) stays on; POSTs also need `from_this_page`.
+  500 + logged. New endpoints go in `routes()` (a `Route` of the right `Kind`), not one-off handlers.
+- Host check (`allowed_hosts`) stays on; POSTs also need `from_this_page`.
 - GETs only read: nothing a URL can name may create data (tempo_report checks the view exists first).
 - Globals swapped by `library()` (collection.DB, cache) are only read inside it; module caches (`_grids`,
   `_fixes`, `_wave_src`, deck-audio files) are reset where data changes (`_after_job`, rescan, write/undo).

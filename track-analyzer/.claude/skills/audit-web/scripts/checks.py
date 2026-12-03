@@ -1,48 +1,61 @@
-"""Live checks for the web page (web.py + web/index.html), run against the real data in data/.
-Starts the page's own app on a spare port inside this process (no browser, nothing opened) and calls it.
+"""Live checks for the web page (crates/app web*.rs + resources/web/), run against the real data in data/
+(TRACK_ANALYZER_HOME). Starts the built binary's `web` on a spare port (no browser, nothing opened) and calls it.
 Read-only: only GETs that read, and POSTs with input the server must refuse. The server's own caches may
 fill as they do in normal use (data/cue-corrections.json, the saved_sample list).
 
-  uv run python .claude/skills/audit-web/scripts/checks.py                 all but shots and export
-  uv run python .claude/skills/audit-web/scripts/checks.py shots [DIR]     screenshots (headless Chrome)
-  uv run python .claude/skills/audit-web/scripts/checks.py endpoints hosts only some
+  python3 .claude/skills/audit-web/scripts/checks.py                 all but shots and export
+  python3 .claude/skills/audit-web/scripts/checks.py shots [DIR]     screenshots (headless Chrome)
+  python3 .claude/skills/audit-web/scripts/checks.py endpoints hosts only some
+Plain python3 (stdlib only), from track-analyzer/, with the binary built (sh scripts/app-build.sh).
 
 Checks: endpoints, tracks, errors, hosts, static, overflow, shots, export.
 """
 
 from __future__ import annotations
 
+import atexit
 import json
+import os
 import re
 import shutil
 import socket
 import subprocess
 import sys
-import threading
+import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from dj_track_analyzer import collection, web
-
+ROOT = Path(__file__).resolve().parents[4]
+HOME = Path(os.environ.get("TRACK_ANALYZER_HOME") or ROOT / "data").expanduser()
 PORT = 0
 BASE = ""
 SAMPLE = 8  # tracks whose panel (cues, suggestions, waveform) is timed
 
 
-def _start() -> None:
-    """The page's app (web.build_app) under uvicorn on a free port, in a daemon thread."""
-    global PORT, BASE
-    import uvicorn
+def _binary() -> tuple[Path, dict]:
+    """The built binary and its environment (a plain cargo build finds FFmpeg's dylibs beside it this way)."""
+    name = "dj-track-analyzer.exe" if sys.platform == "win32" else "dj-track-analyzer"
+    exe = ROOT / "target/release" / name
+    if not exe.is_file():
+        raise SystemExit(f"no binary at {exe}: build it (sh scripts/app-build.sh)")
+    lib = {"DYLD_LIBRARY_PATH": str(exe.parent)} if sys.platform == "darwin" else {}
+    return exe, {**os.environ, **lib}
 
+
+def _start() -> None:
+    """The binary's `web` on a free port (no browser), stopped when this script ends."""
+    global PORT, BASE
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         PORT = s.getsockname()[1]
     BASE = f"http://127.0.0.1:{PORT}"
-    server = uvicorn.Server(uvicorn.Config(web.build_app([web.LOGS]), host="127.0.0.1", port=PORT, log_level="critical"))
-    threading.Thread(target=server.run, daemon=True).start()
+    exe, env = _binary()
+    server = subprocess.Popen([str(exe), "web", "--host", "127.0.0.1", "--port", str(PORT), "--no-open"], env=env,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=ROOT)
+    atexit.register(server.terminate)
     for _ in range(100):
         try:
             urllib.request.urlopen(BASE + "/api/jobs", timeout=1)
@@ -123,10 +136,6 @@ def tracks() -> None:
         _row(f"cues again", call(f"/api/cues?{q}"))
         _row(f"suggest   {name}", call(f"/api/suggest?{q}"))
         _row(f"wave      {name}", call(f"/api/wave?{q}"))
-    t = time.perf_counter()
-    web._saved_db().close()
-    print(f"  _saved_db() alone (runs inside every /api/cues): {(time.perf_counter() - t) * 1000:.0f} ms; "
-          f"sample root {web.sample_root()}")
 
 
 def errors() -> None:
@@ -174,8 +183,9 @@ def hosts() -> None:
 
 
 def static() -> None:
-    """The page (web.page_html(): index.html + style.css + js/*.js): script syntax (node), colours hard-coded outside the theme tokens, listeners added on every redraw."""
-    html = web.page_html()
+    """The page as served (index.html with style.css and js/*.js inlined): script syntax (node), colours hard-coded outside the theme tokens, listeners added on every redraw."""
+    with urllib.request.urlopen(BASE + "/", timeout=60) as r:
+        html = r.read().decode()
     script = html[html.index("<script>") + 8:html.rindex("</script>")]
     node = shutil.which("node")
     if node:
@@ -238,9 +248,16 @@ def shots(out: str | None = None) -> None:
 
 def export() -> None:
     """The snapshot (Export button / --export): time and size."""
-    t = time.perf_counter()
-    html = web.snapshot([web.LOGS], progress=lambda m: None)
-    print(f"  snapshot: {time.perf_counter() - t:.0f} s, {len(html) / 1e6:.1f} MB")
+    exe, env = _binary()
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "snapshot.html"
+        t = time.perf_counter()
+        r = subprocess.run([str(exe), "web", "--export", str(out)], env=env, capture_output=True, text=True, cwd=ROOT)
+        dt = time.perf_counter() - t
+        if r.returncode or not out.exists():
+            print(f"  failed ({r.returncode}): {(r.stderr.strip().splitlines() or ['?'])[-1]}")
+            return
+        print(f"  snapshot: {dt:.0f} s, {out.stat().st_size / 1e6:.1f} MB")
 
 
 CHECKS = {"endpoints": endpoints, "tracks": tracks, "errors": errors, "hosts": hosts, "static": static, "overflow": overflow, "shots": shots, "export": export}
@@ -249,7 +266,7 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     names = [a for a in args if a in CHECKS] or [k for k in CHECKS if k not in ("shots", "export")]
     extra = [a for a in args if a not in CHECKS]
-    print(f"data: {collection.NATIVE_DB}")
+    print(f"data: {HOME / 'collection.db'}")
     _start()
     for n in names:
         print(f"\n== {n}: {CHECKS[n].__doc__.splitlines()[0]}")

@@ -1,9 +1,11 @@
 """Check the command reference (docs/commands/*.html) against the real CLI parser: every command and action has a
 section (id="<command>" or id="<command>-<action>") on its area's page, and every option appears there in <code>.
-Areas whose page isn't written yet are listed as such. Run from track-analyzer/:
-uv run python .claude/skills/update-docs/scripts/ref_coverage.py"""
-import argparse, html, re
+Areas whose page isn't written yet are listed as such. Run from track-analyzer/, with the binary built (cli_spec.py):
+python3 .claude/skills/update-docs/scripts/ref_coverage.py"""
+import html, re
 from pathlib import Path
+
+from cli_spec import spec
 
 # command → area page. Keep in step with docs/commands/index.html's area cards.
 AREAS = {
@@ -19,15 +21,8 @@ AREAS = {
 # options documented on another area's page as well (analyze's mix options live with the mixes)
 ALSO = {"analyze": ["mixes.html"]}
 
-cap = {}
-class Stop(Exception): pass
-def grab(self, *a, **k): cap["ap"] = self; raise Stop
-orig = argparse.ArgumentParser.parse_args; argparse.ArgumentParser.parse_args = grab
-from dj_track_analyzer import cli
-try: cli.main()
-except Stop: pass
-argparse.ArgumentParser.parse_args = orig
-cmds = cap["ap"]._subparsers._group_actions[0].choices
+# the hidden two-word command (`clips describe`) under its parser's name, as AREAS has it
+cmds = {name.replace(" ", "-"): opts for name, opts in spec().items()}
 
 docs = Path("docs/commands")
 mapped = {c for v in AREAS.values() for c in v}
@@ -43,15 +38,15 @@ for page, names in AREAS.items():
     codes = " ".join(html.unescape(re.sub("<[^>]+>", "", c)) for c in re.findall(r"<code>(.*?)</code>", text, re.S))
     for name in names:
         if name not in cmds: continue  # e.g. a command on another branch
-        p = cmds[name]
+        opts = cmds[name]
         extra = " ".join((docs / o).read_text() for o in ALSO.get(name, []) if (docs / o).exists())
-        acts = [a for a in p._actions if not a.option_strings and a.choices and a.dest == "action"]
-        want = [f"{name}-{ch}" for a in acts for ch in a.choices] or [name]
+        acts = [c for strings, c, *_ in opts if strings == ["action"] and c]  # the positional `action`
+        want = [f"{name}-{ch}" for c in acts for ch in c] or [name]
         for i in want:
             if i not in ids: missing += 1; print(f"{page}: no section id=\"{i}\"")
-        for a in p._actions:
-            if isinstance(a, argparse._HelpAction) or not a.option_strings: continue
-            o = max(a.option_strings, key=len)
+        for strings, *_ in opts:
+            if not strings[0].startswith("-"): continue  # a positional (its dest)
+            o = max(strings, key=len)
             if not re.search(re.escape(o) + r"(?![\w-])", codes + extra):
                 missing += 1; print(f"{page}: {name} {o} not in a <code>")
 # every page's sidebar lists the area pages in the same order (the order of AREAS)

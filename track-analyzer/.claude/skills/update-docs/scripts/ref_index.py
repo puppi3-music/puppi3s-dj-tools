@@ -6,8 +6,8 @@ may not fetch its neighbours; so the index ships as a script that sets window.RE
 Entries: every area page, every <h2>/<h3 id> section (commands, "Before you start", ...) and every
 row of each page's "All options" table.
 
-    uv run python .claude/skills/update-docs/scripts/ref_index.py           # rewrite the index
-    uv run python .claude/skills/update-docs/scripts/ref_index.py --check   # exit 1 if it's stale
+    python3 .claude/skills/update-docs/scripts/ref_index.py           # rewrite the index
+    python3 .claude/skills/update-docs/scripts/ref_index.py --check   # exit 1 if it's stale
 """
 import html
 import json
