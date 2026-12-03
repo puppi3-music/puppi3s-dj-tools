@@ -191,6 +191,7 @@ mod tests {
         drop(c);
         let mut c = Con::open(&p).unwrap();
         assert_eq!(c.query("SELECT a FROM t", &[]).unwrap(), vec![vec![Value::Blob(vec![1, 2])]]);
+        drop(c); // Windows doesn't delete an open file
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

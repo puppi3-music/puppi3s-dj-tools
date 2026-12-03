@@ -333,6 +333,12 @@ pub fn py_os_error(e: &std::io::Error) -> String {
 
 /// The OSError subclass Python raises for an io error.
 pub fn io_type(e: &std::io::Error) -> &'static str {
+    if cfg!(windows) { // the class Python picks by the errno open() reports (fail::py_errno)
+        if let Some((no, _)) = crate::fail::py_errno(e) {
+            return match no { 2 => "FileNotFoundError", 13 => "PermissionError", 17 => "FileExistsError", 32 => "BrokenPipeError",
+                              11 => "BlockingIOError", _ => "OSError" };
+        }
+    }
     match e.kind() {
         std::io::ErrorKind::NotFound => "FileNotFoundError",
         std::io::ErrorKind::PermissionDenied => "PermissionError",

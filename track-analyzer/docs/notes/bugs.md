@@ -455,3 +455,8 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
   timeout but no stall limit, so a server that connected and then sent nothing (essentia.upf.edu, seen 2026-12-03)
   left "Download the models" waiting forever. curl now drops a transfer slower than 1 KB/s for 30 s and its retries
   resume the `.part`. Test: model_files.rs `curl_drops_a_stalled_download`; check_smalls.py's Python side adds the flags.
+- **The mix check failed on a collection.db with no tracks table when it had nothing to look up (Rust only)**:
+  `mixes::library` / `library_at` prepared `SELECT … FROM tracks` before the loop over the paths, so a played list
+  with no paths (or an empty collection.db file) raised "no such table: tracks", where Python's query per path never
+  ran. Both return early with no paths. Test: mixes.rs `no_tracks_table_read_only_when_asked`; found by CI
+  (tests/test_tracklist_check.py after another test left an empty collection.db in the shared test home).

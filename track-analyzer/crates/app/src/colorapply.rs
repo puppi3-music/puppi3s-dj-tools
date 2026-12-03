@@ -140,6 +140,7 @@ mod tests {
         assert_eq!(scanloop::todo_count(&mut con, &files, &rec, true).unwrap(), 2);
         let more: Vec<String> = files.iter().cloned().chain([f("changed.flac"), f("new.flac"), f("new.flac")]).collect();
         assert_eq!(scanloop::todo_count(&mut con, &more, &rec, false).unwrap(), 2);
+        drop(con); // Windows doesn't delete an open file
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -20,7 +20,7 @@ pub enum Said {
 }
 
 fn at(l: &Location) -> String {
-    format!("{}:{}", l.file(), l.line())
+    format!("{}:{}", l.file().replace('\\', "/"), l.line()) // the same text on Windows
 }
 
 /// A stored value of another type or shape (settings.json, collection.db, cache.db, a model, the page's request):
@@ -82,14 +82,50 @@ fn unsupported_line(m: &str) -> String {
 
 /// str(OSError) without its filename: "[Errno 2] No such file or directory".
 pub fn os_text(e: &std::io::Error) -> String {
-    match e.raw_os_error() {
-        Some(n) => {
-            let s = e.to_string();
-            let s = s.strip_suffix(&format!(" (os error {n})")).unwrap_or(&s).to_string();
-            format!("[Errno {n}] {s}")
-        }
+    match py_errno(e) {
+        Some((n, s)) => format!("[Errno {n}] {s}"),
         None => e.to_string(),
     }
+}
+
+/// The errno Python's open() reports for an OS error, with its strerror text. On Windows the C runtime's
+/// `_dosmaperr` turns the Windows error code into one (ERROR_PATH_NOT_FOUND: ENOENT, a folder or a file in use:
+/// EACCES) and the texts are MSVC's; elsewhere the error is the errno.
+pub fn py_errno(e: &std::io::Error) -> Option<(i32, String)> {
+    let n = e.raw_os_error()?;
+    if cfg!(windows) {
+        let no = match n {
+            2 | 3 | 15 | 18 | 53 | 67 | 161 | 206 => 2,
+            5 | 16 | 19..=36 | 65 | 82 | 83 | 108 | 132 | 158 | 167 => 13,
+            80 | 183 => 17,
+            4 => 24,
+            6 | 114 | 130 => 9,
+            7..=9 | 1816 => 12,
+            17 => 18,
+            89 | 164 | 215 => 11,
+            109 => 32,
+            112 => 28,
+            145 => 41,
+            _ => 22,
+        };
+        let text = match no {
+            2 => "No such file or directory",
+            13 => "Permission denied",
+            17 => "File exists",
+            24 => "Too many open files",
+            9 => "Bad file descriptor",
+            12 => "Not enough space",
+            18 => "Improper link",
+            11 => "Resource temporarily unavailable",
+            32 => "Broken pipe",
+            28 => "No space left on device",
+            41 => "Directory not empty",
+            _ => "Invalid argument",
+        };
+        return Some((no, text.to_string()));
+    }
+    let s = e.to_string();
+    Some((n, s.strip_suffix(&format!(" (os error {n})")).unwrap_or(&s).to_string()))
 }
 
 /// Python's UnicodeDecodeError for bytes whose first bad byte is at `off`.
@@ -199,8 +235,9 @@ mod tests {
     #[test]
     fn io() {
         let d = std::env::temp_dir();
-        let e = std::fs::read_to_string(&d).unwrap_err(); // a folder
-        assert_eq!(line(Error::Io(e)), "IsADirectoryError: [Errno 21] Is a directory");
+        let e = std::fs::read_to_string(&d).unwrap_err(); // a folder: Windows' open() refuses it as access denied
+        let want = if cfg!(windows) { "PermissionError: [Errno 13] Permission denied" } else { "IsADirectoryError: [Errno 21] Is a directory" };
+        assert_eq!(line(Error::Io(e)), want);
         let e = std::io::Error::new(std::io::ErrorKind::Other, "pipe closed");
         assert_eq!(line(Error::Io(e)), "OSError: pipe closed");
     }

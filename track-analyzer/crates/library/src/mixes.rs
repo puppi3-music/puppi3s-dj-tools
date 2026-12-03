@@ -414,6 +414,9 @@ pub fn library(uri: &str, moods: &[String], paths: &[String])
     use rusqlite::{OpenFlags, OptionalExtension};
     let con = rusqlite::Connection::open_with_flags(uri, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE
                                                     | OpenFlags::SQLITE_OPEN_URI)?;
+    if paths.is_empty() {  // Python queries per path: nothing to look up, nothing read (a file with no tracks table)
+        return Ok(vec![]);
+    }
     let cols: Vec<String> = moods.iter().map(|m| format!("mood_{m}")).collect();
     let mut st = con.prepare(&format!("SELECT genre, cnn_camelot, {} FROM tracks WHERE path=?", cols.join(", ")))?;
     let n = 2 + moods.len();
@@ -1151,6 +1154,9 @@ pub fn library_at(db: &Path, moods: &[String], paths: &[String]) -> rusqlite::Re
         return Ok(paths.iter().map(|_| None).collect());
     }
     let con = rusqlite::Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    if paths.is_empty() {  // as library(): Python's query per path never runs
+        return Ok(vec![]);
+    }
     let cols: Vec<String> = moods.iter().map(|m| format!("mood_{m}")).collect();
     let mut st = con.prepare(&format!("SELECT genre, cnn_camelot, {} FROM tracks WHERE path=?", cols.join(", ")))?;
     let n = 2 + moods.len();
@@ -1291,4 +1297,26 @@ pub fn rb_histories(rows: &[(crate::rekordbox::Val, crate::rekordbox::Val, Vec<c
     }
     out.sort_by_key(|h| h.0.unwrap_or(i64::MIN)); // datetime.min for none
     Ok(out.into_iter().map(|(_, n, p)| (n, p)).collect())
+}
+
+#[cfg(test)]
+mod tests_library {
+    use super::*;
+
+    /// A collection.db with no tracks table (an empty file): nothing to look up reads nothing, as Python's query per
+    /// path; a path to look up raises as sqlite3 does.
+    #[test]
+    fn no_tracks_table_read_only_when_asked() {
+        let dir = std::env::temp_dir().join(format!("djta-mixes-lib-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("collection.db");
+        std::fs::write(&db, b"").unwrap();
+        let moods = vec!["happy".to_string()];
+        assert!(library_at(&db, &moods, &[]).unwrap().is_empty());
+        let uri = format!("file:{}?mode=ro", db.display());
+        assert!(library(&uri, &moods, &[]).unwrap().is_empty());
+        let e = library_at(&db, &moods, &["/a.flac".to_string()]).unwrap_err();
+        assert_eq!(e.to_string(), "no such table: tracks");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
