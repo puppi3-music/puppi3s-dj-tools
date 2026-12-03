@@ -633,7 +633,7 @@ pub(super) fn suggest(a: &Active, path: &str, bpm: f64, grid_ms: f64, measure_if
     let pp = crate::py_path(path);
     let hit = if measure_if_needed { Some(bars(&pp, bpm, grid_ms).map_err(py)?) } else { bars_get(&pp, bpm, grid_ms).map_err(py)? };
     let Some(bs) = hit else {
-        return tk::exit("This track hasn't been listened to for phrases yet. Run: uv run dj-track-analyzer cues scan");
+        return tk::exit("This track hasn't been listened to for phrases yet. Run: dj-track-analyzer cues scan");
     };
     let starts = &bs.starts;
     let nb = starts.len();
@@ -900,7 +900,7 @@ fn show(text: &str, nml: Option<&str>) -> Result<Json, Error> {
     }
     let p = &hits[0];
     let d = lookup(&g, p).ok_or(Error::Unsupported("KeyError".into()))?.clone();
-    let Some(a) = active()? else { return tk::exit("No cue model yet. Run: uv run dj-track-analyzer cues train") };
+    let Some(a) = active()? else { return tk::exit("No cue model yet. Run: dj-track-analyzer cues train") };
     let s = match suggest(&a, p, d.bpm, d.grid_ms, true, &d.cues) {
         // a file that can't be decoded: said plainly (as scan lists it), no traceback
         Err(Error::Py(m)) if ["ValueError: ", "OSError: ", "FileNotFoundError: ", "PermissionError: ", "IsADirectoryError: "]
@@ -1034,7 +1034,7 @@ pub(super) fn apply(nml: Option<&str>, dry: bool) -> Result<Json, Error> {
     drop(con);
     let todo: Vec<_> = todo.into_iter().filter(|(_, t)| !t.restore).collect();
     if todo.is_empty() {
-        return tk::exit("Nothing approved yet: approve cues in the web page (uv run dj-track-analyzer web).");
+        return tk::exit("Nothing approved yet: approve cues in the web page (dj-track-analyzer web).");
     }
     if !dry {
         models_ready()?;
@@ -1051,7 +1051,7 @@ pub(super) fn cues(ns: &Namespace) -> R {
     let action = match get(ns, "action") { Json::Str(a) => a.clone(), _ => return internal() };
     let use_ = match get(ns, "use") { Json::Null => None, Json::Str(s) => Some(s.clone()), _ => return internal() };
     if use_.is_some() && action != "train" && action != "switch" {
-        return tk::exit("--use goes with switch or train: uv run dj-track-analyzer cues switch --use starter|both|mine|auto");
+        return tk::exit("--use goes with switch or train: dj-track-analyzer cues switch --use starter|both|mine|auto");
     }
     if !crate::media::HAS_DECODER && action != "switch" {
         return not_built("decoder (FFmpeg) or TensorFlow");
@@ -1070,7 +1070,7 @@ pub(super) fn cues(ns: &Namespace) -> R {
         "apply" => apply(nml.as_deref(), truthy(ns, "dry_run"))?,
         _ => match get(ns, "track") {
             Json::Str(t) if !t.is_empty() => show(t, nml.as_deref())?,
-            Json::Null | Json::Str(_) => return tk::exit("Which track? uv run dj-track-analyzer cues show \"part of the name\""),
+            Json::Null | Json::Str(_) => return tk::exit("Which track? dj-track-analyzer cues show \"part of the name\""),
             _ => return internal(),
         },
     };

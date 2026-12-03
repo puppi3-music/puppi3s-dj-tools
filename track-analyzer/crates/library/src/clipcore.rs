@@ -100,7 +100,7 @@ pub fn install_hint(name: &str) -> String {
     if cfg!(target_os = "macos") {
         format!("brew install {name}")
     } else if cfg!(windows) {
-        if name == "rubberband" { "uv run dj-track-analyzer install rubberband".into() } else { "winget install Gyan.FFmpeg".into() }
+        if name == "rubberband" { "dj-track-analyzer install rubberband".into() } else { "winget install Gyan.FFmpeg".into() }
     } else {
         let apt = if name == "rubberband" { "rubberband-cli" } else { name };
         format!("sudo apt install {apt} (or your distribution's package manager)")

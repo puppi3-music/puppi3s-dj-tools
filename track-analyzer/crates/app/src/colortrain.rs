@@ -374,7 +374,7 @@ pub(super) fn run(ns: &Namespace, nml: Option<&str>, use_: Option<&str>, note: &
         note();
         say_count();
         return exit("Need at least 30 coloured tracks that are also scanned. Scan the folders your \
-                     Traktor tracks live in first: uv run dj-track-analyzer scan <folder>");
+                     Traktor tracks live in first: dj-track-analyzer scan <folder>");
     }
     let bs = Bundles::read()?;
     let heads = Heads::now()?;

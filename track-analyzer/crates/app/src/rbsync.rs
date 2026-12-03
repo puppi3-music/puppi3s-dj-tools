@@ -1154,7 +1154,7 @@ pub(super) fn sync_lib(dry: bool, o: &SyncOpts) -> Result<Stats, Error> {
         scanned.insert(s.clone());
     }
     if scanned.is_empty() {
-        return tk::exit("Nothing scanned yet. Run `uv run dj-track-analyzer scan <music folder>` and `tag` first.");
+        return tk::exit("Nothing scanned yet. Run `dj-track-analyzer scan <music folder>` and `tag` first.");
     }
     let from_analysis = o.analysed.is_some();
     let predicted: HashMap<String, i64> = if o.colors { predicted_colours(&mut con, o.min_conf)?.into_iter().collect() } else { HashMap::new() };
@@ -1298,7 +1298,7 @@ pub(super) fn sync_lib(dry: bool, o: &SyncOpts) -> Result<Stats, Error> {
                 how = smart_folder(s, &found, &rules)?;
                 tk::put(st, "smartlist_folder", Json::Str(format!("{GENRE_FOLDER} ({})", how.unwrap_or("already up to date"))));
             } else {
-                tk::put(st, "note", Json::Str("No genre tags found in the scanned files yet. Run `uv run dj-track-analyzer tag` first.".into()));
+                tk::put(st, "note", Json::Str("No genre tags found in the scanned files yet. Run `dj-track-analyzer tag` first.".into()));
             }
         }
         Ok(c[2] > 0 || c[5] > 0 || how.is_some())
@@ -1699,14 +1699,14 @@ pub(super) fn grids_step(rdb: Option<&str>, dry: bool, todo: &[GridRow]) -> Resu
     grid_tables(&mut con)?;
     con.commit().map_err(sql)?;
     if todo.is_empty() {
-        return tk::exit("Nothing approved yet: approve grid fixes in the web page (uv run dj-track-analyzer web).");
+        return tk::exit("Nothing approved yet: approve grid fixes in the web page (dj-track-analyzer web).");
     }
     let (mut out, done) = shift_grids(todo, rdb, dry)?;
     if !dry && out.iter().any(|(k, v)| k == "changed" && v.truthy()) {
         let backup = out.iter().find(|(k, _)| k == "backup").map(|(_, v)| v.clone()).unwrap_or(Json::Null);
         let d: Vec<(String, Json, f64, f64)> = done.into_iter().map(|(p, s, b, g)| (p, Json::Int(s), b, g)).collect();
         grids_after_write(&mut con, todo, &d, backup)?;
-        out.push(("undo".into(), Json::Str("uv run dj-track-analyzer sync --undo".into())));
+        out.push(("undo".into(), Json::Str("dj-track-analyzer sync --undo".into())));
     }
     Ok(out)
 }
@@ -1717,7 +1717,7 @@ fn crates_step(cs: &[Crate], dry: bool) -> Result<Stats, Error> {
     let mut out = write_playlists(&dedup(lists), CRATE_FOLDER, None, dry, false, "the crate playlists")?;
     let n = out.iter().find(|(k, _)| k == "not_in_rekordbox").map(|(_, v)| v.clone()).unwrap_or(Json::Int(0));
     out.push(("not_in_traktor".into(), n));
-    out.push(("undo".into(), Json::Str("uv run dj-track-analyzer crates --remove".into())));
+    out.push(("undo".into(), Json::Str("dj-track-analyzer crates --remove".into())));
     Ok(out)
 }
 

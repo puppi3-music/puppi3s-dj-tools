@@ -1060,7 +1060,7 @@ pub(super) fn grids(ns: &Namespace) -> R {
         Json::Str(a) if a == "apply" => apply(nml.as_deref(), truthy(ns, "dry_run"))?,
         Json::Str(a) if a == "show" => match get(ns, "track") {
             Json::Str(t) if !t.is_empty() => show(t, nml.as_deref())?,
-            Json::Null | Json::Str(_) => return tk::exit("Which track? uv run dj-track-analyzer grids show \"part of the name\""),
+            Json::Null | Json::Str(_) => return tk::exit("Which track? dj-track-analyzer grids show \"part of the name\""),
             _ => return internal(),
         },
         _ => return bad_value(),

@@ -899,7 +899,7 @@ fn edit(ns: &Namespace) -> R {
     };
     if track.is_empty() {
         if !changes.is_empty() || !clear.is_empty() {
-            return tk::exit("Name the track: uv run dj-track-analyzer edit TEXT --colour Red");
+            return tk::exit("Name the track: dj-track-analyzer edit TEXT --colour Red");
         }
         // edit.listing()
         let man = if db_path().exists() {
@@ -2078,7 +2078,7 @@ fn hype(ns: &Namespace, note: &dyn Fn()) -> R {
             host::log(&format!("Spreadsheet: {}", path.display()));
         }
         if let Json::Object(o) = &mut out {
-            o.push(("undo".into(), Json::Str("uv run dj-track-analyzer traktor --undo   (or: uv run dj-track-analyzer hype --traktor --remove)".into())));
+            o.push(("undo".into(), Json::Str("dj-track-analyzer traktor --undo   (or: dj-track-analyzer hype --traktor --remove)".into())));
         }
     }
     print_json(&out);
@@ -2168,12 +2168,12 @@ fn scan_cmd(ns: &Namespace, note: &dyn Fn()) -> R {
     if folders.is_empty() && !use_traktor {
         note();
         return Err(Error::Py("SystemExit: Tell scan what to analyze: one or more folders, and/or --traktor for every track \
-                              in your Traktor collection.\n  uv run dj-track-analyzer scan ~/Music/Collection\n  \
-                              uv run dj-track-analyzer scan --traktor".into()));
+                              in your Traktor collection.\n  dj-track-analyzer scan ~/Music/Collection\n  \
+                              dj-track-analyzer scan --traktor".into()));
     }
     if !models_present() {
         note();
-        return Err(Error::Py("SystemExit: Style models missing. Run `uv run dj-track-analyzer setup` first.".into()));
+        return Err(Error::Py("SystemExit: Style models missing. Run `dj-track-analyzer setup` first.".into()));
     }
     let workers = match get(ns, "workers") { Json::Null => None, Json::Int(i) => Some(*i), _ => return internal() };
     let exclude = strings(ns, "exclude");
@@ -2194,7 +2194,7 @@ fn scan_cmd(ns: &Namespace, note: &dyn Fn()) -> R {
     if analyze::use_maest() && !["discogs-maest-30s-pw-519l-2.pb", "discogs-maest-30s-pw-519l-2.json"].iter()
         .all(|f| host::home().join("models").join(f).exists()) {
         host::log("MAEST isn't downloaded, so genres will use the EffNet model only (less accurate). \
-                   Run `uv run dj-track-analyzer setup` to add it, or set TRACK_ANALYZER_MAEST=0 to silence this.");
+                   Run `dj-track-analyzer setup` to add it, or set TRACK_ANALYZER_MAEST=0 to silence this.");
     }
     crate::workers::catch_ctrl_c();
     written(|| {
@@ -2361,14 +2361,14 @@ fn set_view_rows(bpm: f64) -> Result<(HashMap<String, f64>, HashMap<String, Valu
     let g = library::tempo::fmt_g(bpm);
     let path = host::home().join(format!("at-{g}")).join("collection.db");
     if !path.exists() {
-        return tk::exit(format!("No {g} BPM tempo view yet. Make one with: uv run dj-track-analyzer tempo scan --bpm {g}\
+        return tk::exit(format!("No {g} BPM tempo view yet. Make one with: dj-track-analyzer tempo scan --bpm {g}\
             \n  (or plan without --tempo: colours and hype at each track's own tempo)"));
     }
     let mut con = Con::open(&path).map_err(sql)?;
     // tempo.view_colours(con)
     let base = db_path();
     if !base.exists() {
-        return tk::exit("Nothing scanned yet. Run `uv run dj-track-analyzer scan --traktor` first.");
+        return tk::exit("Nothing scanned yet. Run `dj-track-analyzer scan --traktor` first.");
     }
     let mut yours_db: HashMap<String, String> = HashMap::new();
     for r in Con::open(&base).map_err(sql)?.query("SELECT path, traktor_color FROM tracks WHERE traktor_color IS NOT NULL", &[]).map_err(sql)? {
@@ -2411,7 +2411,7 @@ fn set_view_rows(bpm: f64) -> Result<(HashMap<String, f64>, HashMap<String, Valu
 fn set_library(tempo: Option<f64>, nml: Option<&str>) -> Result<Vec<SpTrack>, Error> {
     let base = db_path();
     if !base.exists() {
-        return tk::exit("Nothing scanned yet. Run `uv run dj-track-analyzer scan --traktor` first.");
+        return tk::exit("Nothing scanned yet. Run `dj-track-analyzer scan --traktor` first.");
     }
     let rows = Con::open(&base).map_err(sql)?.query(
         "SELECT path, artist, title, filename, COALESCE(traktor_bpm, bpm) AS mix_bpm, \
@@ -2668,7 +2668,7 @@ fn set_build(ns: &Namespace, nml: Option<&str>) -> Result<sp::Built, Error> {
     let bpm_step = opt_f(ns, "bpm_step")?.filter(|b| *b != 0.0);
     let mut tracks = set_library(tempo, nml)?;
     if tracks.is_empty() {
-        return tk::exit("Nothing scanned with colour and hype yet. Run `uv run dj-track-analyzer scan --traktor`.");
+        return tk::exit("Nothing scanned with colour and hype yet. Run `dj-track-analyzer scan --traktor`.");
     }
     let arc = match get(ns, "arc") { Json::Str(s) => s.clone(), _ => return internal() };
     let (points, sessions) = if arc == sp::LEARNED {
@@ -2747,7 +2747,7 @@ fn set_to_traktor(d: &sp::Built, name: &str, nml: Option<&str>, dry: bool) -> Re
         tk::put(&mut out, "playlist", Json::Str(format!("{} / {name}", sp::FOLDER)));
         tk::put(&mut out, "tracks", n);
         tk::put(&mut out, "not_in_traktor", Json::List(d.rows.iter().filter(|r| missing.contains(&r.path)).map(|r| ojson(&r.title)).collect()));
-        tk::put(&mut out, "undo", Json::Str(format!("uv run dj-track-analyzer set --remove \"{name}\"")));
+        tk::put(&mut out, "undo", Json::Str(format!("dj-track-analyzer set --remove \"{name}\"")));
         return Ok(Json::Object(out));
     }
     let path = tk::find_collection(nml)?;
@@ -2769,7 +2769,7 @@ fn set_to_traktor(d: &sp::Built, name: &str, nml: Option<&str>, dry: bool) -> Re
         ("replaced".into(), Json::Bool(replaced)), ("not_in_traktor".into(), Json::List(missing)),
     ];
     tk::save(&path, &text, &new, &mut stats, dry, sp::BACKUP_PREFIX)?;
-    stats.push(("undo".into(), Json::Str(format!("uv run dj-track-analyzer set --remove \"{name}\""))));
+    stats.push(("undo".into(), Json::Str(format!("dj-track-analyzer set --remove \"{name}\""))));
     Ok(Json::Object(stats))
 }
 
@@ -2865,7 +2865,7 @@ fn crates_build(ns: &Namespace, tempo: Option<f64>, nml: Option<&str>) -> Result
     let bounds = match opt_str(ns, "bpm")? { Some(b) => Some(sp::bpm_bounds(&b)?), None => None };
     set_filter(&mut tracks, ns, nml, bounds, &Default::default())?;
     if tracks.is_empty() {
-        return tk::exit("No scanned tracks with colour and hype fit. Run `uv run dj-track-analyzer scan --traktor`.");
+        return tk::exit("No scanned tracks with colour and hype fit. Run `dj-track-analyzer scan --traktor`.");
     }
     let cmp = |a: &[f64], b: &[f64]| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal);
     let mut out = vec![];
@@ -2942,7 +2942,7 @@ fn crates_text(lib: &str, pool: usize, in_any: i64, cs: &[Crate], limit: i64) ->
 }
 
 fn crates_undo(tempo: Option<f64>) -> String {
-    format!("uv run dj-track-analyzer crates --remove{}", tempo.map_or(String::new(), |b| format!(" --tempo {}", library::tempo::fmt_g(b))))
+    format!("dj-track-analyzer crates --remove{}", tempo.map_or(String::new(), |b| format!(" --tempo {}", library::tempo::fmt_g(b))))
 }
 
 /// crates_to_traktor(d, nml, dry_run) for Traktor.
@@ -3073,7 +3073,7 @@ fn folder_name(g: &str) -> String {
 }
 
 fn no_view<T>(g: &str) -> Result<T, Error> {
-    tk::exit(format!("No {g} BPM analysis yet. Run: uv run dj-track-analyzer tempo scan --bpm {g}"))
+    tk::exit(format!("No {g} BPM analysis yet. Run: dj-track-analyzer tempo scan --bpm {g}"))
 }
 
 /// tempo.view_db(bpm): the view's folder and database made ready, with its two extra columns.
@@ -3138,7 +3138,7 @@ const OK_TRACKS: &str = "WHERE type='track' AND (error IS NULL OR error LIKE 'ta
 /// tempo.native_rows().
 fn native_rows() -> Result<(Rows, HashMap<String, usize>), Error> {
     if !db_path().exists() {
-        return tk::exit("Nothing scanned yet. Run `uv run dj-track-analyzer scan --traktor` first.");
+        return tk::exit("Nothing scanned yet. Run `dj-track-analyzer scan --traktor` first.");
     }
     let r = Rows::read(&mut Con::open(&db_path()).map_err(sql)?, OK_TRACKS)?;
     let mut by = HashMap::new();
@@ -3352,7 +3352,7 @@ fn tempo_load(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> Result<Json, Error> {
         return tk::exit(warning);
     }
     if let Some(st) = tk::tempo_state()? {
-        return tk::exit(format!("The {} BPM view is already loaded ({}). Switch back first: uv run dj-track-analyzer tempo native",
+        return tk::exit(format!("The {} BPM view is already loaded ({}). Switch back first: dj-track-analyzer tempo native",
                                 tk::g(jget(&st, "bpm").unwrap_or(&Json::Null))?, jtext(jget(&st, "collection"))));
     }
     let g = tt::fmt_g(bpm);
@@ -3379,7 +3379,7 @@ fn tempo_load(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> Result<Json, Error> {
         }
         std::fs::write(host::home().join(tk::TEMPO_STATE), pyjson::dumps_utf8(&Json::Object(state)))?;
         std::fs::write(view_home(bpm).join("collection.nml"), &new_text)?;
-        stats.push(("now_loaded".into(), Json::Str(format!("{g} BPM view. Back to normal: uv run dj-track-analyzer tempo native"))));
+        stats.push(("now_loaded".into(), Json::Str(format!("{g} BPM view. Back to normal: dj-track-analyzer tempo native"))));
     }
     Ok(Json::Object(stats))
 }
@@ -3495,7 +3495,7 @@ fn tempo_native(ns: &Namespace, say: &dyn Fn()) -> Result<Json, Error> {
 fn tempo_load_rb(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> Result<Json, Error> {
     let dry = truthy(ns, "dry_run");
     if let Some(st) = tk::tempo_state()? {
-        return tk::exit(format!("The {} BPM view is already loaded ({}). Switch back first: uv run dj-track-analyzer tempo native",
+        return tk::exit(format!("The {} BPM view is already loaded ({}). Switch back first: dj-track-analyzer tempo native",
                                 tk::g(jget(&st, "bpm").unwrap_or(&Json::Null))?, jtext(jget(&st, "collection"))));
     }
     let g = tt::fmt_g(bpm);
@@ -3521,7 +3521,7 @@ fn tempo_load_rb(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> Result<Json, Error
             ("collection".into(), jget(&Json::Object(stats.clone()), "collection").cloned().unwrap_or(Json::Null)),
             ("loaded_at".into(), Json::Str(library::collection::now_minute()?)), ("tracks".into(), Json::Object(remembered))];
         std::fs::write(host::home().join(tk::TEMPO_STATE), pyjson::dumps_utf8(&Json::Object(state)))?;
-        stats.push(("now_loaded".into(), Json::Str(format!("{g} BPM view. Back to normal: uv run dj-track-analyzer tempo native"))));
+        stats.push(("now_loaded".into(), Json::Str(format!("{g} BPM view. Back to normal: dj-track-analyzer tempo native"))));
     }
     Ok(Json::Object(stats))
 }
@@ -3582,7 +3582,7 @@ fn tempo_switch(ns: &Namespace, action: &str, bpm: f64, say: &dyn Fn()) -> Resul
     if host::home().join(LEXICON_STATE).exists()
         && let Json::Object(o) = &mut out
     {
-        o.push(("note".into(), Json::Str("Lexicon still has the view. Switch it back: uv run dj-track-analyzer tempo native --lexicon".into())));
+        o.push(("note".into(), Json::Str("Lexicon still has the view. Switch it back: dj-track-analyzer tempo native --lexicon".into())));
     }
     Ok(out)
 }
@@ -3739,7 +3739,7 @@ fn traktor_sync(nml: Option<&str>, dry: bool, update_genres: bool, make_smartlis
         }
     }
     if scanned.is_empty() {
-        return tk::exit("Nothing scanned yet. Run `uv run dj-track-analyzer scan <music folder>` and `tag` first.");
+        return tk::exit("Nothing scanned yet. Run `dj-track-analyzer scan <music folder>` and `tag` first.");
     }
     let analysed = if from_analysis { analysed_genres(&mut con)? } else { HashMap::new() };
     let predicted: HashMap<String, i64> = if colors_on { predicted_colours(&mut con, min_conf)?.into_iter().collect() } else { HashMap::new() };
@@ -3839,7 +3839,7 @@ fn traktor_sync(nml: Option<&str>, dry: bool, update_genres: bool, make_smartlis
             stats.push(("smartlist_folder".into(), Json::Str(format!("{} ({})", GENRE_FOLDER, if replaced { "replaced" } else { "added" }))));
         } else {
             stats.push(("smartlists".into(), Json::List(vec![])));
-            stats.push(("note".into(), Json::Str("No genre tags found in the scanned files yet. Run `uv run dj-track-analyzer tag` first.".into())));
+            stats.push(("note".into(), Json::Str("No genre tags found in the scanned files yet. Run `dj-track-analyzer tag` first.".into())));
         }
     }
     stats.push(("examples".into(), Json::List(examples.into_iter().map(Json::Str).collect())));
@@ -3861,7 +3861,7 @@ const SYNC_LAST: &str = "sync-last.json";
 const GRIDS_WRITTEN: &str = "grids-last-written.json";
 const COPY_STEPS: [&str; 7] = ["tracks", "genres", "colours", "cues", "grids", "playlists", "samples"];
 const COPY_LAST: &str = "copy-last.json";
-const TRAKTOR_UNDO: &str = "uv run dj-track-analyzer traktor --undo";
+const TRAKTOR_UNDO: &str = "dj-track-analyzer traktor --undo";
 
 fn system_exit(e: &Error) -> Option<String> {
     match e {
@@ -4262,7 +4262,7 @@ fn sync_grids(nml: Option<&str>, dry: bool, todo: &[GridRow]) -> Result<Vec<(Str
     grid_tables(&mut con)?;
     con.commit().map_err(sql)?;
     if todo.is_empty() {
-        return tk::exit("Nothing approved yet: approve grid fixes in the web page (uv run dj-track-analyzer web).");
+        return tk::exit("Nothing approved yet: approve grid fixes in the web page (dj-track-analyzer web).");
     }
     let text = library::traktor::read_text(&path)?;
     if !has_collection(&text) {
@@ -4656,7 +4656,7 @@ fn sync_finish(ns: &Namespace, dry: bool, copy: bool, res: Result<(), Error>, ou
         let rec = Json::Object(vec![("app".into(), Json::Str(app.into())), ("steps".into(), Json::List(
             written.iter().map(|(s, b)| Json::Object(vec![("step".into(), Json::Str(s.clone())), ("backup".into(), Json::Str(b.clone()))])).collect()))]);
         std::fs::write(host::home().join(if copy { COPY_LAST } else { SYNC_LAST }), pyjson::dumps_indent_n(&rec, true, 1))?;
-        undo = Some(format!("uv run dj-track-analyzer sync --undo{}", if copy { " --copy" } else { "" }));
+        undo = Some(format!("dj-track-analyzer sync --undo{}", if copy { " --copy" } else { "" }));
     }
     res?;
     let from = copy.then_some(other);

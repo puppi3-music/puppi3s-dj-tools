@@ -223,7 +223,7 @@ pub(super) fn run(ns: &Namespace, nml: Option<&str>, note: &dyn Fn()) -> R {
     paths.sort();
     if paths.len() < MIN_TRACKS {
         note();
-        return exit("Need at least 30 coloured tracks that are also scanned: uv run dj-track-analyzer scan --traktor");
+        return exit("Need at least 30 coloured tracks that are also scanned: dj-track-analyzer scan --traktor");
     }
     let mut cache = Cache::normal();
     note();
@@ -254,7 +254,7 @@ pub(super) fn json(nml: Option<&str>) -> Result<Json, Error> {
     let mut paths: Vec<&str> = colors.iter().map(|(p, _)| p.as_str()).collect();
     paths.sort();
     if paths.len() < MIN_TRACKS {
-        return exit("Need at least 30 coloured tracks that are also scanned: uv run dj-track-analyzer scan --traktor");
+        return exit("Need at least 30 coloured tracks that are also scanned: dj-track-analyzer scan --traktor");
     }
     let mut cache = Cache::normal();
     Ok(to_json(&explain(&nml_path, &colors, &paths, &rows, &mut cache)?))

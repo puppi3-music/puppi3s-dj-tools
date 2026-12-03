@@ -1504,7 +1504,7 @@ fn track_cues_of(path: &str) -> J {
     };
     out.push(("saved_samples".into(), Json::List(saved)));
     let sug = match cues::active()? {
-        None => tk::exit("No cue model yet. Run: uv run dj-track-analyzer cues train"),
+        None => tk::exit("No cue model yet. Run: dj-track-analyzer cues train"),
         Some(a) => cues::suggest(&a, path, d.bpm, d.grid_ms, false, &d.cues),
     };
     match sug {

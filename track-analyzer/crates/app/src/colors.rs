@@ -1464,14 +1464,14 @@ pub(super) struct ReviewOpts<'a> {
 /// colors.review(...): the checks before anything is written (None: go on; the review's bundle)
 pub(super) fn review_bundle() -> Result<Cb, Error> {
     let bs = Bundles::read()?;
-    let Some(b) = bs.own.or(bs.starter) else { return exit("No colour model yet. Run: uv run dj-track-analyzer colors train") };
+    let Some(b) = bs.own.or(bs.starter) else { return exit("No colour model yet. Run: dj-track-analyzer colors train") };
     if b.truthy("starter") {
         return exit("Review compares your colours with a model trained on them; the starter model learned \
-                     another DJ's. Train your own first: uv run dj-track-analyzer colors train");
+                     another DJ's. Train your own first: dj-track-analyzer colors train");
     }
     if b.get("kind") != Some(&Json::Str("classes".into())) && !b.truthy("cv") {
         return exit("This colour model is from before confidence was measured properly. \
-                     Retrain it: uv run dj-track-analyzer colors train");
+                     Retrain it: dj-track-analyzer colors train");
     }
     Ok(b)
 }
@@ -1516,7 +1516,7 @@ pub(super) fn review(b: &Cb, o: ReviewOpts) -> Result<Json, Error> {
     let picked: HashSet<String> = only.clone().unwrap_or_default().into_iter().collect();
     if !picked.is_empty() {
         if !o.apply {
-            return exit("--track goes with --apply: uv run dj-track-analyzer colors review --apply --track <path>");
+            return exit("--track goes with --apply: dj-track-analyzer colors review --apply --track <path>");
         }
         let mut unknown: Vec<String> = picked.iter().filter(|p| !listed.contains_key(*p)).map(|p| file_name(p)).collect();
         if !unknown.is_empty() {
@@ -1527,7 +1527,7 @@ pub(super) fn review(b: &Cb, o: ReviewOpts) -> Result<Json, Error> {
         if !kept_ones.is_empty() {
             kept_ones.sort();
             return exit(format!("You chose to keep these colours always: {}. Take them off that list first: \
-                                 uv run dj-track-analyzer colors review --kept --forget \"<part of the name>\"", kept_ones.join(", ")));
+                                 dj-track-analyzer colors review --kept --forget \"<part of the name>\"", kept_ones.join(", ")));
         }
     }
     let planned_of: HashMap<&str, &str> = plan.iter().map(|(p, a)| (p.as_str(), a.as_str())).collect();
@@ -1604,7 +1604,7 @@ pub(super) fn review(b: &Cb, o: ReviewOpts) -> Result<Json, Error> {
         out.push(("marked".into(), obj(["approve", "keep"].iter().map(|a| (*a, Json::Int(plan.iter().filter(|(_, x)| x == a).count() as i64))).collect())));
     }
     if !o.apply {
-        out.push(("apply_hint".into(), Json::Str(format!("uv run dj-track-analyzer colors review --apply --dry-run  (previews recolouring the \
+        out.push(("apply_hint".into(), Json::Str(format!("dj-track-analyzer colors review --apply --dry-run  (previews recolouring the \
             {} tracks with gap >= {} and confidence >= {})", changes.len(), gf(o.min_gap), gf(o.min_conf)))));
         return Ok(Json::Object(out));
     }
@@ -1638,7 +1638,7 @@ pub(super) fn review(b: &Cb, o: ReviewOpts) -> Result<Json, Error> {
         tk_changed = jkey(&t, "changed").is_some_and(Json::truthy);
         out.push(("traktor".into(), t));
         if !o.dry && tk_changed {
-            out.push(("undo".into(), Json::Str("uv run dj-track-analyzer traktor --undo   (undoes the last change in your DJ app)".into())));
+            out.push(("undo".into(), Json::Str("dj-track-analyzer traktor --undo   (undoes the last change in your DJ app)".into())));
         }
     }
     if o.planned {

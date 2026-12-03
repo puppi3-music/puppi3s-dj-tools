@@ -124,7 +124,7 @@ type StyleNets = (nets::Session, HeadM, Vec<String>);
 /// error loading them is raised (no `except` there).
 fn load_styles() -> Result<Result<StyleNets, String>, Error> {
     if !models_present() {
-        return Ok(Err("Style models are not downloaded yet. Run:  uv run dj-track-analyzer setup".into()));
+        return Ok(Err("Style models are not downloaded yet. Run:  dj-track-analyzer setup".into()));
     }
     let d = models_dir();
     let embed = session(&d.join("discogs-effnet-bs64-1.pb")).map_err(|e| Error::Py(format!("RuntimeError: {e}")))?;

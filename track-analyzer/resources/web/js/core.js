@@ -31,7 +31,7 @@ const forPage = m => String(m ?? "")
   .replace(/\b(Rubber Band|ffmpeg) isn't installed(?:: [^.()]*| \([^)]*\))/g, "$1 isn't installed: install it on the Setup tab")
   .replace(/ Run again with --force to restore anyway\./, "")
   .replace(/,? or pass --force\./, ".")
-  .replace(/Switch back first: uv run dj-track-analyzer tempo native/, "Switch back first: Switch … back to normal on the Tempo view tab");
+  .replace(/Switch back first: dj-track-analyzer tempo native(?: --lexicon)?/, "Switch back first: Switch … back to normal on the Tempo view tab");
 const LOCK = `<svg width="11" height="12" viewBox="0 0 11 12" aria-hidden="true"><rect x="1" y="5" width="9" height="7" rx="1.5" fill="currentColor"/><path d="M3 5V3.5a2.5 2.5 0 0 1 5 0V5" stroke="currentColor" stroke-width="1.5" fill="none"/></svg>`;
 const lock = what => `<span class="lock" data-tip="${what} held: kept as it is when writing to files, ${DJ()} or Lexicon">${LOCK}</span>`;
 const GUESS_TIP = () => `The app guessed this colour into ${DJ()} and nobody has checked it yet, so the colour model doesn't learn from it. Change it in ${DJ()}, or mark it right here, and it counts as yours.`;

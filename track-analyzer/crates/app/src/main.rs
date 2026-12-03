@@ -214,22 +214,22 @@ fn checks(cmd: &str, ns: &Namespace) -> Next {
                 return Next::Go;
             }
             if truthy(ns, "use") && !["train", "switch"].contains(&action) {
-                return stop("--use goes with switch or train: uv run dj-track-analyzer colors switch --use starter|both|mine|auto");
+                return stop("--use goes with switch or train: dj-track-analyzer colors switch --use starter|both|mine|auto");
             }
             if ["switch", "train", "guessed"].contains(&action) {
                 return Next::Go;
             }
             if truthy(ns, "accept") {
-                return stop("--accept goes with guessed: uv run dj-track-analyzer colors guessed --accept \"<name>\"");
+                return stop("--accept goes with guessed: dj-track-analyzer colors guessed --accept \"<name>\"");
             }
             if action == "apply" {
                 return Next::Go;
             }
             if truthy(ns, "planned") && !truthy(ns, "apply") {
-                return stop("--planned goes with --apply: uv run dj-track-analyzer colors review --apply --planned");
+                return stop("--planned goes with --apply: dj-track-analyzer colors review --apply --planned");
             }
             if (truthy(ns, "forget") || truthy(ns, "keep")) && !truthy(ns, "kept") {
-                return stop("--keep and --forget go with --kept: uv run dj-track-analyzer colors review --kept --keep \"<name>\"");
+                return stop("--keep and --forget go with --kept: dj-track-analyzer colors review --kept --keep \"<name>\"");
             }
         }
         "hold" => {
@@ -243,7 +243,7 @@ fn checks(cmd: &str, ns: &Namespace) -> Next {
         "edit" => {
             let changes = ["colour", "key", "genre", "hype", "bpm"].iter().any(|k| *get(ns, k) != Json::Null);
             if !truthy(ns, "track") && (changes || truthy(ns, "clear")) {
-                return stop("Name the track: uv run dj-track-analyzer edit TEXT --colour Red");
+                return stop("Name the track: dj-track-analyzer edit TEXT --colour Red");
             }
         }
         _ => {}

@@ -80,12 +80,12 @@ fn cut(s: &str, n: usize) -> String {
 pub(super) fn scan(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> Result<Json, Error> {
     say();
     if !models_present() {
-        return tk::exit("Style models missing. Run `uv run dj-track-analyzer setup` first.");
+        return tk::exit("Style models missing. Run `dj-track-analyzer setup` first.");
     }
     let use_maest = !matches!(std::env::var("TRACK_ANALYZER_MAEST").as_deref(), Ok("0" | "false" | "no"));
     if use_maest && !maest_present() {
         host::log("MAEST isn't downloaded, so genres will use the EffNet model only (less accurate). \
-                   Run `uv run dj-track-analyzer setup` to add it, or set TRACK_ANALYZER_MAEST=0 to silence this.");
+                   Run `dj-track-analyzer setup` to add it, or set TRACK_ANALYZER_MAEST=0 to silence this.");
     }
     webmedia::rubberband()?; // installed and new enough, before any work
     let rescan = truthy(ns, "rescan");

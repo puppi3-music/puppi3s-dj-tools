@@ -135,7 +135,7 @@ pub(super) fn setup(ns: &Namespace) -> R {
             for (_, url) in &missing {
                 host::log(&format!("  {url}"));
             }
-            host::log(&format!("and move them into this folder:\n  {}\nthen run `uv run dj-track-analyzer setup` again to check.", ps(&folder)));
+            host::log(&format!("and move them into this folder:\n  {}\nthen run `dj-track-analyzer setup` again to check.", ps(&folder)));
             return Ok(Done::Code(ExitCode::from(1)));
         }
         host::log(&format!("Models ready in {}", ps(&folder)));
@@ -857,7 +857,7 @@ pub(super) fn update(ns: &Namespace) -> R {
         let res = if check { wj::check()? } else if undo { Json::Object(do_undo(dry)?) } else { Json::Object(do_update(dry)?) };
         print_json(&res);
         if !check && !dry && field(&res, "restart").is_some_and(Json::truthy) {
-            host::log("Start the analyzer again (its launcher, or `uv run dj-track-analyzer web`) to use this version.");
+            host::log("Start the analyzer again (its launcher, or `dj-track-analyzer web`) to use this version.");
         }
         Ok(Done::Code(ExitCode::SUCCESS))
     })())

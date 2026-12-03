@@ -515,7 +515,7 @@ pub fn command_line(args: &[String], brew: Option<&str>, winget: Option<&str>) -
         }
     }
     let q: Vec<String> = args.iter().map(|a| shlex_quote(a)).collect();
-    format!("uv run dj-track-analyzer {}", q.join(" "))
+    format!("dj-track-analyzer {}", q.join(" "))
 }
 
 /// collection.db's numbers for the Setup tab: the scanned paths, how many changed on disk since their scan
@@ -755,7 +755,7 @@ mod tests {
     fn quoting() {
         assert_eq!(shlex_quote("a b'c"), "'a b'\"'\"'c'");
         assert_eq!(shlex_quote("é"), "'é'");
-        assert_eq!(command_line(&["scan".into(), "".into()], None, None), "uv run dj-track-analyzer scan ''");
+        assert_eq!(command_line(&["scan".into(), "".into()], None, None), "dj-track-analyzer scan ''");
     }
 
     #[test]
@@ -810,7 +810,7 @@ mod tests {
         std::fs::write(&nml, r#"<INFO COLOR="3"><INFO a COLOR="9"><INFOX COLOR="1"><INFO x COLOR="2" y COLOR="5">"#).unwrap();
         assert_eq!(coloured_file(nml.to_str().unwrap()).unwrap(), 2);
         assert_eq!(command_line(&["scan".into(), "it's".into(), "".into()], None, None),
-                   "uv run dj-track-analyzer scan 'it'\"'\"'s' ''");
+                   "dj-track-analyzer scan 'it'\"'\"'s' ''");
         std::fs::remove_dir_all(&h).unwrap();
     }
 

@@ -11,7 +11,7 @@ use store::{Sql, Value};
 
 pub const RAVE: [&str; 5] = ["Trance", "Hard Trance", "Hands Up", "Hardstyle", "Tech Trance"];
 pub const DEEP: [&str; 4] = ["Deep Techno", "Tech House", "Deep House", "Downtempo"];
-pub const TOO_FEW: &str = "Need at least 20 scanned tracks: uv run dj-track-analyzer scan --traktor";
+pub const TOO_FEW: &str = "Need at least 20 scanned tracks: dj-track-analyzer scan --traktor";
 
 fn unsup<T>(m: &str) -> Result<T> {
     Err(Error::Unsupported(m.into()))

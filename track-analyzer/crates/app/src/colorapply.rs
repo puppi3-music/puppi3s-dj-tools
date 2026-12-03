@@ -33,7 +33,7 @@ pub(super) fn run(ns: &Namespace, nml: Option<&str>, note: &dyn Fn()) -> R {
     let bs = Bundles::read()?;
     if bs.model().is_none() {
         note();
-        return exit("No colour model yet. Run: uv run dj-track-analyzer colors train");
+        return exit("No colour model yet. Run: dj-track-analyzer colors train");
     }
     if let Err(e) = kept(lib_check_closed(dry, WHAT))? {
         note();
@@ -42,7 +42,7 @@ pub(super) fn run(ns: &Namespace, nml: Option<&str>, note: &dyn Fn()) -> R {
     // collection.scan([], use_traktor=True): its checks, then everything it reads
     if !library::model_files::tables()[0].iter().all(|(n, _)| models_dir().join(n).exists()) {
         note();
-        return exit("Style models missing. Run `uv run dj-track-analyzer setup` first.");
+        return exit("Style models missing. Run `dj-track-analyzer setup` first.");
     }
     let mut con = db()?;
     let (dj, left_out) = scanhost::dj_tracks(nml)?;
@@ -64,7 +64,7 @@ pub(super) fn run(ns: &Namespace, nml: Option<&str>, note: &dyn Fn()) -> R {
     let use_maest = !matches!(std::env::var("TRACK_ANALYZER_MAEST").unwrap_or("1".into()).as_str(), "0" | "false" | "no");
     if use_maest && !["discogs-maest-30s-pw-519l-2.pb", "discogs-maest-30s-pw-519l-2.json"].iter().all(|f| models_dir().join(f).exists()) {
         host::log("MAEST isn't downloaded, so genres will use the EffNet model only (less accurate). \
-                   Run `uv run dj-track-analyzer setup` to add it, or set TRACK_ANALYZER_MAEST=0 to silence this.");
+                   Run `dj-track-analyzer setup` to add it, or set TRACK_ANALYZER_MAEST=0 to silence this.");
     }
     written(|| {
         let names: Vec<String> = COLOR_NAMES.iter().map(|s| s.to_string()).collect();
@@ -103,7 +103,7 @@ pub(super) fn run(ns: &Namespace, nml: Option<&str>, note: &dyn Fn()) -> R {
         v.push(("new_tracks_analyzed".into(), analysed.unwrap_or(Json::Int(0))));
         v.push(("uncoloured_tracks".into(), Json::Int(todo.len() as i64)));
         if !dry && v.iter().any(|(k, x)| k == "changed" && x.truthy()) {
-            v.push(("undo".into(), Json::Str("uv run dj-track-analyzer traktor --undo   (undoes the last change in your DJ app)".into())));
+            v.push(("undo".into(), Json::Str("dj-track-analyzer traktor --undo   (undoes the last change in your DJ app)".into())));
         }
         print_json(&out);
         say_if_nothing(&out, dry);

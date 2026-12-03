@@ -45,7 +45,7 @@ pub fn loop_parts(c: &Ctx, q: &Query) -> J {
         let n = wr::dj_name()?;
         return tk::exit(format!("{n} has no beat grid for this track: load it in {n} once so it gets analysed."));
     };
-    let Some(a) = cues::active()? else { return tk::exit("No cue model yet. Run: uv run dj-track-analyzer cues train") };
+    let Some(a) = cues::active()? else { return tk::exit("No cue model yet. Run: dj-track-analyzer cues train") };
     let cancel = c.cancel.clone();
     cues::loop_parts(&a, &path, d.bpm, d.grid_ms, &move || cancel.load(Ordering::Relaxed))
 }

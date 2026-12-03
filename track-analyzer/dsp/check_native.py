@@ -3597,11 +3597,32 @@ def _golden_py(name: str, compute):
     if REPLAY:
         if not f.exists():
             raise SystemExit(f"native: no saved Python answers for {name} in {f.parent} (NATIVE_GOLDEN_SAVE=1 makes them)")
-        return pickle.loads(zlib.decompress(f.read_bytes()))
+        return _hints_now(pickle.loads(zlib.decompress(f.read_bytes())))
     v = compute()
     if os.environ.get("NATIVE_GOLDEN_SAVE"):
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_bytes(zlib.compress(pickle.dumps(v), 1))
+    return v
+
+
+# Stage 15-9, step 10: the hints say `dj-track-analyzer …` since uv went; the answers saved before say `uv run …`
+_HINTS = [("uv run dj-track-analyzer", "dj-track-analyzer"), ("uv run server.py styles", "dj-track-analyzer styles")]
+
+
+def _hints_now(v):
+    """A saved answer with its hints worded as the binary words them now (strings and bytes, in any container)."""
+    if isinstance(v, str):
+        for old, new in _HINTS:
+            v = v.replace(old, new)
+        return v
+    if isinstance(v, bytes):
+        for old, new in _HINTS:
+            v = v.replace(old.encode(), new.encode())
+        return v
+    if isinstance(v, dict):
+        return type(v)((_hints_now(k), _hints_now(x)) for k, x in v.items()) if type(v) is dict else v
+    if type(v) in (list, tuple):
+        return type(v)(_hints_now(x) for x in v)
     return v
 
 

@@ -206,7 +206,7 @@ pub fn refuse_if_tempo_view(path: &Path) -> Result<()> {
     let Some(st) = tempo_view_in(path)? else { return Ok(()) };
     let bpm = g(field(&st, "bpm").unwrap_or(&Json::Null))?;
     exit(format!("The {bpm} BPM view is loaded in this Traktor collection. Switch back first (Switch Traktor back to \
-        normal on the page, or: uv run dj-track-analyzer tempo native)"))
+        normal on the page, or: dj-track-analyzer tempo native)"))
 }
 
 /// traktor.untested_note(path).

@@ -316,7 +316,7 @@ fn backup(tag: &str) -> Result<String, Error> {
 /// lexicon.load(bpm, folder, view_db(bpm), shifted_colour, dry_run): its stats.
 fn load(bpm: f64, bpm_j: &Json, folder: &str, dry: bool) -> Result<Json, Error> {
     if let Some(st) = loaded()? {
-        return tk::exit(format!("The {} BPM view is already loaded in Lexicon (since {}). Switch back first: uv run \
+        return tk::exit(format!("The {} BPM view is already loaded in Lexicon (since {}). Switch back first: \
                                  dj-track-analyzer tempo native --lexicon", tk::g(jget(&st, "bpm").unwrap_or(&Json::Null))?,
                                 py_str(jget(&st, "loaded_at").unwrap_or(&Json::Null))));
     }
@@ -378,7 +378,7 @@ fn load(bpm: f64, bpm_j: &Json, folder: &str, dry: bool) -> Result<Json, Error> 
         call("POST", "/playlist", Some(&Json::Object(vec![("name".into(), Json::Str(g.clone())), ("type".into(), Json::Str("3".into())),
                                                          ("parentId".into(), fid.clone()), ("smartlist".into(), smartlist(g))])), "")?;
     }
-    stats.push(("now_loaded".into(), Json::Str(format!("{g} BPM view in Lexicon. Back to normal: uv run dj-track-analyzer tempo native --lexicon"))));
+    stats.push(("now_loaded".into(), Json::Str(format!("{g} BPM view in Lexicon. Back to normal: dj-track-analyzer tempo native --lexicon"))));
     stats.push(("note".into(), Json::Str("While it's loaded, don't sync Lexicon → Traktor or import from Traktor into Lexicon. \
         Syncing to your USB is fine; sync again after `tempo native --lexicon` to put your normal values back on the USB.".into())));
     Ok(Json::Object(stats))
@@ -466,7 +466,7 @@ pub(super) fn load_with(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> Result<Json
         && jget(st, "bpm").and_then(jnum) != Some(bpm)
     {
         let was = tk::g(jget(st, "bpm").unwrap_or(&Json::Null))?;
-        return tk::exit(format!("Traktor has the {was} BPM view loaded. Use --bpm {was}, or switch back first: uv run \
+        return tk::exit(format!("Traktor has the {was} BPM view loaded. Use --bpm {was}, or switch back first: \
                                  dj-track-analyzer tempo native"));
     }
     let traktor = match st {
