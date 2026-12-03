@@ -379,8 +379,18 @@ def synthetic(folder: Path) -> list[Path]:
     try:
         import sys
 
+        import os
+
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
-        from conftest import TRACKS, make_audio
+        keep = {k: os.environ.get(k) for k in ("HOME", "USERPROFILE", "TRACK_ANALYZER_HOME")}
+        try:
+            from conftest import TRACKS, make_audio  # sets those for pytest: put back, or check.py's later steps
+        finally:  # look for Traktor and Rekordbox in a temp home (stage 15-8's full run stopped at rb)
+            for k, v in keep.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
 
         for i, (_, name, _, _) in enumerate(TRACKS):
             make_audio(folder / "library" / name, 220 + 110 * i)
@@ -635,6 +645,60 @@ def _synthetic_asf(folder: Path) -> list[Path]:
     return out
 
 
+GOLDEN = Path(__file__).resolve().parents[1] / "crates/library/tests/goldens/tags"  # GOLDENS=1 (stage 15-8)
+
+
+def _golden_reads(p: Path) -> dict:
+    """_reads' mutagen answers as golden JSON (gridfix's stem index left out: crates/app's own)."""
+    import math
+
+    from dj_track_analyzer import analysis, traktor
+
+    collection = _register()
+    n = analysis._audio_length(p, python=True)
+    out = {"read_tags": collection.read_tags(p, python=True), "file_tags": traktor.file_tags(str(p), python=True),
+           "length": n if n is None or math.isfinite(n) else repr(n)}
+    try:
+        f, mode = collection._open_tags(p, python=True)
+        out["mode"] = mode
+        out["get"] = {k: collection._get_tag(f, mode, k) for k in KEYS}
+    except Exception:
+        out["open"] = "error"
+    return out
+
+
+def golden(made: list[Path], root: Path) -> None:
+    """Stage 15-8: the synthetic files and mutagen's answers on them, for crates/library/tests/goldens_tags.rs: the
+    reads, then each edit's result and the file's sha256 and size after it, then the reads again."""
+    import hashlib
+    import json
+
+    shutil.rmtree(GOLDEN, ignore_errors=True)
+    (GOLDEN / "files").mkdir(parents=True)
+    cases = []
+    with tempfile.TemporaryDirectory(prefix="tags-golden-") as tmp:
+        for src in made:
+            rel = src.relative_to(root).as_posix()
+            dst = GOLDEN / "files" / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dst)
+            a = Path(tmp) / src.name
+            shutil.copyfile(src, a)
+            before = _golden_reads(a)
+            orig = before.get("get") or {}
+            steps = []
+            for name, values in (("write", WRITE), ("untag", {k: orig.get(k) for k in WRITE}), ("names", NAMES),
+                                 ("names removed", {k: None for k in NAMES})):
+                r = _edit(a, True, values)
+                data = a.read_bytes()
+                steps.append({"step": name, "values": values, "result": r,
+                              "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)})
+            cases.append({"file": rel, "reads": before, "steps": steps, "after": _golden_reads(a)})
+            a.unlink()
+    (GOLDEN / "cases.json").write_text(json.dumps(cases, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(f"tags: {len(cases)} synthetic files and mutagen's answers kept in {GOLDEN}", flush=True)
+
+
 def check(paths: list[str], workers: int, plant: str | None) -> int:
     """The tags step over `paths` and the synthetic files."""
     import shutil as sh
@@ -658,4 +722,8 @@ def check(paths: list[str], workers: int, plant: str | None) -> int:
                     print(f"tags: {i}/{len(jobs)} checked, {bad} different (last: {Path(p).name})", flush=True)
         print(f"tags: {len(jobs) - bad} of {len(jobs)} files identical ({len(made)} synthetic, {len(paths)} given)",
               flush=True)
+        import os
+
+        if os.environ.get("GOLDENS") and made:
+            golden(made, Path(tmp))
     return bad

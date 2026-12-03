@@ -192,7 +192,7 @@ def _bundles() -> list[Path]:
     from dj_track_analyzer import analysis, cues
 
     return [p for p in (analysis.STARTER_COLOR_MODEL, cues.STARTER_MODEL, analysis.COLOR_MODEL, cues.MODEL,
-                        analysis.GENRE_MODEL) if p.exists()]
+                        analysis.GENRE_MODEL) if p.suffix == ".joblib" and p.exists()]  # the JSON ones are ml.save's own
 
 
 def _models(b: dict, prefix: str):
