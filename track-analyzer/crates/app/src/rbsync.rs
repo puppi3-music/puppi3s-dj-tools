@@ -55,8 +55,8 @@ fn werr(e: WErr) -> Error {
     }
 }
 
-/// The message of an error rekordbox._RsMaster's caller sees as a ValueError (werr in crates/py maps every kind
-/// but SystemExit, OSError and RuntimeError to one).
+/// The message of an error rekordbox._RsMaster's caller sees as a ValueError (the Python bindings' werr, crates/py
+/// until stage 15-9, mapped every kind but SystemExit, OSError and RuntimeError to one).
 fn value_error(e: &WErr) -> Option<String> {
     let WErr::Py(m) = e else { return None };
     match m.split_once(": ") {

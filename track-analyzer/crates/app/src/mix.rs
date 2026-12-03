@@ -1,8 +1,8 @@
 //! A DJ mix in the binary (docs/RUST.md stage 14-3c-3): tracklist.prepare (Traktor's history found or given, the
 //! recording's start), analysis.analyze_file's steps after the timeline (the highlights, _mix_steps: the groove on
 //! threads, its headline, tracklist.check with its measuring on threads; _standalone_steps on Rust hooks), and cli's
-//! chapters, describe_highlights and tracklist.summary. Over Json, as crates/py's check.rs, summary.rs, groove.rs,
-//! mixpool.rs and standalone.rs do over Python's dicts (they go with Python in stage 15). A child of native.rs.
+//! chapters, describe_highlights and tracklist.summary. Over Json, as the Python bindings' check.rs, summary.rs, groove.rs,
+//! mixpool.rs and standalone.rs did over Python's dicts (crates/py, gone in stage 15-9). A child of native.rs.
 
 use super::analyze::{Analyzer, MixOut};
 use super::*;

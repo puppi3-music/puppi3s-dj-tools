@@ -563,7 +563,7 @@ pub fn wanted(row: &Row, fields: &[String], genre_held: bool) -> Result<Vec<(&'s
     Ok(w)
 }
 
-/// `str()` of the exception crates/py's tags binding raises for a tags error.
+/// `str()` of the exception the Python app's tags binding (crates/py, until 15-9) raised for a tags error.
 pub fn tag_err_text(e: &tags::Error) -> String {
     match e {
         tags::Error::Io(e) => e.to_string(),

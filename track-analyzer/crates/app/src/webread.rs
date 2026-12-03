@@ -1949,7 +1949,7 @@ fn rb_status() -> Result<(Row, Option<String>), Error> {
     Ok((rb, Some(db)))
 }
 
-/// rekordbox.read(db): master.db's rows (its errors as the ValueErrors crates/py turns them into).
+/// rekordbox.read(db): master.db's rows (its errors as the ValueErrors crates/py turned them into until 15-9).
 fn rb_rows(p: &Path) -> Result<library::rekordbox::Rows, Error> {
     library::rekordbox::load(p).map_err(|m| Error::Py(format!("ValueError: {m}")))
 }

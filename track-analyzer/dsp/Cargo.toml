@@ -6,7 +6,7 @@ license = "AGPL-3.0-only"
 description = "The track analyzer's DSP (loudness, resampling, mel bands, key, BPM), giving the results of the Essentia code it replaces"
 publish = false
 
-# A plain Rust library: the Python bindings are in crates/py, the build profile in the workspace's Cargo.toml.
+# A plain Rust library; the build profile is in the workspace's Cargo.toml.
 [dependencies]
 libm = "0.2"
 rayon = "1.12.0"

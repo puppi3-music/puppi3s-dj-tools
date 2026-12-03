@@ -1,7 +1,7 @@
 //! clips.py's and clipdesc.py's parts that need no Python (docs/RUST.md stages 12b-6/7, 14-3d): finding ffmpeg as
 //! `shutil.which` does, `Path / name`, text=True's newlines, the movement of ffmpeg's raw frames, preview names, the
-//! clip files of a folder, the decode argv and its f32le output, and `Recording.match`. Shared by crates/py (Python's
-//! host) and the binary (crates/app's clips.rs).
+//! clip files of a folder, the decode argv and its f32le output, and `Recording.match`. Used by the binary (crates/app's clips.rs;
+//! until stage 15-9 also by crates/py, Python's host).
 
 use crate::mixes::{np_sum, round_to};
 use crate::py as pyrules;

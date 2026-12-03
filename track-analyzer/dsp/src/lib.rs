@@ -5,7 +5,7 @@
 //! The speed comes from running independent pieces (one loudness window each) on all cores, which
 //! doesn't change any single result.
 //!
-//! A plain Rust library; the Python module (`track_analyzer_dsp`) is crates/py.
+//! A plain Rust library (until stage 15-9 also the Python module `track_analyzer_dsp`, through crates/py).
 
 pub mod bpm;
 mod bpm_tables;

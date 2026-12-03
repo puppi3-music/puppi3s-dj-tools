@@ -2,7 +2,7 @@
 //! collections of dsp/check_traktor.py (`synthetic`: entities, line ends, Python's digits and whitespace, broken XML,
 //! playlist trees with and without a root) and cases.json.gz, every call its `check_text` and the attrs fuzz made on
 //! them with Python's answer (written by the gate's last run with GOLDENS=1; never the real collection). Each call
-//! runs here through crates/library, as crates/py's bindings made it, and must give the same answer.
+//! runs here through crates/library, as crates/py's bindings made it until 15-9, and must give the same answer.
 //!
 //! The answers' form (dsp/check_traktor.py `_gv`): a dict as {"pairs": [[k, v], ...]} in its order, a tuple as a
 //! list, a text over 200 characters as "sha256:<hex>:<length in characters>", an exception as {"raised": type}.
@@ -55,7 +55,7 @@ fn pairs(a: &tk::Attrs) -> Json {
     Json::Object(vec![("pairs".into(), Json::List(a.iter().map(|(k, v)| Json::List(vec![s(k), s(v)])).collect()))])
 }
 
-/// The exception crates/py's `err` raises for it.
+/// The exception the Python bindings' `err` raised for it.
 fn raised(e: &Error) -> Json {
     let t = match e {
         Error::Io(_) => "OSError",
@@ -75,7 +75,7 @@ fn answer<T>(r: tk::Result<T>, f: impl FnOnce(T) -> Json) -> Json {
     r.map_or_else(|e| raised(&e), f)
 }
 
-/// One call, as crates/py's binding of the same name makes it (positions in characters, Python's defaults filled in).
+/// One call, as the Python binding of the same name made it (positions in characters, Python's defaults filled in).
 fn call(name: &str, args: &[Json], text_of: &str, rules: &[String], folder: &str) -> Json {
     let arg = |k: usize| -> std::borrow::Cow<'_, str> {
         match &args[k] {

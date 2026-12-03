@@ -1,8 +1,10 @@
 //! The 512-point real FFT as Essentia's macOS build computes it: FFTW 3.3.10, fftwf_plan_dft_r2c_1d(512,
 //! FFTW_ESTIMATE), whose plan is (fftwf_sprint_plan)
 //!
+//! ```text
 //!     (rdft2-ct-dit/32 (hc2c-direct-32/62/0 "hc2cf_32" (rdft2-r2hc-direct-32 "r2cf_32")
 //!                       (rdft2-r2hc01-direct-32 "r2cfII_32")) (rdft-vrank>=1-x16/1 (rdft-r2hc-direct-r2c-16-x2 "r2cf_16")))
+//! ```
 //!
 //! The same codelets (fftw_codelets.rs) on the same memory layout, in the same order, so every value matches
 //! fftwf_execute to the bit (checked on 20,000 inputs, docs/WINDOWS.md stage 3).

@@ -1,10 +1,10 @@
-# The track analyzer's Rust code (docs/RUST.md). `dsp/` is the DSP library; `crates/py` is the Python module
-# (`track_analyzer_dsp`, built from dsp/pyproject.toml), which the Python app calls until its shell is Rust too.
+# The track analyzer's Rust code (docs/RUST.md). `dsp/` is the DSP library; `crates/app` is the dj-track-analyzer
+# binary, built on the other crates.
 [workspace]
-members = ["dsp", "crates/py", "crates/audio", "crates/nets", "crates/features", "crates/store", "crates/analysis", "crates/tags", "crates/ml", "crates/library", "crates/demucs", "crates/app"]
-# crates/audio links FFmpeg (FFMPEG_DIR); crates/nets builds anywhere but its tests open libtensorflow (the .venv's or
-# TRACK_ANALYZER_TENSORFLOW): built only when asked for (-p audio / -p nets, or crates/py's ffmpeg / tf features)
-default-members = ["dsp", "crates/py", "crates/features", "crates/store", "crates/analysis", "crates/tags", "crates/ml", "crates/library", "crates/demucs", "crates/app"]
+members = ["dsp", "crates/audio", "crates/nets", "crates/features", "crates/store", "crates/analysis", "crates/tags", "crates/ml", "crates/library", "crates/demucs", "crates/app"]
+# crates/audio links FFmpeg (FFMPEG_DIR); crates/nets builds anywhere but its tests open libtensorflow (TRACK_ANALYZER_TENSORFLOW):
+# built only when asked for (-p audio / -p nets, or crates/app's ffmpeg / tf features)
+default-members = ["dsp", "crates/features", "crates/store", "crates/analysis", "crates/tags", "crates/ml", "crates/library", "crates/demucs", "crates/app"]
 resolver = "3"
 
 [profile.release]

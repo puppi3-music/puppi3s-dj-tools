@@ -637,7 +637,7 @@ impl Analyzer {
             Err(CoreError::Hook(r)) => return Ok(Err(r)),
             Err(CoreError::Runtime(s)) => return Ok(Err(Raised("RuntimeError".into(), s))),
             Err(CoreError::Value(s)) => return Ok(Err(Raised("ValueError".into(), s))),
-            // the decoder's errors as Python's _av_decode raises them (crates/py audio_err): a file that isn't audio
+            // the decoder's errors as Python's _av_decode raises them (the Python bindings' audio_err): a file that isn't audio
             // is a ValueError "can't open …", not this run's RuntimeError (docs/notes/bugs.md)
             Err(CoreError::Audio(audio::Error::NotFound(s))) => return Ok(Err(Raised("FileNotFoundError".into(), s))),
             Err(CoreError::Audio(audio::Error::Other(s))) => return Ok(Err(Raised("ValueError".into(), s))),
