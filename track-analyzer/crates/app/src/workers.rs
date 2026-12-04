@@ -76,11 +76,21 @@ fn ignore_ctrl_c() {
     unsafe {
         libc::signal(libc::SIGINT, libc::SIG_IGN);
     }
-    // SAFETY: NULL with TRUE: this process ignores Ctrl-C (a Ctrl-Break still ends it, as a Python worker)
+    // SAFETY: NULL with TRUE: this process ignores Ctrl-C. In a job the page's Stop is a Ctrl-Break to the job's whole
+    // group: ignored here too, as the job stops its workers itself (a worker that died first gave its track the error
+    // "the worker process stopped"); outside one a Ctrl-Break still ends it.
     #[cfg(windows)]
     unsafe {
         console::SetConsoleCtrlHandler(None, 1);
+        if crate::host::job_mode() {
+            console::SetConsoleCtrlHandler(Some(ignore_break), 1);
+        }
     }
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn ignore_break(event: u32) -> i32 {
+    (event == console::CTRL_BREAK) as i32
 }
 
 pub fn stopped() -> bool {

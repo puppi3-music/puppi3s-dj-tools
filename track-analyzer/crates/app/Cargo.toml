@@ -55,7 +55,7 @@ rusqlite = { version = "=0.40.0", features = ["bundled-sqlcipher-vendored-openss
 # crates/app/tests (stage 15-7): the made-up library through the binary, with the analysis stood in for
 #   FFMPEG_DIR=$PWD/target/ffmpeg-8.1 cargo test --release -p app --features tf,stand-in
 [[test]]
-name = "traktor_write"
+name = "collection_write"
 required-features = ["stand-in"]
 
 [[test]]

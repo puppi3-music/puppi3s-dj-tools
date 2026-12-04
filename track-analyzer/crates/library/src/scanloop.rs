@@ -634,6 +634,11 @@ pub fn scan_fields(text: &str) -> Result<Vec<String>> {
 mod tests {
     use super::*;
 
+    /// A path as this OS writes it (Windows: str(Path("/a")) is "\\a").
+    fn w(p: &str) -> String {
+        if cfg!(windows) { p.replace('/', "\\") } else { p.to_string() }
+    }
+
     #[test]
     fn fields() {
         assert_eq!(scan_fields(" Genre ,BPM").unwrap(), ["genre", "bpm"]);
@@ -646,21 +651,21 @@ mod tests {
         assert_eq!(fold_bpm(f64::INFINITY, 85.0, 220.0), f64::INFINITY);
         assert_eq!(fold_bpm(60.0, 85.0, 220.0), 120.0);
         assert_eq!(fold_bpm(300.0, 85.0, 220.0), 150.0);
-        let v = traktor_info(&[("/a".into(), Value::Real(f64::INFINITY), Value::Null), ("/b".into(), Value::Real(63.0), t("8A"))],
-                             &[("/b".into(), " 140 ".into()), ("/c".into(), "90".into())], 85.0, 220.0).unwrap();
+        let v = traktor_info(&[(w("/a"), Value::Real(f64::INFINITY), Value::Null), (w("/b"), Value::Real(63.0), t("8A"))],
+                             &[(w("/b"), " 140 ".into()), (w("/c"), "90".into())], 85.0, 220.0).unwrap();
         assert_eq!(v[0].1, Value::Null);
         assert_eq!((v[1].1.clone(), v[1].2.clone()), (Value::Real(140.0), t("8A")));
-        assert_eq!(v[2].0, "/c");
+        assert_eq!(v[2].0, w("/c"));
     }
 
     /// tests/test_scanloop_rust.py's traktor_info_not_finite_is_none (docs/RUST-tests.md, 15-7e2): Python's
     /// load_traktor_info raised or hung on an infinite BPM; a NaN one is None too.
     #[test]
     fn traktor_info_not_finite_is_none() {
-        let v = traktor_info(&[("/a.mp3".into(), Value::Real(f64::INFINITY), t("8A")), ("/b.mp3".into(), Value::Real(f64::NAN), Value::Null),
-                               ("/c.mp3".into(), Value::Real(63.0), t("1B"))], &[], 85.0, 220.0).unwrap();
-        assert_eq!(v, [("/a.mp3".to_string(), Value::Null, t("8A")), ("/b.mp3".to_string(), Value::Null, Value::Null),
-                       ("/c.mp3".to_string(), Value::Int(126), t("1B"))]);
+        let v = traktor_info(&[(w("/a.mp3"), Value::Real(f64::INFINITY), t("8A")), (w("/b.mp3"), Value::Real(f64::NAN), Value::Null),
+                               (w("/c.mp3"), Value::Real(63.0), t("1B"))], &[], 85.0, 220.0).unwrap();
+        assert_eq!(v, [(w("/a.mp3"), Value::Null, t("8A")), (w("/b.mp3"), Value::Null, Value::Null),
+                       (w("/c.mp3"), Value::Int(126), t("1B"))]);
     }
 
     #[test]

@@ -1300,6 +1300,8 @@ mod tests {
         assert_eq!(os_join("/a/", &["b", "c"], false), "/a/b/c");
     }
 
+    /// POSIX only: Windows names are UTF-16, never bytes to escape (`os` there is a lossy stand-in).
+    #[cfg(unix)]
     #[test]
     fn surrogateescape_like_python() {
         // os.fsdecode(b"/t/d\xe9/x\xff\xfe.mp3"): each byte that isn't UTF-8 as U+DC00+byte

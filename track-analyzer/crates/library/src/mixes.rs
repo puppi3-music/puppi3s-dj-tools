@@ -1507,9 +1507,13 @@ mod tests_e2 {
         con.execute("INSERT INTO tracks (path, traktor_camelot, cnn_camelot, artist, title, genre) \
                      VALUES (?, '8A', '9A', 'Ar', 'Ti', 'Techno')", [x]).unwrap();
         drop(con);
-        let keys = crate::mixtools::library_keys(db.to_str(), &["/m/x.mp3".into(), "/m/none.mp3".into()]).unwrap();
-        assert_eq!(keys, store::pyjson::loads(r#"{"/m/x.mp3": ["8A", "9A", "Ar", "Ti"]}"#).unwrap());
-        let rows = library_at(&db, &moods, &["/m/x.mp3".into()]).unwrap();
+        // the paths as Windows writes them there (library_keys refuses one WindowsPath would rewrite)
+        let none = if cfg!(windows) { "\\m\\none.mp3" } else { "/m/none.mp3" };
+        let keys = crate::mixtools::library_keys(db.to_str(), &[x.into(), none.into()]).unwrap();
+        use store::pyjson::Json;
+        let row = ["8A", "9A", "Ar", "Ti"].iter().map(|v| Json::Str(v.to_string())).collect();
+        assert_eq!(keys, Json::Object(vec![(x.into(), Json::List(row))]));
+        let rows = library_at(&db, &moods, &[x.into()]).unwrap();
         assert_eq!(rows[0].as_ref().unwrap()[0], Value::Text("Techno".into()));
         std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
     }

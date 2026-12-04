@@ -440,9 +440,11 @@ fn routes_json() -> String {
 // ---- the page ----------------------------------------------------------------------------------------------------
 
 /// web.page_html(): index.html with each `include:` line replaced by that file from web/, its last newline dropped.
+/// Each read as Python's text mode reads it, "\r\n" and "\r" as "\n" (a CRLF copy's include lines matched no `$`).
 pub fn page_html() -> Result<String, Error> {
     let dir = crate::host::resources().join("web");
-    let page = std::fs::read_to_string(dir.join("index.html"))?;
+    let read = |f: &str| std::fs::read_to_string(dir.join(f)).map(|t| t.replace("\r\n", "\n").replace('\r', "\n"));
+    let page = read("index.html")?;
     let re = regex::Regex::new(r"(?m)^(?:/\* include: (\S+) \*/|// include: (\S+))$").unwrap();
     let mut out = String::with_capacity(page.len() * 4);
     let mut last = 0;
@@ -450,7 +452,7 @@ pub fn page_html() -> Result<String, Error> {
         let m = c.get(0).unwrap();
         let f = c.get(1).or_else(|| c.get(2)).unwrap().as_str();
         out.push_str(&page[last..m.start()]);
-        let t = std::fs::read_to_string(dir.join(f))?;
+        let t = read(f)?;
         out.push_str(t.strip_suffix('\n').unwrap_or(&t));
         last = m.end();
     }

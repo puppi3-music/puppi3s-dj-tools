@@ -4,7 +4,8 @@
 //! GitHub lists, the channel, the steps after an update, the version to go back to) and restart. A job is this binary
 //! with the same arguments (`DJTA_JOB=1`: its message marked as jobs.py's `__main__` marks it; a command still
 //! Python's goes through `python -m dj_track_analyzer.jobs`), in its own session so Stop (Ctrl-C to the group) reaches
-//! its workers and never the page. Windows: the job is stopped the hard way (no console group to send Ctrl-Break to).
+//! its workers and never the page. Windows: its own process group, sent Ctrl-Break (jobs._interrupt); the hard way
+//! only with no console to send it through.
 //! TRACK_ANALYZER_RELEASES (the gate): a folder with each repo's release list, as update._releases_json reads it.
 //! A child of native.rs, next to webread.rs.
 
@@ -348,6 +349,13 @@ fn launch(r: &mut Runner, action: &str, label: String, args: Vec<String>, dry_ru
             Ok(())
         });
     }
+    // Windows: its own process group, so Stop's Ctrl-Break reaches the job and its workers, never the page
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        cmd.creation_flags(CREATE_NEW_PROCESS_GROUP);
+    }
     // started before the job is recorded: one that can't start never leaves the page busy (docs/notes/bugs.md)
     let mut child = cmd.spawn()?;
     r.seq += 1;
@@ -613,15 +621,24 @@ fn signal_group(pid: u32, sig: libc::c_int) -> bool {
     unsafe { libc::killpg(pid as libc::pid_t, sig) == 0 }
 }
 
-/// Ctrl-C for the job's group (false: it's gone). Windows: the job and every process it started, at once.
+/// Ctrl-C for the job's group (false: it's gone). Windows: jobs._interrupt's Ctrl-Break to the job's group (the job
+/// makes it a Ctrl-C: host.rs, workers.rs); with no console to send it through, the hard way.
 fn interrupt(pid: u32) -> bool {
     #[cfg(unix)]
     {
         signal_group(pid, libc::SIGINT)
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        kill(pid);
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GenerateConsoleCtrlEvent(event: u32, group: u32) -> i32;
+        }
+        const CTRL_BREAK_EVENT: u32 = 1;
+        // SAFETY: a plain call; the group is the job's (CREATE_NEW_PROCESS_GROUP: its id is the job's pid)
+        if unsafe { GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, pid) } == 0 {
+            kill(pid);
+        }
         true
     }
 }

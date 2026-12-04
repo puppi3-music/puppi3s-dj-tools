@@ -109,7 +109,8 @@ fn clips_describe_page_job_arguments() {
     let j = job(&web, "clips_describe", clips_options(&mix, &clips), false);
     let c = str_of(at(&j, "command"));
     let args = c.split_once("dj-track-analyzer ").unwrap_or_else(|| panic!("{c}")).1;
-    assert_eq!(args, format!("clips describe {mix} {clips} --save --offset 0:14 --at 2=41:20"));
+    let q = library::jobs::shlex_quote; // Windows' C:\… is quoted, as shlex.quote did
+    assert_eq!(args, format!("clips describe {} {} --save --offset 0:14 --at 2=41:20", q(&mix), q(&clips)));
     let o = |a: &str, c: &str, off: &str| Json::Object(vec![("analysis".into(), Json::Str(a.into())), ("clips".into(), Json::Str(c.into())),
                                                             ("offset".into(), Json::Str(off.into()))]);
     let folder = lib.tmp.0.display().to_string();
@@ -164,7 +165,12 @@ fn commands_run_below_normal_priority() {
         fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut std::ffi::c_void;
         fn GetPriorityClass(process: *mut std::ffi::c_void) -> u32;
         fn CloseHandle(h: *mut std::ffi::c_void) -> i32;
+        fn GetCurrentProcess() -> *mut std::ffi::c_void;
+        fn SetPriorityClass(process: *mut std::ffi::c_void, class: u32) -> i32;
     }
+    // A child started by a below-normal process is below normal too (CI's test runs were), so this test's own
+    // process is normal first: what's measured is the binary's own choice.
+    assert_ne!(unsafe { SetPriorityClass(GetCurrentProcess(), 0x20) }, 0);
     let class = |pid: u32| unsafe {
         let h = OpenProcess(0x1000, 0, pid); // PROCESS_QUERY_LIMITED_INFORMATION
         assert!(!h.is_null());

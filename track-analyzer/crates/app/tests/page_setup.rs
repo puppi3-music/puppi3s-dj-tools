@@ -32,7 +32,7 @@ fn chosen(lib: &Lib) -> Option<String> {
 }
 
 fn real(p: &std::path::Path) -> String {
-    std::fs::canonicalize(p).unwrap().display().to_string()
+    library::pathpy::canonical(p).unwrap().display().to_string()
 }
 
 #[test]

@@ -22,7 +22,7 @@ Parts: **a** harness + Traktor/CLI end-to-end; **b** Rekordbox (a master.db buil
 writers' bookkeeping; **d** the page; **e** pure units; **f** DSP and mix units.
 
 **Ported so far** (each row's tests that moved; the rest of the row still to do):
-- 15-7a: `tests/traktor_write.rs` (scan_finds_the_tracks_traktor_has, write_into_traktor_and_undo,
+- 15-7a: `tests/collection_write.rs` (scan_finds_the_tracks_traktor_has, write_into_traktor_and_undo,
   genres_only_in_traktor, first_scan_scores_hype, switch_back_after_the_collection_moved,
   unplugged_drive_keeps_its_tracks on Windows), `tests/names.rs`, `tests/cli.rs` (cli's analyze_out_makes_its_folder
   and bad_offset_stops_first, cues_show, cues_scan_fresh, tempo_lexicon_rs's tempo_status_before_the_data_folder_exists).

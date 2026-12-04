@@ -714,7 +714,7 @@ mod tests {
             "discogs_styles": [{"style": "Techno", "score": 0.005}], "dj_genre": [{"genre": "A", "score": 1}]}"#).unwrap();
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         let row = to_row(p.to_str().unwrap(), Some(&r), None, "starter", &s(&["aggressive", "happy", "party", "relaxed", "sad"]),
-                         &s(&["vocals", "vocal_share"]), false).unwrap();
+                         &s(&["vocals", "vocal_share"]), cfg!(windows)).unwrap();
         let set: Vec<(String, Json)> = row.into_iter().filter(|(k, v)| *v != Json::Null && k != "mtime" && k != "scanned_at").collect();
         let j = |x: &str| Json::Str(x.into());
         assert_eq!(set, vec![

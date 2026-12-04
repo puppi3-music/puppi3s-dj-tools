@@ -60,7 +60,9 @@ impl Tmp {
                                                    N.fetch_add(1, Ordering::SeqCst)));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
-        Tmp(d.canonicalize().unwrap()) // macOS: /var is a link to /private/var, and Traktor's paths are the real ones
+        // macOS: /var is a link to /private/var, and Traktor's paths are the real ones; Windows: the long names (not
+        // RUNNER~1) without std's verbatim \\?\ prefix, as the binary shows them
+        Tmp(library::pathpy::canonical(&d).unwrap())
     }
 }
 

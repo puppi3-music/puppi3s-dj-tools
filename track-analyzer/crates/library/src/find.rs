@@ -789,7 +789,7 @@ mod tests {
         std::fs::create_dir_all(f.parent().unwrap()).unwrap();
         std::fs::write(&f, "{\"keep\": \"é\", \"dj_app\": \"rekordbox\"}").unwrap();
         let got = choose_collection(&f, Some(folder.to_str().unwrap())).unwrap().unwrap();
-        let real = folder.join("collection.nml").canonicalize().unwrap().to_str().unwrap().to_string();
+        let real = crate::pathpy::canonical(&folder.join("collection.nml")).unwrap().to_str().unwrap().to_string();
         assert_eq!(got, real);
         assert_eq!(choose_app(&f, "traktor").unwrap(), "traktor");
         let nl = if cfg!(windows) { "\r\n" } else { "\n" };
@@ -891,7 +891,10 @@ mod tests_paths {
     #[cfg(windows)]
     #[test]
     fn windows_knows_its_documents_folder() {
-        assert!(super::known_documents().unwrap().is_some_and(|d| !d.is_empty()));
-        assert!(super::documents_dirs().unwrap().len() >= 2);
+        let known = super::known_documents().unwrap().filter(|d| !d.is_empty()).unwrap();
+        // one entry where it's ~/Documents (CI's runner), as the list keeps one of two equal folders
+        let dirs = super::documents_dirs().unwrap();
+        let nc = |p: &str| crate::pathpy::normcase(p, true);
+        assert!(dirs.iter().any(|d| nc(d) == nc(&known)), "{known} not in {dirs:?}");
     }
 }

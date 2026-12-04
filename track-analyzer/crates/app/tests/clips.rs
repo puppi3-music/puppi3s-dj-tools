@@ -50,7 +50,8 @@ fn describe_errors_as_python() {
     exits(&lib.run(&["clips", "describe", s(&t.join("track.json")), s(&clips)]), "track.json isn't a mix's analysis");
     std::fs::write(t.join("gone.json"), r#"{"type": "dj_mix", "file": "/nowhere/x.wav"}"#).unwrap();
     exits(&lib.run(&["clips", "describe", s(&t.join("gone.json")), s(&clips)]),
-          "No recording at /nowhere/x.wav (give it with --recording)");
+          &format!("No recording at {} (give it with --recording)", // str(Path(…)) of this OS
+                   if WINDOWS { "\\nowhere\\x.wav" } else { "/nowhere/x.wav" }));
     let empty = t.join("empty");
     std::fs::create_dir_all(&empty).unwrap();
     exits(&lib.run(&["clips", "describe", s(&a), s(&empty)]),

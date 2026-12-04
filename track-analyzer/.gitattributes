@@ -1,2 +1,5 @@
+# Every text file checks out with LF line ends on Windows too: the tests compare bytes (NML slices, the page's
+# include lines) and the Windows release is built from a Windows checkout
+* text=auto eol=lf
 # Windows batch files need CRLF line endings (labels and goto can misfire with LF only)
 *.bat text eol=crlf

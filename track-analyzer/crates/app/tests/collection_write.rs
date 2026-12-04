@@ -1,5 +1,6 @@
 //! Scan → tag → write into Traktor → undo, on the made-up library, as you'd run them (tests/test_traktor_write.py
-//! ported, docs/RUST-tests.md).
+//! ported, docs/RUST-tests.md). Not named traktor_write: its test binary (traktor_write-<hash>) was "Traktor" to the
+//! running check (pgrep's traktor.*, tasklist's traktor*.exe) on Linux and Windows, so writes were refused or skipped.
 
 mod common;
 use common::*;
