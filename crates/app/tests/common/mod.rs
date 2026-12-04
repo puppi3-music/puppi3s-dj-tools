@@ -14,7 +14,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{Duration, Instant};
 
 pub use store::pyjson::Json;
@@ -212,22 +212,37 @@ impl Lib {
         self.web_with(&[], &[])
     }
 
-    /// The page with these arguments and environment variables added.
+    /// The page with these arguments and environment variables added. It counts as up once its port answers HTTP
+    /// while its process still runs. A bare TCP connect wasn't enough: CI's Ubuntu once had it succeed and the next
+    /// request refused 20 ms later (2026-12-04, page_jobs). A page that ends first (its port taken in between) starts
+    /// again on another port. What it writes goes to web-<port>.log in the test's folder, shown when it fails.
     pub fn web_with(&self, args: &[&str], env: &[(&str, &std::ffi::OsStr)]) -> Web {
-        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        let port_s = port.to_string();
-        let mut c = self.command(&[&["web", "--no-open", "--port", &port_s][..], args].concat());
-        for (k, v) in env {
-            c.env(k, v);
+        let mut ended = vec![];
+        for _ in 0..3 {
+            let port = free_port();
+            let port_s = port.to_string();
+            let mut c = self.command(&[&["web", "--no-open", "--port", &port_s][..], args].concat());
+            for (k, v) in env {
+                c.env(k, v);
+            }
+            let log = self.tmp.0.join(format!("web-{port}.log"));
+            let out = std::fs::File::create(&log).unwrap();
+            let child = c.stdout(out.try_clone().unwrap()).stderr(out).spawn().unwrap();
+            let w = Web { port, child: Mutex::new(child), log };
+            let t = Instant::now();
+            loop {
+                if let Some(why) = w.ended() {
+                    ended.push(why);
+                    break;
+                }
+                if w.answers() && w.ended().is_none() {
+                    return w;
+                }
+                assert!(t.elapsed() < Duration::from_secs(30), "the page didn't answer in 30 s{}", w.said());
+                std::thread::sleep(Duration::from_millis(50));
+            }
         }
-        let child = c.stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
-        let w = Web { port, child };
-        let t = Instant::now();
-        while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
-            assert!(t.elapsed() < Duration::from_secs(30), "the page didn't answer in 30 s");
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        w
+        panic!("the page ended before answering, three times:\n{}", ended.join("\n"));
     }
 }
 
@@ -349,23 +364,67 @@ pub fn set_tag(path: &Path, key: &str, value: &str) {
 
 // ---- the page ----
 
+/// A free port, never the same one twice in a test binary: two pages started at once could otherwise both be given
+/// a port released by its check and not yet bound by the page.
+fn free_port() -> u16 {
+    static GIVEN: Mutex<Vec<u16>> = Mutex::new(Vec::new());
+    loop {
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let mut given = GIVEN.lock().unwrap_or_else(PoisonError::into_inner);
+        if !given.contains(&port) {
+            given.push(port);
+            return port;
+        }
+    }
+}
+
 /// The page's server on a free port, stopped with the value.
 pub struct Web {
     pub port: u16,
-    child: Child,
+    child: Mutex<Child>,
+    log: PathBuf,
 }
 
 impl Drop for Web {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        let child = self.child.get_mut().unwrap_or_else(PoisonError::into_inner);
+        let _ = child.kill();
+        let _ = child.wait();
     }
 }
 
 impl Web {
     /// The page's process.
     pub fn pid(&self) -> u32 {
-        self.child.id()
+        self.child.lock().unwrap_or_else(PoisonError::into_inner).id()
+    }
+
+    /// How the page's process ended, with what it wrote; None while it runs.
+    fn ended(&self) -> Option<String> {
+        let status = self.child.lock().unwrap_or_else(PoisonError::into_inner).try_wait().ok().flatten()?;
+        Some(format!("the page on port {} ended ({status}){}", self.port, self.said()))
+    }
+
+    /// The last lines the page wrote, for a failure's message.
+    fn said(&self) -> String {
+        let text = std::fs::read_to_string(&self.log).unwrap_or_default();
+        let lines: Vec<&str> = text.lines().collect();
+        if lines.is_empty() {
+            return String::new();
+        }
+        format!("; it wrote:\n{}", lines[lines.len().saturating_sub(20)..].join("\n"))
+    }
+
+    /// Whether the port answers HTTP (any status). A connection that reached no page reads no status line: on Linux
+    /// one to a free local port can even reach itself and read back its own request.
+    fn answers(&self) -> bool {
+        let Ok(mut s) = std::net::TcpStream::connect(("127.0.0.1", self.port)) else {
+            return false;
+        };
+        let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+        let req = format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n", self.port);
+        let mut head = [0u8; 9];
+        s.write_all(req.as_bytes()).is_ok() && s.read_exact(&mut head).is_ok() && &head == b"HTTP/1.1 "
     }
 
     /// (status, body) of a request.
@@ -375,7 +434,9 @@ impl Web {
 
     /// The same, sent as if from the page at `origin`.
     pub fn request_from(&self, origin: &str, method: &str, path: &str, body: Option<&str>) -> (u16, String) {
-        let mut s = std::net::TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", self.port)).unwrap_or_else(|e| {
+            panic!("{method} {path}: the page on port {} refused it ({e}){}", self.port, self.ended().unwrap_or_else(|| self.said()))
+        });
         s.set_read_timeout(Some(Duration::from_secs(600))).unwrap();
         let host = format!("127.0.0.1:{}", self.port);
         let mut req = format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\nOrigin: {origin}\r\nConnection: close\r\n");
