@@ -292,7 +292,11 @@ fn main() -> ExitCode {
     }
     host::job_signals();
     let argv0 = std::env::args_os().next().map(|a| a.to_string_lossy().into_owned()).unwrap_or_default();
-    let prog = Path::new(&argv0).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or(argv0.clone());
+    let mut prog = Path::new(&argv0).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or(argv0.clone());
+    // Windows: "dj-track-analyzer", as 1.x's launcher gave it (pip's console-script wrapper drops ".exe" from argv[0])
+    if cfg!(windows) && prog.len() > 4 && prog[prog.len() - 4..].eq_ignore_ascii_case(".exe") {
+        prog.truncate(prog.len() - 4);
+    }
     let args = match text_args(std::env::args_os().skip(1)) {
         Ok(a) => a,
         Err(bad) => {
