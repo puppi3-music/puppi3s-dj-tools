@@ -40,7 +40,7 @@ computers that don't have it installed: the binary and TensorFlow's library use 
 
 | What | By | Licence |
 |---|---|---|
-| [Essentia's models](https://essentia.upf.edu/models/): EffNet-Discogs, MAEST and the style, mood and instrument heads on them | Music Technology Group, Universitat Pompeu Fabra | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): **non-commercial use only** (MTG licenses them for other uses) |
+| [Essentia's models](https://essentia.upf.edu/models/): EffNet-Discogs, MAEST and the style, mood and instrument heads on them, downloaded by Setup (an unchanged copy with Essentia's LICENSE is the [`models-essentia-1` release](https://github.com/puppi3-music/puppi3s-track-analyzer/releases/tag/models-essentia-1); that LICENSE's title says NoDerivatives while it links BY-NC-SA, and the copy is unchanged, so it's allowed either way) | Music Technology Group, Universitat Pompeu Fabra | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): **non-commercial use only** (MTG licenses them for other uses) |
 | [TensorFlow](https://www.tensorflow.org) 2.15.0, which runs those models: on a Mac Google's `tensorflow-macos` package from PyPI, on Linux and Windows Google's own C library build | Google | Apache-2.0 |
 | [Demucs](https://github.com/facebookresearch/demucs) htdemucs weights, exported to ONNX (`dsp/demucs_export.py`) and published with this project's releases (`models-demucs-1`) | Meta Platforms, Inc. (Alexandre Défossez) | MIT |
 

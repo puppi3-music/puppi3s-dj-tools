@@ -54,7 +54,7 @@ run() {
 }
 
 # TF_CHECK_MODELS=<models folder>: its model files copied in first (setup then fetches only TensorFlow), for a run
-# that shouldn't depend on essentia.upf.edu
+# that downloads only TensorFlow (app.yml keeps them between runs)
 if [ -n "${TF_CHECK_MODELS:-}" ]; then
   mkdir -p "$work/a/models"
   for f in "$TF_CHECK_MODELS"/*.pb "$TF_CHECK_MODELS"/*.json; do case "$f" in *maest*) ;; *) cp "$f" "$work/a/models/" ;; esac; done

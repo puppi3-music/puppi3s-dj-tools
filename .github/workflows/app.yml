@@ -64,5 +64,15 @@ jobs:
           name: app-${{ matrix.name }}
           path: target/app-dist/
           if-no-files-found: error
+      # Essentia's model files that `setup --no-maest` fetches, kept between runs (keyed by model_files.rs, whose pins
+      # change with the files): tf-check.sh copies them in (TF_CHECK_MODELS), so only TensorFlow is downloaded. The
+      # models' download itself is what gate-fresh.yml and gate-1x.yml check. A run that fails saves nothing.
+      - uses: actions/cache@v4
+        with:
+          path: .ci-models
+          key: essentia-models-${{ runner.os }}-${{ hashFiles('crates/library/src/model_files.rs') }}
       - name: TensorFlow from its download
-        run: sh scripts/tf-check.sh target/app-dist target/tf-check
+        run: |
+          [ -n "$(ls .ci-models 2>/dev/null)" ] && export TF_CHECK_MODELS=.ci-models
+          sh scripts/tf-check.sh target/app-dist target/tf-check
+          mkdir -p .ci-models && cp target/tf-check/a/models/*.pb target/tf-check/a/models/*.json .ci-models/

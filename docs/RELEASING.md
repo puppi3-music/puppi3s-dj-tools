@@ -89,5 +89,9 @@ Fix the files in a new pull request, merge it, and push the tag again (step 3).
   open (`DEMUCS_URL` and `DEMUCS_SHA256` in `crates/library/src/model_files.rs`). It's a prerelease, so it never
   becomes **Latest** (installs look for updates there). A new export goes up under a new tag (`models-demucs-2`), with
   both constants changed, so installs that point at the old file keep working.
+- **`models-essentia-1`**: Essentia's model files (EffNet, MAEST and the heads), unchanged from essentia.upf.edu,
+  with Essentia's LICENSE; Setup downloads them from here first (`MIRROR_BASE` and `MODEL_SHA256` in
+  `crates/library/src/model_files.rs`). A prerelease, like Demucs'. New or changed model files go up under a new tag
+  (`models-essentia-2`), with both constants changed.
 - **`dsp-v…`**: 1.x's Rust module, which 1.x installs download by themselves. 2.0 doesn't use them, and there are no
   new ones; keep them while anyone may still run 1.x.

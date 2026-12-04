@@ -1,6 +1,7 @@
 //! model_files.py's pure parts (docs/RUST.md stage 13-7): the model tables, which files `download` has to fetch,
-//! and `_fetch`'s curl commands. The download itself (curl subprocesses, urllib) stays Python, except Demucs'
-//! ONNX file (stage 14-3c-3b): pinned to a GitHub release asset and its sha256, fetched by `demucs_fetch`.
+//! and `_fetch`'s curl commands. Unlike 1.x, every model file is pinned by its sha256 and comes from a copy on a
+//! GitHub release first (`MIRROR_BASE`), essentia.upf.edu second; Demucs' ONNX file (stage 14-3c-3b) is a release
+//! asset of its own, fetched by `demucs_fetch`.
 
 use std::path::Path;
 
@@ -46,6 +47,74 @@ pub fn tables() -> [Table; 5] {
         }
     }
     [model, maest, mood, inst, extra]
+}
+
+/// The copy of every file in `tables()` on a GitHub release (unchanged from essentia.upf.edu, with its LICENSE),
+/// which `setup` tries first: essentia.upf.edu is slow or down at times (a down one failed CI's builds on 4 December
+/// 2026). A new set goes up under a new tag (`models-essentia-2`), with `MODEL_SHA256` changed, so installs that point
+/// at the old files keep working (docs/RELEASING.md).
+pub const MIRROR_TAG: &str = "models-essentia-1";
+pub const MIRROR_BASE: &str = "https://github.com/puppi3-music/puppi3s-track-analyzer/releases/download/models-essentia-1";
+
+/// Each file's SHA-256, the same from either source; a download that doesn't match is deleted. Files already in the
+/// models folder aren't checked again (a non-empty file counts, as before).
+pub const MODEL_SHA256: [(&str, &str); 23] = [
+    ("approachability_regression-discogs-effnet-1.json",
+     "39c033e4af6d4f543be420b92e17c8aa3feffe70a88caf2b152d91731320b73f"),
+    ("approachability_regression-discogs-effnet-1.pb",
+     "7ffc208865426fb3aa2842f676b42fc6128282088c9b1d1fd2aba14b17cd121c"),
+    ("discogs-effnet-bs64-1.pb",
+     "3ed9af50d5367c0b9c795b294b00e7599e4943244f4cbd376869f3bfc87721b1"),
+    ("discogs-maest-30s-pw-519l-2.json",
+     "83240aa553ffb491b0ec5a24565eb612553e5f38da5207403c25b890c5b34acd"),
+    ("discogs-maest-30s-pw-519l-2.pb",
+     "92783feb21187443d058b4f16d7a76f47888d43fbdc7a28e8bcc8e024603bd20"),
+    ("engagement_regression-discogs-effnet-1.json",
+     "6dc6f93a5c023f74bcb4ba38297bf9a4fd9e106d2dd1f913b880ed87fcfbd958"),
+    ("engagement_regression-discogs-effnet-1.pb",
+     "43031d40b3a380e1995c8495a108d14ca74f620d924fad9b28df4189c84d20c5"),
+    ("genre_discogs400-discogs-effnet-1.json",
+     "2d367319d9b782ffa10f69abf0e805b3ac4e10899025e5bdbaceda3919b243e0"),
+    ("genre_discogs400-discogs-effnet-1.pb",
+     "3885ba078a35249af94b8e5e4247689afac40deca4401a4bc888daf5a579c01c"),
+    ("mood_aggressive-discogs-effnet-1.json",
+     "81773e95d78db1b93283d73b2d06344d1ff79685b57d9428a40d47fdfcf537b8"),
+    ("mood_aggressive-discogs-effnet-1.pb",
+     "7705284e3a67f23f04d3f2fd75e18a82c0e70db8875b7b6f7061f2432de80858"),
+    ("mood_happy-discogs-effnet-1.json",
+     "ed4601bc396b23367d29cf45aa327366cdfdbd3e2baeb7a3f7893237f1ffd9e6"),
+    ("mood_happy-discogs-effnet-1.pb",
+     "de322aee7f4da29ecbd149c86e7964bd6fabe41ca85698a0be40a39d49e88633"),
+    ("mood_party-discogs-effnet-1.json",
+     "a7f15c6e05db7c3e9226646a87162ebb9cc00aea8bdbbc910aedafa7f4a8fdfb"),
+    ("mood_party-discogs-effnet-1.pb",
+     "bbd773a27002978179dd6fc5ffb75b7c41e6a7e412b5c5254d51a025e5b9373e"),
+    ("mood_relaxed-discogs-effnet-1.json",
+     "86c0fe1c2c6d49bf08537bc2d3a602204feaede011ed119c1fc6c36270f60e6a"),
+    ("mood_relaxed-discogs-effnet-1.pb",
+     "2c5aa6666b58fe80429a2dc677a135e9995922889b5a399af87d1c15f0ebb71d"),
+    ("mood_sad-discogs-effnet-1.json",
+     "7f2c00099ad8255af33e43ab77d1ac2c86a1dd9f46d3e5ea2a9a52246f5033d9"),
+    ("mood_sad-discogs-effnet-1.pb",
+     "4865cba49968b6ec295db3e8af6b4a7bb506b1a646628b9f07ee9910d52df82c"),
+    ("mtg_jamendo_instrument-discogs-effnet-1.json",
+     "7d02204c6451b5615e2968ec6364bbae3b915c886e608f05f00d3a38dc5177c4"),
+    ("mtg_jamendo_instrument-discogs-effnet-1.pb",
+     "2e8c3003c722e098da371b6a1f7ad0ce62fac0dcfc09c7c7997d430941196c2a"),
+    ("voice_instrumental-discogs-effnet-1.json",
+     "43ac2c3b055dfaed20f6232e0f10636c287f1c5a6e5bd02c5585860031964c8f"),
+    ("voice_instrumental-discogs-effnet-1.pb",
+     "c8033548e17c292874265db62e82a051247768d10375a35a769e7bf695f16acf"),
+];
+
+/// The pinned SHA-256 of a file in `tables()`.
+pub fn model_sha256(name: &str) -> Option<&'static str> {
+    MODEL_SHA256.iter().find(|(n, _)| *n == name).map(|(_, h)| *h)
+}
+
+/// Where `setup` fetches a file from, in order: the mirror, then essentia.upf.edu (`url`, from `tables()`).
+pub fn sources(name: &str, url: &str) -> [String; 2] {
+    [format!("{MIRROR_BASE}/{name}"), url.to_string()]
 }
 
 /// `dest.exists() and dest.stat().st_size > 0` (both follow links).
@@ -268,6 +337,26 @@ mod demucs_tests {
         assert!(names("get", &p).is_empty()); // MAEST left out, the rest there: nothing fetched again
         assert!(!names("opt", &p).contains(&mood[0].0));
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Every file `setup` can fetch has a pin and comes from the mirror first, then from essentia.upf.edu under the
+    /// same name; no pin is left over from a file the tables dropped.
+    #[test]
+    fn every_model_file_is_pinned_and_mirrored() {
+        let all: Vec<(String, String)> = tables().into_iter().flatten().collect();
+        assert_eq!(all.len(), MODEL_SHA256.len());
+        for (n, u) in &all {
+            let h = model_sha256(n).unwrap_or_else(|| panic!("no SHA-256 for {n}"));
+            assert!(h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()), "{n}");
+            let [first, second] = sources(n, u);
+            assert_eq!(url_host(&first), "github.com");
+            assert!(first.ends_with(&format!("/releases/download/{MIRROR_TAG}/{n}")));
+            assert_eq!((second.as_str(), url_host(u)), (u.as_str(), "essentia.upf.edu"));
+            assert!(u.ends_with(&format!("/{n}")));
+        }
+        assert_eq!(model_sha256("discogs-maest-30s-pw-519l-2.pb"),
+                   Some("92783feb21187443d058b4f16d7a76f47888d43fbdc7a28e8bcc8e024603bd20"));
+        assert_eq!(model_sha256("gender-discogs-effnet-1.pb"), None);
     }
 
     /// curl's exit codes that mark a host as down for `setup`'s other files, and the host of a URL.

@@ -61,7 +61,8 @@
 <ul>
   <li>Files already downloaded are skipped, so running it again only fetches what's missing.</li>
   <li>The MAEST genre model is a few hundred MB. Without it the genres rely on the other style model alone.</li>
-  <li>When the model site (<code>essentia.upf.edu</code>) can't be reached, it lists each file's address and the folder to put it in. Download them in a browser, move them there, and run <code>setup</code> again to check.</li>
+  <li>Each file comes from a copy on GitHub (the <code>models-essentia-1</code> release), or from <code>essentia.upf.edu</code> when GitHub can't be reached, and is checked by its SHA-256.</li>
+  <li>When neither can be reached, it lists each file's address and the folder to put it in. Download them in a browser, move them there, and run <code>setup</code> again to check.</li>
 </ul>
 <h3>Options</h3>
 <div class="table-wrap"><table>

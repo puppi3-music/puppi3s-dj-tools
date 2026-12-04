@@ -137,6 +137,29 @@ pub(super) fn fetch_or_unreachable(url: &str, dest: &Path) -> Fetched {
     if unreachable { Fetched::Unreachable } else { Fetched::No }
 }
 
+/// One model file from `url` into `folder`, under a temporary name until its SHA-256 matches the pin
+/// (model_files::MODEL_SHA256); a file that doesn't match is deleted, so the next source starts over.
+fn fetch_model(url: &str, folder: &Path, name: &str) -> Fetched {
+    let tmp = folder.join(format!("{name}.download"));
+    let f = fetch_or_unreachable(url, &tmp);
+    if f != Fetched::Yes {
+        return f;
+    }
+    let want = library::model_files::model_sha256(name);
+    match library::model_files::sha256_file(&tmp) {
+        Ok(h) if want.is_none_or(|w| w == h) => {
+            if std::fs::rename(&tmp, folder.join(name)).is_ok() {
+                return Fetched::Yes;
+            }
+        }
+        Ok(h) => host::log(&format!("    the file from {} isn't the expected one (SHA-256 {h}); deleted",
+                                    library::model_files::url_host(url))),
+        Err(_) => {}
+    }
+    let _ = std::fs::remove_file(&tmp);
+    Fetched::No
+}
+
 // ---- setup -------------------------------------------------------------------------------------------------------
 
 /// cli.main's `setup`: analysis.download_models(maest), then check_rules.
@@ -153,42 +176,58 @@ pub(super) fn setup(ns: &Namespace) -> R {
             host::log(&format!("\nCouldn't set up TensorFlow: {e}"));
             return Ok(Done::Code(ExitCode::from(1)));
         }
-        let mut missing: Vec<(String, String)> = vec![];
-        let mut down: HashSet<String> = HashSet::new();  // hosts that couldn't be reached: their other files skipped
+        let mut missing: Vec<String> = vec![];
+        let mut down: HashSet<String> = HashSet::new();  // hosts that couldn't be reached: not tried again
         for (what, name, url) in library::model_files::plan(&folder, maest) {
             if what == "ok" {
                 host::log(&format!("  ok        {name}"));
                 continue;
             }
-            let site = library::model_files::url_host(&url).to_string();
-            if down.contains(&site) {
+            let opt = if what == "get" { "" } else { "optional; " };
+            let srcs = library::model_files::sources(&name, &url);
+            let up: Vec<&String> = srcs.iter().filter(|u| !down.contains(library::model_files::url_host(u))).collect();
+            let mut got = false;
+            if up.is_empty() {
+                let sites: Vec<&str> = srcs.iter().map(|u| library::model_files::url_host(u)).collect();
+                host::log(&format!("  skipped   {name} ({opt}{} can't be reached)", sites.join(" and ")));
                 if what != "get" {
-                    host::log(&format!("  skipped   {name} (optional; {site} can't be reached)"));
                     continue;
                 }
-                host::log(&format!("  skipped   {name} ({site} can't be reached)"));
-            } else {
-                host::log(&format!("  download  {name}"));
-                match fetch_or_unreachable(&url, &folder.join(&name)) {
-                    Fetched::Yes => continue,
+            }
+            for (i, src) in up.iter().enumerate() {
+                let site = library::model_files::url_host(src).to_string();
+                host::log(&match (i, *src == &srcs[0]) {
+                    (0, true) => format!("  download  {name}"),
+                    (0, false) => format!("  download  {name} (from {site})"),
+                    _ => format!("    trying {site}"),
+                });
+                match fetch_model(src, &folder, &name) {
+                    Fetched::Yes => {
+                        got = true;
+                        break;
+                    }
                     Fetched::Unreachable => {
-                        host::log(&format!("    {site} can't be reached; its other files are skipped"));
+                        host::log(&format!("    {site} can't be reached; not tried again for the other files"));
                         down.insert(site);
                     }
                     Fetched::No => {}
                 }
             }
+            if got {
+                continue;
+            }
             if what == "get" {
-                missing.push((name, url));
-            } else {
+                missing.push(srcs[0].clone());
+            } else if !up.is_empty() {
                 host::log(&format!("    (optional model {name} unavailable; it will be skipped)"));
             }
         }
         if !missing.is_empty() {
-            host::log("\nCouldn't reach essentia.upf.edu. Check that this opens in a browser:");
-            host::log("  https://essentia.upf.edu/models/");
-            host::log("If it does, download these files in the browser:");
-            for (_, url) in &missing {
+            host::log("\nCouldn't download the models from GitHub or essentia.upf.edu. Check that this opens in a browser:");
+            host::log(&format!("  https://github.com/puppi3-music/puppi3s-track-analyzer/releases/tag/{}",
+                               library::model_files::MIRROR_TAG));
+            host::log("If it does, download these files in the browser (essentia.upf.edu/models/ has them too):");
+            for url in &missing {
                 host::log(&format!("  {url}"));
             }
             host::log(&format!("and move them into this folder:\n  {}\nthen run `dj-track-analyzer setup` again to check.", ps(&folder)));
@@ -1106,6 +1145,26 @@ mod tests {
         std::fs::create_dir_all(dest.join("in-the-way")).unwrap(); // the rename fails: a folder that isn't empty
         assert!(replace(&dest, b"x", None).is_err());
         assert_eq!(std::fs::read_dir(&t.0).unwrap().count(), 1);
+    }
+
+    /// A model download takes its name only when it matches its pin: a wrong file is deleted with its temporary
+    /// name, nothing left behind; a file with no pin is kept (curl's file:// stands in for the hosts).
+    #[test]
+    fn a_model_download_is_kept_only_when_its_sha256_matches() {
+        let t = Tmp::new("model-pin");
+        let (src, folder) = (t.0.join("src"), t.0.join("models"));
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&folder).unwrap();
+        let p = src.to_string_lossy().replace('\\', "/");  // file:///tmp/x, file:///C:/x
+        let url = |n: &str| format!("file://{}{p}/{n}", if p.starts_with('/') { "" } else { "/" });
+        let pinned = "mood_sad-discogs-effnet-1.json";
+        std::fs::write(src.join(pinned), b"not the model").unwrap();
+        assert!(fetch_model(&url(pinned), &folder, pinned) == Fetched::No);
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
+        std::fs::write(src.join("unpinned.json"), b"{}").unwrap();
+        assert!(fetch_model(&url("unpinned.json"), &folder, "unpinned.json") == Fetched::Yes);
+        assert_eq!(std::fs::read(folder.join("unpinned.json")).unwrap(), b"{}");
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
     }
 
     #[test]

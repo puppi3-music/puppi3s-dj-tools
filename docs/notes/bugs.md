@@ -463,6 +463,12 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   timeout but no stall limit, so a server that connected and then sent nothing (essentia.upf.edu, seen 2026-12-03)
   left "Download the models" waiting forever. curl now drops a transfer slower than 1 KB/s for 30 s and its retries
   resume the `.part`. Test: model_files.rs `curl_drops_a_stalled_download`; check_smalls.py's Python side adds the flags.
+- **Setup hung on essentia.upf.edu alone and kept any file it fetched (fixed 2026-12-04, Rust only)**: a down host
+  failed every new install's Setup and CI's Linux build (run 47426634170, twice), and nothing checked the model files'
+  bytes. They're mirrored unchanged on the `models-essentia-1` release, tried first, essentia.upf.edu second; each
+  download lands under `<name>.download` and takes its name only when it matches `MODEL_SHA256`, else it's deleted
+  and the next source tried. Changed model files go up under a new tag with new pins, never over the old ones.
+  Test: model_files.rs `every_model_file_is_pinned_and_mirrored`.
 - **The mix check failed on a collection.db with no tracks table when it had nothing to look up (Rust only)**:
   `mixes::library` / `library_at` prepared `SELECT … FROM tracks` before the loop over the paths, so a played list
   with no paths (or an empty collection.db file) raised "no such table: tracks", where Python's query per path never
