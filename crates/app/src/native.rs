@@ -2202,7 +2202,7 @@ fn scan_cmd(ns: &Namespace, note: &dyn Fn()) -> R {
         let native_db = db_path().to_string_lossy().to_string();
         let platform = library::collection::sys_platform().to_string();
         let o = library::scanloop::ScanOpts {
-            roots: &folders, workers, rescan: truthy(ns, "rescan"), tag_fields: &fields, use_traktor, exclude: &exclude,
+            roots: &folders, workers, rescan: truthy(ns, "rescan"), tag_fields: &fields, use_traktor, forget_unlisted: true, exclude: &exclude,
             include_recordings: truthy(ns, "include_recordings"), exts: &exts, native_db: &native_db, color_names: &names,
             platform: &platform, cpu_count: std::thread::available_parallelism().ok().map(|n| n.get() as i64),
         };

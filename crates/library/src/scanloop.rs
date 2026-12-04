@@ -109,8 +109,9 @@ pub enum Next {
 /// The Python parts of a scan.
 pub trait ScanHooks {
     fn log(&mut self, m: &str) -> Result<()>;
-    /// library.all_collection_tracks: (apps, files on disk as str, listed but missing).
-    fn dj_tracks(&mut self) -> Result<(Vec<String>, Vec<String>, i64)>;
+    /// library.dj_app_tracks: (apps, files on disk as str, listed but missing, the apps that are here but couldn't be
+    /// read: while one is, which tracks it holds isn't known).
+    fn dj_tracks(&mut self) -> Result<(Vec<String>, Vec<String>, i64, Vec<String>)>;
     /// traktor.recording_dirs.
     fn recording_dirs(&mut self) -> Result<Vec<String>>;
     /// load_traktor_info: its (path, bpm, camelot) and whether every entry crossed (if not, `store_py` stores it).
@@ -155,6 +156,10 @@ pub struct ScanOpts<'a> {
     pub rescan: bool,
     pub tag_fields: &'a [String],
     pub use_traktor: bool,
+    /// With `use_traktor`: the DJ apps are the source of truth, so a track in none of them and under none of `roots`
+    /// is forgotten, its file still there (taken out of Traktor or Rekordbox). Off for colors apply's folderless scan,
+    /// where every track from your folders would go.
+    pub forget_unlisted: bool,
     pub exclude: &'a [String],
     pub include_recordings: bool,
     pub exts: &'a [String],
@@ -200,14 +205,16 @@ pub fn scan(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &Scan
     for root in &not_found {
         h.log(&format!("Skipping {root}: not found"))?;
     }
+    let mut listed: Option<(Vec<String>, Vec<String>)> = None; // the DJ apps' files and the apps that couldn't be read
     if o.use_traktor {
-        let (apps, tk_files, tk_missing) = h.dj_tracks()?;
+        let (apps, tk_files, tk_missing, unread) = h.dj_tracks()?;
         let mut m = format!("DJ apps ({}): {} tracks found on disk", apps.join("; "), tk_files.len());
         if tk_missing != 0 {
             m += &format!(", {tk_missing} listed but missing (moved or on a disconnected drive)");
         }
         h.log(&m)?;
-        files = c::path_union(files, tk_files, WIN)?;
+        files = c::path_union(files, tk_files.clone(), WIN)?;
+        listed = Some((tk_files, unread));
     }
     let mut conflict = Vec::new();
     for f in &files {
@@ -279,9 +286,26 @@ pub fn scan(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &Scan
             gone.push(p.clone());
         }
     }
+    // tracks taken out of every DJ app (the file still there) and not under a scanned folder: nothing lists them now.
+    // A file that's missing is left to the rule above (an unplugged drive's tracks are kept).
+    if let Some((tk_files, unread)) = listed.filter(|_| o.forget_unlisted) {
+        if !unread.is_empty() {
+            h.log(&format!("Keeping tracks that are in none of your DJ apps this time: {} couldn't be read",
+                           unread.join(", ")))?;
+        } else {
+            let listed: HashSet<String> = tk_files.iter().map(|f| crate::text::nfc(f)).collect();
+            let before: HashSet<String> = gone.iter().cloned().collect();
+            for p in &all {
+                if !present.contains(p) && !before.contains(p) && !roots_abs.iter().any(|r| under(p, r, WIN))
+                    && !listed.contains(&crate::text::nfc(p)) && std::path::Path::new(p).exists() {
+                    gone.push(p.clone());
+                }
+            }
+        }
+    }
     if !gone.is_empty() {
         delete_paths(sql, &gone)?;
-        h.log(&format!("Removed {} entries for files that no longer exist", gone.len()))?;
+        h.log(&format!("Removed {} entries for files that no longer exist or are no longer in your DJ apps", gone.len()))?;
     }
     h.log(&format!("{} audio files found, {} already scanned, {} to analyze", files.len(), files.len() - todo.len(),
                    todo.len()))?;

@@ -50,7 +50,7 @@ pub(super) fn run(ns: &Namespace, nml: Option<&str>, note: &dyn Fn()) -> R {
     let Ok(rec) = rec else { return bad_value() };
     // a build without the models can't analyse: what the scan would have to is said before anything is written
     #[cfg(not(feature = "tf"))]
-    if let Ok((_, files, _)) = &dj
+    if let Ok((_, files, _, _)) = &dj
         && scanloop::todo_count(&mut con, files, &rec, false).or_else(|_| bad_value())? > 0
     {
         return not_built("TensorFlow");
@@ -72,7 +72,9 @@ pub(super) fn run(ns: &Namespace, nml: Option<&str>, note: &dyn Fn()) -> R {
         let native_db = db_path().to_string_lossy().to_string();
         let platform = library::collection::sys_platform().to_string();
         let o = ScanOpts {
-            roots: &[], workers, rescan: false, tag_fields: &[], use_traktor: true, exclude: &[],
+            roots: &[], workers, rescan: false, tag_fields: &[], use_traktor: true,
+            forget_unlisted: false, // no folders given here: tracks from your folders stay
+            exclude: &[],
             include_recordings: false, exts: &exts, native_db: &native_db, color_names: &names, platform: &platform,
             cpu_count: std::thread::available_parallelism().ok().map(|n| n.get() as i64),
         };

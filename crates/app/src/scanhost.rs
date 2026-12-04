@@ -9,7 +9,7 @@ use library::scanloop::{self, Next, ScanHooks};
 use std::collections::HashSet;
 
 /// library.all_collection_tracks' answer: (apps, files on disk, listed but missing).
-pub(super) type DjTracks = (Vec<String>, Vec<String>, i64);
+pub(super) type DjTracks = (Vec<String>, Vec<String>, i64, Vec<String>);
 /// load_traktor_info's (path, BPM, Camelot).
 pub(super) type TkInfo = Vec<(String, Value, Value)>;
 
@@ -387,8 +387,20 @@ pub(super) fn kept<T>(r: Result<T, Error>) -> Result<Result<T, Error>, Error> {
     }
 }
 
-/// library.all_collection_tracks(nml): Traktor's tracks and Rekordbox's; the chosen app's SystemExit raised (kept for
-/// the hook), the other one left out with a line ("Scan: <app> left out (...)").
+/// What library.dj_app_tracks catches for the app that isn't the chosen one (SystemExit, OSError, ValueError), as
+/// str(err) says it; any other error passes through.
+fn left_out_why(e: &Error) -> Option<String> {
+    match e {
+        Error::Py(m) => ["SystemExit: ", "ValueError: ", "OSError: "].iter().find_map(|p| m.strip_prefix(p)).map(str::to_string),
+        Error::Io(e) => Some(crate::fail::os_text(e)),
+        _ => None,
+    }
+}
+
+/// library.dj_app_tracks(nml): Traktor's tracks and Rekordbox's, and the apps that are here (given, chosen in Setup or
+/// found) but couldn't be read (their tracks unknown, so scan forgets nothing for not being listed); the chosen app's
+/// SystemExit raised (kept for the hook), the other one left out with a line ("Scan: <app> left out (...)"). A
+/// Rekordbox found but unreadable is left out too, as in Python (it failed the whole scan before 2.0's 15-10).
 pub(super) fn dj_tracks(nml: Option<&str>) -> Result<(Result<DjTracks, Error>, Option<String>), Error> {
     let rb_chosen = tk::app()? == "rekordbox";
     let exts: Vec<String> = crate::media::AUDIO_EXTS.iter().map(|s| s.to_string()).collect();
@@ -396,11 +408,10 @@ pub(super) fn dj_tracks(nml: Option<&str>) -> Result<(Result<DjTracks, Error>, O
     let mut all: HashSet<String> = HashSet::new();
     let mut missing = 0i64;
     let mut left_out = None;
-    let tk = match kept(tk::find_collection(nml))? {
-        Ok(p) => kept(library::traktor::collection_tracks(&p, &exts))?.map(|v| (p, v)),
-        Err(e) => Err(e),
-    };
-    match tk {
+    let mut unread = vec![];
+    let found = tk::find_collection(nml);
+    let tk_found = found.is_ok();
+    match found.and_then(|p| library::traktor::collection_tracks(&p, &exts).map(|v| (p, v))) {
         Ok((path, (files, m))) => {
             apps.push(format!("Traktor {}", path.display()));
             for f in &files {
@@ -408,11 +419,19 @@ pub(super) fn dj_tracks(nml: Option<&str>) -> Result<(Result<DjTracks, Error>, O
             }
             missing += m as i64;
         }
-        Err(e) if !rb_chosen => return Ok((Err(e), None)),
-        Err(e) => left_out = Some(format!("Scan: Traktor left out ({})", system_exit(&e).unwrap_or_default())),
+        Err(e) if !rb_chosen => return if system_exit(&e).is_some() { Ok((Err(e), None)) } else { Err(e) },
+        Err(e) => {
+            let Some(why) = left_out_why(&e) else { return Err(e) };
+            left_out = Some(format!("Scan: Traktor left out ({why})"));
+            // traktor's _here: the collection given, chosen in Setup, or found (only its reading failed)
+            if tk_found || nml.is_some_and(|s| !s.is_empty())
+                || matches!(library::find::chosen_collection(&tk::settings()), Ok(Some(_))) {
+                unread.push("Traktor".to_string());
+            }
+        }
     }
-    match rb_source(None)? {
-        Ok(src) => {
+    match rb_source(None) {
+        Ok(Ok(src)) => {
             apps.push(format!("Rekordbox {}", src.path.display()));
             let smp = rbsync::sampler()?;
             let live: HashSet<&str> = src.live.iter().map(|l| l.0.as_str()).collect();
@@ -426,10 +445,23 @@ pub(super) fn dj_tracks(nml: Option<&str>) -> Result<(Result<DjTracks, Error>, O
                 missing += (!live.contains(id.as_str()) && rb_val(t, "path").truthy()) as i64;
             }
         }
-        Err(m) if rb_chosen => return Ok((Err(Error::Py(format!("SystemExit: {m}"))), left_out)),
-        Err(m) => left_out = Some(format!("Scan: Rekordbox left out ({m})")),
+        Ok(Err(m)) if rb_chosen => return Ok((Err(Error::Py(format!("SystemExit: {m}"))), left_out)),
+        Err(e) if rb_chosen => return Err(e),
+        Ok(Err(m)) => {
+            // not found: here only when chosen in Setup (and gone from there)
+            left_out = Some(format!("Scan: Rekordbox left out ({m})"));
+            if matches!(library::find::chosen_database(&tk::settings()), Ok(Some(_))) {
+                unread.push("Rekordbox".to_string());
+            }
+        }
+        Err(e) => {
+            // found, but its master.db couldn't be read
+            let Some(why) = left_out_why(&e) else { return Err(e) };
+            left_out = Some(format!("Scan: Rekordbox left out ({why})"));
+            unread.push("Rekordbox".to_string());
+        }
     }
-    Ok((Ok((apps, all.into_iter().collect(), missing)), left_out))
+    Ok((Ok((apps, all.into_iter().collect(), missing, unread)), left_out))
 }
 
 /// load_traktor_info(nml): the chosen app's BPM (folded) and key per path (library.track_info: Traktor's, or

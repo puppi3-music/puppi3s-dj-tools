@@ -182,6 +182,45 @@ fn switch_back_after_the_collection_moved() {
     assert!(!lib.data.join("tempo-loaded.json").exists());
 }
 
+/// Traktor and Rekordbox are the source of truth: a track taken out of them goes, though its file is still there,
+/// unless it's under a folder being scanned or an app that's here couldn't be read (1.5.0's #89,
+/// test_track_taken_out_of_traktor_is_forgotten; its `colors apply` leg needs a trained colour model, so it isn't run).
+#[test]
+fn track_taken_out_of_traktor_is_forgotten() {
+    let lib = library();
+    let nml = lib.nml.to_str().unwrap();
+    let traktor_scan = || lib.cli(&["scan", "--traktor", "--workers", "1", "--nml", nml]);
+    traktor_scan();
+    let taken_out = lib.files[0].to_str().unwrap().to_string();
+    assert!(scanned(&lib).contains(&taken_out));
+    let mut kept = lib.files[1..].to_vec();
+    kept.push(lib.recording.clone());
+    std::fs::write(&lib.nml, collection_nml(&kept, &lib.files[1..2])).unwrap();
+    lib.cli(&["scan", lib.music.to_str().unwrap(), "--traktor", "--workers", "1", "--nml", nml]);
+    assert!(scanned(&lib).contains(&taken_out)); // under the scanned folder: still a track of yours
+
+    // Rekordbox chosen in Setup but its master.db can't be read: it may hold the track
+    let db = lib.tmp.0.join("rekordbox").join("master.db");
+    std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+    std::fs::write(&db, b"not a database").unwrap();
+    let settings = lib.data.join("settings.json");
+    std::fs::create_dir_all(&lib.data).unwrap();
+    library::find::choose_database(&settings, Some(db.to_str().unwrap())).unwrap();
+    let out = traktor_scan();
+    assert!(out.err.contains("Scan: Rekordbox left out (Couldn't read Rekordbox's database"), "{}", out.err);
+    assert!(out.err.contains("Keeping tracks that are in none of your DJ apps this time: Rekordbox couldn't be read"),
+            "{}", out.err);
+    assert!(scanned(&lib).contains(&taken_out));
+
+    library::find::choose_database(&settings, None).unwrap();
+    let out = traktor_scan();
+    assert!(out.err.contains("Removed 1 entries for files that no longer exist or are no longer in your DJ apps"),
+            "{}", out.err);
+    let left = scanned(&lib);
+    assert!(!left.contains(&taken_out) && lib.files[0].exists());
+    assert!(paths(&lib.files[1..]).is_subset(&left));
+}
+
 /// A track on a drive that isn't plugged in stays in the scan; one whose drive is there but the file isn't goes.
 #[cfg(windows)]
 #[test]
