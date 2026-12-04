@@ -1212,9 +1212,10 @@ mod tests {
     #[test]
     fn log_lines_meters_marks_and_progress_as_jobs_py() {
         // a meter (only shown as `live`, its last value ending in "\r\n"); the mark after a meter without a newline;
-        // jobs._read_err gives the same on these chunks
-        let j = read(&[b"ready\n10%\r50%\r100%\r\n", b"  [3/17  ~2m left]  scanning   a  b\n[ 25.1s] measuring loudness\n",
-                       b"75%\r\x1eTRACK-ANALYZER-ERROR \"No such file\"\nlast"]);
+        // jobs._read_err gives the same on these chunks. Mac and Linux's reading: on Windows "\r\n" is a plain line
+        // end, so the meter's last value stays (log_lines_with_windows_line_ends)
+        let j = read_as(&[b"ready\n10%\r50%\r100%\r\n", b"  [3/17  ~2m left]  scanning   a  b\n[ 25.1s] measuring loudness\n",
+                          b"75%\r\x1eTRACK-ANALYZER-ERROR \"No such file\"\nlast"], false);
         assert_eq!(j.lines, ["ready", "  [3/17  ~2m left]  scanning   a  b", "[ 25.1s] measuring loudness", "last"]);
         assert_eq!(j.error, s("No such file"));
         assert_eq!(j.stage.as_deref(), Some("measuring loudness"));
