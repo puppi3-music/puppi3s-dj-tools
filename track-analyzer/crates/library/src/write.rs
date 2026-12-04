@@ -238,9 +238,10 @@ pub fn copy2(src: &Path, dst: &Path) -> Result<()> {
     Ok(())
 }
 
-/// `write_text(s, encoding="utf-8")`: text mode, so "\r\n" on Windows.
+/// `write_text(s, encoding="utf-8")`, with its line ends as they are: Python's text mode made them "\r\n" on Windows,
+/// where Traktor writes "\n" (docs/WINDOWS.md "Line endings"), so every write changed every line of the collection.
 fn write_text(p: &Path, s: &str) -> Result<()> {
-    if cfg!(windows) { std::fs::write(p, s.replace('\n', "\r\n"))? } else { std::fs::write(p, s)? }
+    std::fs::write(p, s)?;
     Ok(())
 }
 

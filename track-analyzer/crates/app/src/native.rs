@@ -2200,7 +2200,7 @@ fn scan_cmd(ns: &Namespace, note: &dyn Fn()) -> R {
     written(|| {
         let names: Vec<String> = COLOR_NAMES.iter().map(|s| s.to_string()).collect();
         let native_db = db_path().to_string_lossy().to_string();
-        let platform = std::env::consts::OS.replace("macos", "darwin");
+        let platform = library::collection::sys_platform().to_string();
         let o = library::scanloop::ScanOpts {
             roots: &folders, workers, rescan: truthy(ns, "rescan"), tag_fields: &fields, use_traktor, exclude: &exclude,
             include_recordings: truthy(ns, "include_recordings"), exts: &exts, native_db: &native_db, color_names: &names,

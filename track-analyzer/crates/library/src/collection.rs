@@ -118,6 +118,12 @@ pub fn win_missing_for_good(path: &str, isdir: impl Fn(&str) -> bool) -> bool {
     drive.is_empty() || isdir(&format!("{drive}\\"))
 }
 
+/// Python's `sys.platform` on this OS: "win32", "darwin" or "linux" (Rust's own name for Windows is "windows", which
+/// the "win32" checks never matched, so a scan on Windows dropped the tracks of an unplugged drive).
+pub fn sys_platform() -> &'static str {
+    if cfg!(windows) { "win32" } else if cfg!(target_os = "macos") { "darwin" } else { "linux" }
+}
+
 /// _missing_for_good. `platform`: sys.platform.
 pub fn missing_for_good(path: &str, platform: &str) -> Result<bool> {
     if path.contains('\0') {

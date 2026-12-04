@@ -70,7 +70,7 @@ pub(super) fn run(ns: &Namespace, nml: Option<&str>, note: &dyn Fn()) -> R {
         let names: Vec<String> = COLOR_NAMES.iter().map(|s| s.to_string()).collect();
         let exts: Vec<String> = { let mut e: Vec<String> = crate::media::AUDIO_EXTS.iter().map(|s| s.to_string()).collect(); e.sort(); e };
         let native_db = db_path().to_string_lossy().to_string();
-        let platform = std::env::consts::OS.replace("macos", "darwin");
+        let platform = library::collection::sys_platform().to_string();
         let o = ScanOpts {
             roots: &[], workers, rescan: false, tag_fields: &[], use_traktor: true, exclude: &[],
             include_recordings: false, exts: &exts, native_db: &native_db, color_names: &names, platform: &platform,

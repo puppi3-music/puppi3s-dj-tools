@@ -92,7 +92,7 @@ fn cli_answers_are_pythons() {
             }
         }
         let columns = match field(case, "columns") { Json::Int(n) => *n, j => panic!("columns {j:?}") };
-        c.env("COLUMNS", columns.to_string()).env("TRACK_ANALYZER_HOME", home).env("HOME", &user);
+        c.env("COLUMNS", columns.to_string()).env("TRACK_ANALYZER_HOME", home).env("HOME", &user).env("USERPROFILE", &user);
         if text(field(case, "mode")) == "parse" {
             c.env("DJTA_PARSE_ONLY", "1");
         }

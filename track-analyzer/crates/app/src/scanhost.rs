@@ -102,7 +102,7 @@ impl ScanHooks for Hooks {
 
     /// analysis.prune_cache(_missing_for_good, sync_conflict), committed
     fn prune(&mut self) -> Result<i64, Error> {
-        let platform = std::env::consts::OS.replace("macos", "darwin");
+        let platform = library::collection::sys_platform().to_string();
         let mut gone = |p: &str| library::collection::missing_for_good(p, &platform).map_err(|e| format!("{e:?}").into());
         let mut conflict = |p: &str| library::collection::sync_conflict(p, cfg!(windows)).map_err(|e| format!("{e:?}").into());
         if self.cache.is_none() {

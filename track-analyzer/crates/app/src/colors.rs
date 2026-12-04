@@ -158,7 +158,7 @@ impl Cache {
     /// analysis.prune_cache(collection._missing_for_good, collection.sync_conflict) on this cache, committed: the
     /// rows dropped. The connection is closed after it (workers write to the cache next).
     pub(super) fn prune(&mut self) -> Result<usize, Error> {
-        let platform = std::env::consts::OS.replace("macos", "darwin");
+        let platform = library::collection::sys_platform().to_string();
         let mut gone = |p: &str| library::collection::missing_for_good(p, &platform).map_err(|e| format!("{e:?}").into());
         let mut conflict = |p: &str| library::collection::sync_conflict(p, cfg!(windows)).map_err(|e| format!("{e:?}").into());
         let v = self.version.clone();
@@ -858,7 +858,7 @@ pub(super) fn refresh_view(bpm: f64, bs: &Bundles) -> Result<(), Error> {
         .filter_map(|r| if let Value::Text(p) = &r[0] { Some(p.clone()) } else { None }).collect();
     let mut gone = vec![];
     for p in &all {
-        if library::collection::missing_for_good(p, std::env::consts::OS.replace("macos", "darwin").as_str())? {
+        if library::collection::missing_for_good(p, library::collection::sys_platform())? {
             gone.push(p.clone());
         }
     }
