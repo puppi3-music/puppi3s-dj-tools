@@ -3330,8 +3330,20 @@ Agreed 2026-12-01; details settled when the stage starts.
     wrote "\r\n"); webjobs' meter reads "\r\n" as Mac and Linux do. app-build.sh: the cached `include/` emptied
     first; `suite` runs every test file with `--no-fail-fast`; on Windows link.exe drops LNK4099 and LNK4199, 16,000
     of the log's 18,000 lines (19, with nets' and the tests' other warnings). Runs: 47267092336 (Windows, 55b1b24)
-    green; 47337469504 (all three, 55b1b24): Ubuntu and Windows green, macOS failed only page_doing's timing.
+    green; 47337469504 (all three, 55b1b24): Ubuntu and Windows green, macOS failed only page_doing's timing;
+    47341459442 (all three, 0e711cf) green in 38 minutes (Windows built cold after 19's RUSTFLAGS). app.yml
+    47341448982 (0e711cf) green on all three; the Windows build without a warning.
   - **setup (20):** a host that can't be reached (curl's 6 or 7, or 28 with nothing new in the `.part`) is tried
     once; its other files are skipped into the "download these in the browser" list. A down essentia.upf.edu held
     app.yml's macOS TensorFlow step for 50 minutes: about 3 minutes of retries for each of 17 files.
     README's Linux minimum is glibc 2.38 (Ubuntu 24.04, Debian 13, Fedora 39), for ort.
+  - **Workers and memory (22):** the Docker test (`docker compose run --rm test`, 0e711cf, on this Mac: a 16 GB
+    VM, 10 cores) lost one track a scan: "RuntimeError: the worker process stopped", a different track each run.
+    The kernel's out-of-memory killer ended a worker: each scan worker peaks near 3.9 GB (the models), and the CPU
+    rule's 4 workers reached 15.6 GB (cgroup `memory.peak`, `oom_kill 1`); with `--workers 1`, 4.6 GB and no
+    error. CI's docker.yml passed, its runners giving fewer workers. library's `memory::fit_workers` caps the
+    default count of the pools that load the models (scan, deep, tempo) at the memory ÷ 4 GiB, one at least:
+    Linux's MemAvailable (and a cgroup v2 limit), macOS's whole memory (it compresses and swaps rather than kill),
+    Windows' free physical memory. `--workers` given stays as given. A worker ended by SIGKILL now says "(the
+    system ended it, most likely for lack of memory)", another signal "(signal N)". Docker test again (0e711cf
+    with step 22): all passed in 5 minutes, every fixture's BPM and key as made.

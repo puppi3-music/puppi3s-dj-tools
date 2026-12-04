@@ -175,7 +175,7 @@ pub(super) fn scan(ns: &Namespace, bpm: f64, say: &dyn Fn()) -> Result<Json, Err
     let t0 = std::time::Instant::now();
     let (mut done, mut errors) = (0i64, 0i64);
     if !todo.is_empty() {
-        let w = workers_arg.unwrap_or_else(|| pool_workers() as i64).min(todo.len() as i64).max(1) as usize;
+        let w = workers_arg.unwrap_or_else(|| library::memory::fit_workers(pool_workers()) as i64).min(todo.len() as i64).max(1) as usize;
         host::log(&format!("Using {w} worker{}. Ctrl-C stops safely; run the same command to resume.\n", if w > 1 { "s" } else { "" }));
         // Longest first: a long track started last would leave the other workers idle at the end
         let dur = |p: &String| by.get(p).and_then(|&i| vnum(&nr.at(i, "duration_sec")).ok().flatten()).filter(|d| *d != 0.0).unwrap_or(0.0);

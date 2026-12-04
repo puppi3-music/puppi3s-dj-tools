@@ -113,6 +113,34 @@ fn job(kind: &str, j: &Json) -> Json {
     }
 }
 
+/// Why a worker whose output ended stopped, for its job's error: " (the system ended it, most likely for lack of
+/// memory)" when SIGKILL ended it (Linux's out-of-memory killer: the Docker test lost a track so, stage 15-9 step 22),
+/// " (signal N)" for another signal, nothing otherwise. Waits up to 2 s for the process to be gone.
+fn why_stopped(child: &mut Child) -> String {
+    let mut status = None;
+    for _ in 0..40 {
+        match child.try_wait() {
+            Ok(Some(s)) => {
+                status = Some(s);
+                break;
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+            Err(_) => break,
+        }
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        match status.and_then(|s| s.signal()) {
+            Some(9) => return " (the system ended it, most likely for lack of memory)".into(),
+            Some(n) => return format!(" (signal {n})"),
+            None => {}
+        }
+    }
+    let _ = status;
+    String::new()
+}
+
 /// What a job whose worker died gives (Python's pool would have hung or raised: the run goes on).
 fn failed(_kind: &str, j: &Json, err: &str) -> Json {
     let path = match j {
@@ -238,7 +266,7 @@ pub fn imap_unordered<E>(kind: &str, jobs: &[Json], workers: usize, mut each: im
             },
             None => match ws[i].job.take() {
                 // the worker died with a job: that job fails, the others go on
-                Some(k) => failed(kind, &jobs[k], "RuntimeError: the worker process stopped"),
+                Some(k) => failed(kind, &jobs[k], &format!("RuntimeError: the worker process stopped{}", why_stopped(&mut ws[i].child))),
                 None => continue,
             },
         };

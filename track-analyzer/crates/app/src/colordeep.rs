@@ -29,7 +29,7 @@ pub(super) fn extract_deep(paths: &[String], workers: Option<i64>, cache: &mut C
 #[cfg(feature = "tf")]
 fn pass(todo: &[String], workers: Option<i64>) -> Result<(), Error> {
     let n = todo.len();
-    let w = workers.unwrap_or_else(|| super::analyze::pool_workers() as i64).min(n as i64).max(1) as usize;
+    let w = workers.unwrap_or_else(|| library::memory::fit_workers(super::analyze::pool_workers()) as i64).min(n as i64).max(1) as usize;
     host::log(&format!("Deep listening pass: {n} tracks, {w} workers. Runs once; Ctrl-C is safe, re-run to continue."));
     crate::workers::STOP.store(false, std::sync::atomic::Ordering::SeqCst);
     crate::workers::catch_ctrl_c();

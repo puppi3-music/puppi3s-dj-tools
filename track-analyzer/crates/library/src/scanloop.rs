@@ -303,7 +303,8 @@ pub fn scan(sql: &mut dyn Sql, cx: &mut Ctx<'_>, h: &mut dyn ScanHooks, o: &Scan
         return summary(sql, h, o);
     }
     let cpus = o.cpu_count.unwrap_or(4);
-    let workers = o.workers.unwrap_or_else(|| 1.max(5.min(cpus.div_euclid(2))));
+    // no more than the memory holds (memory.rs): a worker the system kills for memory loses its track
+    let workers = o.workers.unwrap_or_else(|| crate::memory::fit_workers(1.max(5.min(cpus.div_euclid(2))) as usize) as i64);
     let workers = 1.max(workers.min(todo.len() as i64)) as usize;
     h.log(&format!("Using {workers} worker{}. Ctrl-C stops safely; run the same command to resume.\n",
                    if workers > 1 { "s" } else { "" }))?;
