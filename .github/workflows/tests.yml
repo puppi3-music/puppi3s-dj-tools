@@ -29,8 +29,8 @@ jobs:
         os: ${{ fromJSON(inputs.os || '["windows-latest", "ubuntu-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-    # Cargo.toml's release-test profile (scripts/app-build.sh): release's optimisation on every core (16 codegen units,
-    # no LTO). app.yml and release.yml build the shipped binary with release.
+    # Cargo.toml's release-test profile (scripts/app-build.sh): release (every core: 16 codegen units, no LTO) with
+    # incremental builds. release.yml ships release.
     env:
       APP_PROFILE: release-test
     steps:

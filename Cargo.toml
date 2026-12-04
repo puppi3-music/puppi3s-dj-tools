@@ -7,16 +7,16 @@ members = ["dsp", "crates/audio", "crates/nets", "crates/features", "crates/stor
 default-members = ["dsp", "crates/features", "crates/store", "crates/analysis", "crates/tags", "crates/ml", "crates/library", "crates/demucs", "crates/app"]
 resolver = "3"
 
+# The shipped build, on every core: 16 codegen units and no LTO. One unit with whole-program LTO compiled the app
+# crate and linked each binary on one core, for no gain: a scan of 24 tracks took the same time (CPU 748.5 s with
+# LTO, 751.4 s without, 3 runs each), every column of every track the same; the binary 46 MB instead of 38 (2026-12-04).
 [profile.release]
 opt-level = 3
-codegen-units = 1
-lto = true
-
-# Test runs (tests.yml through scripts/app-build.sh's APP_PROFILE; locally cargo test --profile release-test):
-# release's optimisation without its one codegen unit and whole-program LTO, which compile the app crate and link
-# each test binary on one core. Ship from release (app.yml, release.yml).
-[profile.release-test]
-inherits = "release"
 codegen-units = 16
 lto = "off"
+
+# CI's and local test runs (scripts/app-build.sh's APP_PROFILE; locally cargo test --profile release-test): release
+# with incremental builds, which a shipped build leaves out (fewer, reproducible units).
+[profile.release-test]
+inherits = "release"
 incremental = true

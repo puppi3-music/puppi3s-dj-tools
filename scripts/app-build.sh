@@ -16,8 +16,8 @@
 #                                    every other crate's (crates/nets' need TRACK_ANALYZER_TENSORFLOW: setup's download)
 #   sh scripts/app-build.sh avlibs   only download and unpack PyAV's libraries; print their folder
 # APP_PROFILE=<Cargo profile> builds and tests with that profile, into target/<profile>/ (release when unset: what
-# app.yml and release.yml ship). tests.yml sets release-test (Cargo.toml: release's optimisation without its one
-# codegen unit and LTO, so the build uses every core); target/app-dist/ then holds that build.
+# release.yml ships). CI sets release-test (Cargo.toml: release with incremental builds; both use every core:
+# 16 codegen units, no LTO); target/app-dist/ then holds that build.
 # macOS: hands over to scripts/dsp-rust-mac.sh app. Windows: run from Git Bash inside an MSVC developer environment
 # (dumpbin and lib make the import libraries the wheels don't ship; VCToolsRedistDir names the runtime's folder).
 set -eu

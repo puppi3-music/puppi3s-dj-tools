@@ -21,7 +21,7 @@ COPY crates ./crates
 COPY resources ./resources
 COPY scripts/app-build.sh ./scripts/
 # target/ and Cargo's downloads kept between builds on this machine (not on CI, where every build starts clean).
-# Cargo.toml's release-test profile, as CI's tests build: release's optimisation on every core (no LTO)
+# Cargo.toml's release-test profile, as CI's tests build: release with incremental builds
 ARG APP_PROFILE=release-test
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/src/target \
     APP_PROFILE="$APP_PROFILE" sh scripts/app-build.sh && cp -a target/app-dist /dist

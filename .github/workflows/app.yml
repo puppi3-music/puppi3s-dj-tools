@@ -36,8 +36,8 @@ jobs:
           - { os: windows-latest, name: windows-x86_64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-    # Cargo.toml's release-test profile (release's optimisation on every core, no LTO), except when release.yml asks
-    # for release: the binaries it ships
+    # Cargo.toml's release-test profile (release with incremental builds), except when release.yml asks for release
+    # (no incremental builds): the binaries it ships
     env:
       APP_PROFILE: ${{ inputs.profile || 'release-test' }}
     defaults:
