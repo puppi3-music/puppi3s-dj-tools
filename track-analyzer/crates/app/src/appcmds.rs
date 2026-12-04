@@ -83,17 +83,36 @@ fn finish(r: R) -> R {
 
 /// model_files._fetch(url, dest): curl, then curl over IPv4, resuming a `.part` (see the module's note on urllib).
 pub(super) fn fetch(url: &str, dest: &Path) -> bool {
+    fetch_or_unreachable(url, dest) == Fetched::Yes
+}
+
+#[derive(PartialEq)]
+pub(super) enum Fetched {
+    Yes,
+    No,
+    /// Every try failed to reach the host (model_files::curl_unreachable).
+    Unreachable,
+}
+
+/// `fetch`, telling a host that can't be reached apart from other failures.
+pub(super) fn fetch_or_unreachable(url: &str, dest: &Path) -> Fetched {
     let tmp = dest.with_file_name(format!("{}.part", dest.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())));
-    let Some(curl) = wj::which(if cfg!(windows) { "curl.exe" } else { "curl" }) else { return false };
+    let Some(curl) = wj::which(if cfg!(windows) { "curl.exe" } else { "curl" }) else { return Fetched::No };
+    let part_len = || tmp.metadata().map_or(0, |m| m.len());
+    let mut unreachable = true;
     for cmd in library::model_files::curl_attempts(&ps(&curl), &ps(&tmp), url) {
         let label = if cmd.iter().any(|a| a == "-4") { "curl -4" } else { "curl" };
-        let ok = std::process::Command::new(&cmd[0]).args(&cmd[1..]).status().is_ok_and(|st| st.success());
-        if ok && tmp.metadata().is_ok_and(|m| m.len() > 0) && std::fs::rename(&tmp, dest).is_ok() {
-            return true;
+        let before = part_len();
+        let st = std::process::Command::new(&cmd[0]).args(&cmd[1..]).status();
+        let ok = st.as_ref().is_ok_and(|st| st.success());
+        if ok && part_len() > 0 && std::fs::rename(&tmp, dest).is_ok() {
+            return Fetched::Yes;
         }
+        let code = st.ok().and_then(|st| st.code());
+        unreachable &= !ok && library::model_files::curl_unreachable(code, part_len() > before);
         host::log(&format!("    {label} failed, trying another way..."));
     }
-    false
+    if unreachable { Fetched::Unreachable } else { Fetched::No }
 }
 
 // ---- setup -------------------------------------------------------------------------------------------------------
@@ -113,14 +132,29 @@ pub(super) fn setup(ns: &Namespace) -> R {
             return Ok(Done::Code(ExitCode::from(1)));
         }
         let mut missing: Vec<(String, String)> = vec![];
+        let mut down: HashSet<String> = HashSet::new();  // hosts that couldn't be reached: their other files skipped
         for (what, name, url) in library::model_files::plan(&folder, maest) {
             if what == "ok" {
                 host::log(&format!("  ok        {name}"));
                 continue;
             }
-            host::log(&format!("  download  {name}"));
-            if fetch(&url, &folder.join(&name)) {
-                continue;
+            let site = library::model_files::url_host(&url).to_string();
+            if down.contains(&site) {
+                if what != "get" {
+                    host::log(&format!("  skipped   {name} (optional; {site} can't be reached)"));
+                    continue;
+                }
+                host::log(&format!("  skipped   {name} ({site} can't be reached)"));
+            } else {
+                host::log(&format!("  download  {name}"));
+                match fetch_or_unreachable(&url, &folder.join(&name)) {
+                    Fetched::Yes => continue,
+                    Fetched::Unreachable => {
+                        host::log(&format!("    {site} can't be reached; its other files are skipped"));
+                        down.insert(site);
+                    }
+                    Fetched::No => {}
+                }
             }
             if what == "get" {
                 missing.push((name, url));

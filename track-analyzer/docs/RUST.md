@@ -3302,7 +3302,8 @@ Agreed 2026-12-01; details settled when the stage starts.
     `_pywrap_tensorflow_internal.pyd`), so two of its tests would have failed on Linux and Windows against the
     download: they compare the loaded path with the variable now. `ref_index.py --check` runs on Linux;
     check_windows_paths.py runs on Python 3.11 from setup-python (it checks 1.x's rules, and 3.13 changed
-    `ntpath.isabs`). The Dockerfile builds the binary in a `rust:1.99.1-slim-bookworm` stage with app-build.sh and
+    `ntpath.isabs`). The Dockerfile builds the binary in a `rust:1.99.1-slim-trixie` stage (Debian 13: ort's ONNX Runtime needs glibc
+    2.38, so bookworm's 2.36 failed; step 12) with app-build.sh and
     lays it out as a zip does (`/app/bin/linux-x86_64/`, `/app/resources/`, a link on PATH); `setup` downloads the
     models and TensorFlow (a build cache on the machine; their times fixed so the layer is the same bytes); the
     fixtures are on numpy 1.26.4, as 1.x's uv.lock pinned. docker.yml and app.yml paths follow.
@@ -3312,4 +3313,25 @@ Agreed 2026-12-01; details settled when the stage starts.
     ` --lexicon`, which it left behind before. The real-data goldens hold Python's wording (268 hints in 39 answer
     files): check_native.py's replay rewords them as it loads (`_hints_now`).
   - Tests: `sh scripts/app-build.sh suite` on this Mac after steps 9 and 10: 438 passed, 0 failed, 3 ignored
-    (goldens_cli's 4286 cases in 103 s). CI on the three systems and the Docker image wait for the branch's push.
+    (goldens_cli's 4286 cases in 103 s).
+  - **CI (11-19):** tests.yml's first nine runs, and what they found. Test fixes: Rubber Band installed for the
+    tempo view's tests; the Stop test waits for the workers, gives each track 10 s and reads the worker count; sync's
+    library-gone test expects Linux's wording; bundle's bad .joblib set newer, as Windows' file times can tie; the
+    tests' temp folder without std's `\\?\` prefix (`pathpy::canonical`); the tests' library joined
+    "Música/House" as one part, so its Windows paths kept a "/" no scan writes, and goldens_cli puts "/" back under
+    `{tmp}` and `{~}`; goldens_cli sets `USERPROFILE` with `HOME`; `.gitattributes` checks text out with LF, as the
+    NML goldens compare bytes; `traktor_write.rs` renamed `collection_write.rs`, as its test binary was "Traktor" to
+    pgrep and tasklist; page_doing asks until it sees the step or 30 s pass (a fast macOS runner ended
+    /api/libraries between 50 polls; after run 9). Real fixes on Windows: the program's name is `dj-track-analyzer` without
+    `.exe`, as 1.x's launcher gave it; page_html reads a CRLF copy as Python's text mode did (it had no scripts);
+    Stop sends Ctrl-Break to the job's own process group, as `jobs._interrupt` did; scan, colours and colour apply
+    gave `missing_for_good` Rust's "windows" where it checks Python's "win32", so a scan dropped an unplugged
+    drive's tracks (`collection::sys_platform`); the NML and .tsi writes keep Traktor's "\n" (Python's text mode
+    wrote "\r\n"); webjobs' meter reads "\r\n" as Mac and Linux do. app-build.sh: the cached `include/` emptied
+    first; `suite` runs every test file with `--no-fail-fast`; on Windows link.exe drops LNK4099 and LNK4199, 16,000
+    of the log's 18,000 lines (19, with nets' and the tests' other warnings). Runs: 47267092336 (Windows, 55b1b24)
+    green; 47337469504 (all three, 55b1b24): Ubuntu and Windows green, macOS failed only page_doing's timing.
+  - **setup (20):** a host that can't be reached (curl's 6 or 7, or 28 with nothing new in the `.part`) is tried
+    once; its other files are skipped into the "download these in the browser" list. A down essentia.upf.edu held
+    app.yml's macOS TensorFlow step for 50 minutes: about 3 minutes of retries for each of 17 files.
+    README's Linux minimum is glibc 2.38 (Ubuntu 24.04, Debian 13, Fedora 39), for ort.

@@ -93,6 +93,19 @@ pub fn curl_attempts(curl: &str, tmp: &str, url: &str) -> Vec<Vec<String>> {
     vec![base, v4]
 }
 
+/// Whether a curl attempt that failed with `code` means its host can't be reached: the name didn't resolve (6), the
+/// connection failed (7), or it timed out (28) with nothing new in the `.part`. `setup` then skips that host's other
+/// files, which would each wait out the same ~3 minutes of retries (a down essentia.upf.edu hung CI for 50 minutes).
+pub fn curl_unreachable(code: Option<i32>, part_grew: bool) -> bool {
+    matches!(code, Some(6) | Some(7)) || (code == Some(28) && !part_grew)
+}
+
+/// The host part of an `https://host/path` URL.
+pub fn url_host(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    rest.split(['/', '?', '#']).next().unwrap_or(rest)
+}
+
 /// Demucs htdemucs as ONNX (dsp/demucs_export.py), for cues' loop parts and `--standalone-separate`: the file in the
 /// models folder, the release asset it comes from (a fixed tag) and its sha256.
 pub const DEMUCS_FILE: &str = "htdemucs.onnx";
@@ -255,6 +268,16 @@ mod demucs_tests {
         assert!(names("get", &p).is_empty()); // MAEST left out, the rest there: nothing fetched again
         assert!(!names("opt", &p).contains(&mood[0].0));
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// curl's exit codes that mark a host as down for `setup`'s other files, and the host of a URL.
+    #[test]
+    fn unreachable_host() {
+        assert!(curl_unreachable(Some(6), false) && curl_unreachable(Some(7), true));
+        assert!(curl_unreachable(Some(28), false) && !curl_unreachable(Some(28), true));  // a stall after data: retry
+        assert!(!curl_unreachable(Some(22), false) && !curl_unreachable(None, false));  // HTTP error, killed
+        assert_eq!(url_host("https://essentia.upf.edu/models/x.pb"), "essentia.upf.edu");
+        assert_eq!(url_host("https://h:8080?q"), "h:8080");
     }
 
     /// tests/test_smalls_rust.py's plan_order (docs/RUST-tests.md, 15-7e2): with the feature extractor and one mood

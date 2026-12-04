@@ -117,7 +117,7 @@ Under `genre_basis` it should say `"models": "EffNet + MAEST"`. If it says only 
   - Apple Silicon with macOS 14 or newer
   - an Intel Mac with macOS 11 or newer
   - Windows 10 or 11 on x64 (see below)
-  - Linux on x86_64 with glibc 2.28 or newer (Ubuntu 20.04, Debian 10 and later; see below)
+  - Linux on x86_64 with glibc 2.38 or newer (Ubuntu 24.04, Debian 13, Fedora 39 and later; see below)
 - **How it measures.** The signal processing (loudness, resampling, the models' mel input, key, BPM) is Essentia's, ported to Rust in a small prebuilt module (`track-analyzer-dsp`, downloaded from this repo's GitHub releases). It's 5–7 times faster and gives the same results on every platform: Essentia's, or a millionth or less off where its maths is more exact. Audio is decoded with current FFmpeg (PyAV) and the models run on TensorFlow 2.15, the version Essentia used. Nothing to set up; no Rust needed.
 - **Vocals and synths in loop ideas (optional).** `uv sync --inexact --extra stems` adds Demucs (PyTorch, about 600 MB), which separates each loop idea into drums, bass, synths and vocals. The loop buttons then say "vocals", "vocal bits", "synth", "no bass" or "drums + bass only". Whether a loop has a kick comes from the drum stem, with no bassline in the way, so it hears quiet and filtered kicks the full-mix measurement misses. It runs only on the loops, when you open a track (about 8 seconds on Apple Silicon, then cached). Male / female isn't detected: no model tried could tell them apart in club tracks.
 
