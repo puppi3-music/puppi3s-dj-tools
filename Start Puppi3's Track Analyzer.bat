@@ -19,6 +19,8 @@ set "APP=bin\windows-x86_64\dj-track-analyzer.exe"
 if not exist %APP% set "APP=target\release\dj-track-analyzer.exe"
 set "MSG=There's no dj-track-analyzer.exe here: use the release zip, or build it with scripts/app-build.sh."
 if not exist %APP% goto :fail
+set "MSG=%APP% doesn't start: build it with scripts/app-build.sh."
+%APP% -h >NUL 2>&1 || goto :fail
 echo Starting: the page opens in your browser. Close this window to stop it.
 rem One block, read whole (an update may replace this file); 75 = restart
 (

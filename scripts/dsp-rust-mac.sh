@@ -32,8 +32,17 @@ have=$(awk '/define LIBAVCODEC_VERSION_MINOR/ {m=$3} END {print m}' "$ff/include
 have="$(awk '/define LIBAVCODEC_VERSION_MAJOR/ {print $3}' "$ff/include/libavcodec/version_major.h").$have"
 [ "$have" = "$want" ] || { echo "headers are libavcodec $have, PyAV's dylibs $want: delete $ff and rerun" >&2; exit 1; }
 mkdir -p "$ff/lib"
+# what the linker reads: a copy of each dylib named @rpath/<its file> (delocate's is /DLC/av/.dylibs/<file>), so any
+# cargo build of the binary, not only build_app's, records that name and loads the copy beside it through the rpath
+# crates/app/build.rs adds. Only for linking: the copies beside the binary are the wheel's, never edited. Made again
+# when the dylib is newer (an older link here was a symlink to the dylib itself: removed first, never written through)
 for l in avcodec avformat avutil avfilter avdevice swresample swscale; do
-  ln -sf "$(ls "$dylibs"/lib$l.[0-9]*.dylib)" "$ff/lib/lib$l.dylib"
+  src=$(ls "$dylibs"/lib$l.[0-9]*.dylib) t="$ff/lib/lib$l.dylib"
+  if [ -L "$t" ] || [ ! -f "$t" ] || [ "$src" -nt "$t" ]; then
+    rm -f "$t" && cp "$src" "$t" && chmod u+w "$t"
+    install_name_tool -id "@rpath/$(basename "$src")" "$t" 2>/dev/null  # its note: the copy's signature no longer holds
+    otool -D "$t" | tail -1 | grep -q '^@rpath/' || { echo "couldn't rename $t for linking" >&2; exit 1; }
+  fi
 done
 
 if [ "${1:-}" = test ]; then
@@ -55,7 +64,8 @@ build_app() {
     t="$root/target/$profile/$(basename "$f")"
     cmp -s "$f" "$t" || { cp -p "$f" "$t.part" && mv -f "$t.part" "$t"; }
   done
-  # delocate's placeholder /DLC/av/.dylibs/<name> (or a build from before 15-5c pointed at the .venv's av/.dylibs)
+  # delocate's placeholder /DLC/av/.dylibs/<name> (or a build from before 15-5c pointed at the .venv's av/.dylibs):
+  # none since 15-11b links against the @rpath copies above; kept for a target/ linked before that
   otool -L "$bin" | awk '/\/av\/.dylibs\// {print $1}' | while read -r old; do
     install_name_tool -change "$old" "@rpath/$(basename "$old")" "$bin"
   done

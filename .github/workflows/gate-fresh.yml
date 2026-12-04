@@ -1,0 +1,62 @@
+# Stage 15-11b's gate on Linux and Windows, and on macOS when asked (docs/RUST.md row 15-11): this commit's release
+# zip installed fresh, with no .venv and no uv (stand-ins on PATH note any call): the launcher, the Setup tab's
+# downloads, a scan of synthetic tracks; then that data folder in a second new install, which scans nothing again.
+# On Linux it runs a second time in a plain Debian container (python:3.11-slim-trixie: no curl), where Setup must say
+# to install curl. A Mac also runs it locally with a copy of real data: python3 scripts/gate_fresh_install.py --data data
+# Runs on a push to rust-rewrite that changes the gate itself (Linux and Windows), or by hand:
+# gh workflow run gate-fresh.yml --ref <branch> [-f macos=true] (GitHub dispatches only a workflow it knows: one on the
+# default branch or one that has run once from a push). macOS is off unless asked: its arm64 runners can queue for long.
+name: gate-fresh
+
+on:
+  push:
+    branches: [rust-rewrite]
+    paths: [".github/workflows/gate-fresh.yml", "scripts/gate_fresh_install.py"]
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Also on macOS arm64 (its runners can queue for long)
+        type: boolean
+        default: false
+
+jobs:
+  app:
+    uses: ./.github/workflows/app.yml
+    with:  # macOS only when asked (a push has no inputs: Linux and Windows)
+      systems: ${{ inputs.macos && '[{"os":"macos-latest","name":"macos-arm64"},{"os":"ubuntu-latest","name":"linux-x86_64"},{"os":"windows-latest","name":"windows-x86_64"}]' || '[{"os":"ubuntu-latest","name":"linux-x86_64"},{"os":"windows-latest","name":"windows-x86_64"}]' }}
+
+  gate:
+    needs: app
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.macos && '[{"os":"macos-latest","name":"macos-arm64","py":"python3"},{"os":"ubuntu-latest","name":"linux-x86_64","py":"python3"},{"os":"windows-latest","name":"windows-x86_64","py":"python"}]' || '[{"os":"ubuntu-latest","name":"linux-x86_64","py":"python3"},{"os":"windows-latest","name":"windows-x86_64","py":"python"}]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-${{ matrix.name }}
+          path: target/app-dist
+      - name: The gate
+        shell: bash
+        run: ${{ matrix.py }} -u scripts/gate_fresh_install.py --no-build --work "$RUNNER_TEMP/gate"
+      # the same zip in a plain Debian (no curl, no build tools), as root so the gate can install curl when Setup has
+      # said to
+      - name: The gate in a plain container
+        if: runner.os == 'Linux'
+        run: >-
+          docker run --rm --platform linux/amd64 -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/gate:/zip:ro"
+          -v "$RUNNER_TEMP/gate-container:/work" python:3.11.13-slim-trixie
+          python3 -u /repo/scripts/gate_fresh_install.py --zip /zip/puppi3s-track-analyzer-2.0.0.zip --work /work/gate
+          --no-curl-first
+      - name: Its logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-fresh-${{ matrix.name }}
+          path: |
+            ${{ runner.temp }}/gate/*.log
+            ${{ runner.temp }}/gate-container/gate/*.log
+          if-no-files-found: ignore

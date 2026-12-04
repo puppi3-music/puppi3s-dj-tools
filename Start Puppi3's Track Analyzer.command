@@ -44,6 +44,9 @@ if [ "$(uname)" = Darwin ]; then SYS=macos-arm64; else SYS=linux-x86_64; fi
 APP="$PWD/bin/$SYS/dj-track-analyzer"
 [ -x "$APP" ] || APP="$PWD/target/release/dj-track-analyzer"
 [ -x "$APP" ] || fail "There's no dj-track-analyzer here: use the release zip, or build it (sh scripts/app-build.sh)."
+# a checkout's build that can't start (a bare cargo build before scripts/app-build.sh put FFmpeg's libraries beside it)
+case "$APP" in */target/release/*) "$APP" -h >/dev/null 2>&1 ||
+  fail "target/release/dj-track-analyzer doesn't start (FFmpeg's libraries aren't beside it): build it with sh scripts/app-build.sh." ;; esac
 [ "$(uname)" = Darwin ] && xattr -dr com.apple.quarantine bin 2>/dev/null
 OPEN=""
 while :; do

@@ -123,9 +123,8 @@ if [ "$os" = linux ]; then
   for l in avcodec avformat avutil avfilter avdevice swresample swscale; do
     ln -sf "$avlibs/$(ls "$avlibs" | grep "^lib$l-" | head -1)" "$ff/lib/lib$l.so"
   done
-  # the hashed sonames are looked up beside the binary (the copies below); the tests' binaries in deps/ through
-  # LD_LIBRARY_PATH
-  export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,-rpath,\$ORIGIN"
+  # the hashed sonames are looked up beside the binary (the copies below; rpath $ORIGIN from crates/app/build.rs);
+  # the tests' binaries in deps/ through LD_LIBRARY_PATH
   export LD_LIBRARY_PATH="$avlibs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 else
   # import library for a DLL: its exports into a .def, then lib /def

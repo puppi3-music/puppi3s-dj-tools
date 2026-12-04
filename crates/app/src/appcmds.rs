@@ -18,7 +18,10 @@ type Row = Vec<(String, Json)>;
 const PROTECTED: [&str; 5] = ["data", "data-docker", "logs", ".venv", ".git"];
 /// update.CACHES / LEFT_BEHIND: not moved when the app moves out of track-analyzer/.
 const CACHES: [&str; 4] = ["__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache"];
-const RESTART_NOTE: &str = "Updated. The page starts again with the new version (it installs new packages first).";
+const RESTART_NOTE: &str = "Updated. The page starts again with the new version.";
+/// A clone's pull changes the sources, not the binary the launcher runs (target/release/): it says to build it.
+const BUILD_NOTE: &str = "Updated the sources. Build the app again (sh scripts/app-build.sh in its folder), then quit this \
+                          page and start it again: until then it runs the build from before the update.";
 /// analysis.RUBBERBAND_WINDOWS: Rubber Band's own Windows build, checked by its SHA-256.
 const RUBBERBAND_WINDOWS: (&str, &str) = ("https://breakfastquay.com/files/releases/rubberband-4.0.0-gpl-executable-windows.zip",
                                           "f2d47fc64dbb42f6cc62edf7933ac4fa89d8f0ef8b9cf97b6afc263a7fe05644");
@@ -787,8 +790,9 @@ fn moved_to_root(app: &Path, root: &Path) -> Result<Row, Error> {
         let _ = std::fs::remove_dir(d);
     }
     host::log(&format!("The app moved to {}: moved {} of your own files and folders after it.", ps(root), moved.len()));
-    let mut note = format!("Updated. The app now lives in {} (one folder up): quit this page and start it again with \
-                            Start Puppi3's Track Analyzer there. Your data moved with it.", ps(root));
+    let mut note = format!("Updated. The app now lives in {} (one folder up): quit this page, build the app there \
+                            (sh scripts/app-build.sh) and start it with Start Puppi3's Track Analyzer there. Your data moved \
+                            with it.", ps(root));
     if !kept.is_empty() {
         note += &format!(" Move these into {} yourself (they were open, or a file with that name is there already): {}{}", ps(root),
                          kept[..kept.len().min(10)].join(", "), if kept.len() > 10 { " …" } else { "" });
@@ -848,7 +852,9 @@ fn do_update(dry: bool) -> Result<Row, Error> {
         }
     }
     let changed = get_k(&res, "changed").is_some_and(Json::truthy);
-    if !dry && changed {
+    if !dry && changed && kind == "git" {
+        put(&mut res, "note", s(BUILD_NOTE));
+    } else if !dry && changed {
         put(&mut res, "restart", Json::Bool(true));
         put(&mut res, "note", s(RESTART_NOTE));
     }
