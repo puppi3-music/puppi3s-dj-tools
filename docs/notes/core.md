@@ -1,6 +1,8 @@
-# Core modules: analysis.py, cli.py, collection.py, traktor.py
+# Core: analysis, CLI, scan, Traktor (1.x: analysis.py, cli.py, collection.py, traktor.py)
 
 Detail moved out of CLAUDE.md so it loads only when needed. Code is the source of truth.
+The Python files and functions named here are 1.x's: CLAUDE.md's table has the Rust files, and a Rust function
+names the Python one it ports in its doc comment (`grep -rn resolve_audio crates/`).
 
 - `analysis.py`: config, model loading, caches, `analyze_file`, custom genre training. `find_tool()` (PATH + Homebrew
   folders), `install_hint()` (brew on a Mac, apt on Linux), `rubberband()` (refuses < 3.0: the R3 engine).

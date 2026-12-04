@@ -1,6 +1,8 @@
-# Cues and grids: cues.py, gridfix.py
+# Cues and grids (1.x: cues.py, gridfix.py)
 
 Detail moved out of CLAUDE.md so it loads only when needed. Code is the source of truth.
+The Python files and functions named here are 1.x's: CLAUDE.md's table has the Rust files, and a Rust function
+names the Python one it ports in its doc comment (`grep -rn resolve_audio crates/`).
 
 - `cues.py`: `cues train|scan|show`. Traktor's grid (AutoGrid CUE_V2 TYPE 4 START ms + TEMPO BPM; `grids()`,
   read-only; your cues = TYPE 0 cue / 5 loop, LEN ms) → bars. Per bar (cache.db `bars`, keyed path+grid, valid

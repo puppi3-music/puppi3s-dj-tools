@@ -1,6 +1,8 @@
 # Bugs found and fixed: don't reintroduce
 
 Detail moved out of CLAUDE.md so it loads only when needed. Code is the source of truth.
+The Python files and functions named here are 1.x's: CLAUDE.md's table has the Rust files, and a Rust function
+names the Python one it ports in its doc comment (`grep -rn resolve_audio crates/`).
 
 - MAEST graph input is `melspectrogram`, NOT Essentia's default `serving_default_melspectrogram`: pass `input=`
   explicitly (`maest_input_name()`). Outputs: `PartitionedCall/Identity_13` = 519 predictions,

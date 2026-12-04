@@ -38,7 +38,7 @@
 
 <h2 id="before">Before you start</h2>
 <ul>
-  <li>Run every command from the project folder, as <code>uv run dj-track-analyzer &lt;command&gt;</code>. See <a href="index.html#running">Running a command</a>.</li>
+  <li>Run every command from the project folder, as <code>dj-track-analyzer &lt;command&gt;</code>. See <a href="index.html#running">Running a command</a>.</li>
   <li>All of them work on scanned tracks with a colour: run <a href="library.html#scan">scan</a> first (<code>scan --traktor</code> reads your DJ app's collection). <code>hype</code> needs at least 20 scanned tracks. Nothing here analyses audio again.</li>
   <li>Colour is your own where you set one, else the predicted one (see <a href="colours.html">Colours</a>). Hype is a score from 1 (chill) to 10 (peak), ranked within your own scanned collection.</li>
   <li>Without <code>--traktor</code> they only print a table; nothing is written. Everything that writes has <code>--dry-run</code> and an undo.</li>
@@ -54,9 +54,9 @@
   <li><b>Undo:</b> <code>hype --traktor --remove</code>, or <code>traktor --undo</code></li>
   <li><b>Needs:</b> a <code>scan</code> of at least 20 tracks</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer hype --bpm 126 --key 8A
-uv run dj-track-analyzer hype --gems
-uv run dj-track-analyzer hype --traktor --dry-run</pre></div>
+<div class="cmd"><pre>dj-track-analyzer hype --bpm 126 --key 8A
+dj-track-analyzer hype --gems
+dj-track-analyzer hype --traktor --dry-run</pre></div>
 <ul>
   <li>The score mixes how rave or deep a track sounds (its style) with its energy (loudness, party, aggressive versus relaxed). On a test collection of about 470 tracks it followed the star ratings well, but it can't predict exact stars.</li>
   <li>Hype you set with <a href="genres.html#edit">edit</a> wins, also in <code>--traktor</code>.</li>
@@ -95,9 +95,9 @@ uv run dj-track-analyzer hype --traktor --dry-run</pre></div>
   <li><b>Undo:</b> <code>set --remove NAME</code></li>
   <li><b>Needs:</b> a <code>scan</code>; at least as many tracks as <code>--tracks</code> left after the filters</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer set
-uv run dj-track-analyzer set --arc Magenta/3,Red/9,Violet/6 --tracks 30
-uv run dj-track-analyzer set --traktor --name "Friday warm-up"</pre></div>
+<div class="cmd"><pre>dj-track-analyzer set
+dj-track-analyzer set --arc Magenta/3,Red/9,Violet/6 --tracks 30
+dj-track-analyzer set --traktor --name "Friday warm-up"</pre></div>
 <ul>
   <li>Every slot gets a target colour and hype from the arc. The planner picks the order that stays closest to them, with a bonus for higher star ratings and a cost for keys that clash, the same artist twice in a row and (with <code>--bpm-step</code>) big BPM jumps.</li>
   <li>The table shows each slot's aim (colour/hype), the track picked, its key (✗ where it doesn't mix with the track before) and the set's length if every track played in full.</li>
@@ -139,9 +139,9 @@ uv run dj-track-analyzer set --traktor --name "Friday warm-up"</pre></div>
   <li><b>Undo:</b> <code>crates --remove</code></li>
   <li><b>Needs:</b> a <code>scan</code></li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer crates
-uv run dj-track-analyzer crates --traktor --dry-run
-uv run dj-track-analyzer crates --traktor</pre></div>
+<div class="cmd"><pre>dj-track-analyzer crates
+dj-track-analyzer crates --traktor --dry-run
+dj-track-analyzer crates --traktor</pre></div>
 <ul>
   <li><b>Warm-up</b>: Green … Magenta with hype up to 5, the most approachable first. <b>Peak</b>: Red … Yellow with hype 8 or more, the most hype and hardest first. <b>Closing</b>: Blue … Magenta with hype 6 or more, the most hype and prettiest first. A track can be in more than one.</li>
   <li>They're fixed rules, not learned: on a test collection your History didn't show where in a set a track gets played.</li>

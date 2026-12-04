@@ -1,6 +1,6 @@
 # Rekordbox: what's in master.db and the ANLZ files (stage 0 spike, 2026-11-02)
 
-Read-only findings, so a later `rekordbox.py` doesn't have to guess. Checked with pyrekordbox 0.5.0 on a copy of a
+Read-only findings, so the Rekordbox code (1.x's `rekordbox.py`, now `crates/library/rekordbox.rs`) doesn't have to guess. Checked with pyrekordbox 0.5.0 on a copy of a
 Rekordbox 7.2.18 library (about 470 tracks, synced from Traktor by Lexicon, so the same files exist in both apps),
 in the Docker test image. Nothing has been written to Rekordbox yet. Plan: stages 1–4 in the `rekordbox` branch.
 

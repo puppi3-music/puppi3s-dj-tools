@@ -1,6 +1,8 @@
-# Key and genres: keycnn.py, mygenres.py, dj_genres.json
+# Key and genres: dj_genres.json (1.x: keycnn.py, mygenres.py)
 
 Detail moved out of CLAUDE.md so it loads only when needed. Code is the source of truth.
+The Python files and functions named here are 1.x's: CLAUDE.md's table has the Rust files, and a Rust function
+names the Python one it ports in its doc comment (`grep -rn resolve_audio crates/`).
 
 - `keycnn.py`: key from MusicalKeyCNN (puppi3-music/MusicalKeyCNN-CKA, from a1ex90/MusicalKeyCNN; MIT): KeyNet in
   numpy (`forward`; weights `resources/starter/keynet.npz`, BN folded, made by `scripts/convert_keynet.py` from keynet.pt),

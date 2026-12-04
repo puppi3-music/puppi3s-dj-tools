@@ -44,7 +44,7 @@
 
 <h2 id="before">Before you start</h2>
 <ul>
-  <li>Run every command from the project folder, as <code>uv run dj-track-analyzer &lt;command&gt;</code>. See <a href="index.html#running">Running a command</a>.</li>
+  <li>Run every command from the project folder, as <code>dj-track-analyzer &lt;command&gt;</code>. See <a href="index.html#running">Running a command</a>.</li>
   <li><code>cues</code> and <code>grids</code> work on tracks with a beat grid in your DJ app: let it analyse your tracks first. They read the grid and your own cues; they never change the grid while measuring.</li>
   <li>Approving cues and grid fixes happens on the web page (a track's <b>Cues and phrases</b> and <b>Beat grid</b> sections). From a terminal you learn, listen, look at one track and write what you approved.</li>
   <li>Learning, listening and checking are fine with your DJ app open. Quit it before <code>cues apply</code>, <code>grids apply</code> and <code>sync</code>: they refuse while it runs. Their <code>--dry-run</code> works either way.</li>
@@ -59,7 +59,7 @@
   <li><b>Changes:</b> the app's database and your cue model</li>
   <li><b>Needs:</b> at least 30 tracks with a beat grid and 3 or more of your own cue points</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer cues train</pre></div>
+<div class="cmd"><pre>dj-track-analyzer cues train</pre></div>
 <ul>
   <li>It listens to the cued tracks first, bar by bar on your DJ app's beat grid: about 13 minutes the first time.</li>
   <li>It reports how often its suggestions land on bars you cued, on tracks it didn't learn from.</li>
@@ -87,7 +87,7 @@
   <li><b>Changes:</b> the app's database</li>
   <li><b>Needs:</b> beat grids in your DJ app</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer cues scan</pre></div>
+<div class="cmd"><pre>dj-track-analyzer cues scan</pre></div>
 <ul>
   <li>Tracks already measured are skipped, unless their beat grid or file changed.</li>
   <li>The suggestions show in each track's <b>Cues and phrases</b> section on the web page, where you approve them.</li>
@@ -107,7 +107,7 @@
   <li class="ok"><b>Read only</b>, fine with your DJ app open</li>
   <li><b>Needs:</b> the track listened to, by <code>cues train</code> or <code>cues scan</code></li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer cues show "part of the name"</pre></div>
+<div class="cmd"><pre>dj-track-analyzer cues show "part of the name"</pre></div>
 <p>The text only has to match part of the track's file name; put it in quotes if it has spaces.</p>
 <h3>Options</h3>
 <div class="table-wrap"><table>
@@ -124,8 +124,8 @@
   <li><b>With <code>--use</code>:</b> the app's settings only; suggestions follow at once</li>
   <li><b>Needs:</b> <code>cues train</code> once (except <code>--use starter</code>)</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer cues switch
-uv run dj-track-analyzer cues switch --use both</pre></div>
+<div class="cmd"><pre>dj-track-analyzer cues switch
+dj-track-analyzer cues switch --use both</pre></div>
 <ul>
   <li><code>starter</code>: the starter model that ships with the app. <code>mine</code>: yours only.</li>
   <li><code>both</code>: a mix of the two, at the share of yours that came closest to your own on your tracks (25%, 50% or 75%).</li>
@@ -146,8 +146,8 @@ uv run dj-track-analyzer cues switch --use both</pre></div>
   <li><b>Undo:</b> <code>traktor --undo</code>, or <b>Undo</b> on the page (brings your approvals back too)</li>
   <li><b>Needs:</b> cues approved on the page</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer cues apply --dry-run
-uv run dj-track-analyzer cues apply</pre></div>
+<div class="cmd"><pre>dj-track-analyzer cues apply --dry-run
+dj-track-analyzer cues apply</pre></div>
 <ul>
   <li>New cues go only into free hot-cue slots: cue points in 1–7, the loop in 8.</li>
   <li>Your own cues move only where you approved a correction or moved them, and are deleted only where you marked that.</li>
@@ -170,7 +170,7 @@ uv run dj-track-analyzer cues apply</pre></div>
   <li><b>Changes:</b> the app's database</li>
   <li><b>Needs:</b> beat grids in your DJ app</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer grids check</pre></div>
+<div class="cmd"><pre>dj-track-analyzer grids check</pre></div>
 <ul>
   <li>It looks at up to six 8-bar stretches per track where the kick plays. About 3 minutes for 470 tracks the first time, then only new and changed grids.</li>
   <li>Each track reads as <i>on the kicks</i> (within a few ms), off by a steady amount of 10 ms or more (e.g. <i>kick +14 ms</i>), <i>BPM drifts</i> or <i>couldn't tell</i>.</li>
@@ -192,7 +192,7 @@ uv run dj-track-analyzer cues apply</pre></div>
   <li class="ok"><b>Read only</b>, fine with your DJ app open</li>
   <li><b>Needs:</b> the track measured by <code>grids check</code></li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer grids show "part of the name"</pre></div>
+<div class="cmd"><pre>dj-track-analyzer grids show "part of the name"</pre></div>
 <p>Traktor uses one grid for a track and its stem file, so a stem that's off needs remaking before the grid is moved. The text only has to match part of the track's file name.</p>
 <h3>Options</h3>
 <div class="table-wrap"><table>
@@ -210,8 +210,8 @@ uv run dj-track-analyzer cues apply</pre></div>
   <li><b>Undo:</b> <code>traktor --undo</code>, or <b>Undo</b> on the page (brings your approvals back too)</li>
   <li><b>Needs:</b> grid fixes approved on the page</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer grids apply --dry-run
-uv run dj-track-analyzer grids apply</pre></div>
+<div class="cmd"><pre>dj-track-analyzer grids apply --dry-run
+dj-track-analyzer grids apply</pre></div>
 <ul>
   <li>Every cue, loop and marker of the track moves with its grid, and your approved cues for it are written too.</li>
   <li>With Rekordbox, it rewrites the grid in the track's analysis file as one steady tempo. Tracks Rekordbox hasn't analysed are listed and left alone, and so are tracks with tempo changes in their grid. Re-analysing a track in Rekordbox replaces the grid.</li>
@@ -233,9 +233,9 @@ uv run dj-track-analyzer grids apply</pre></div>
   <li><b>Undo:</b> <code>sync --undo</code>; a copy: <code>sync --copy --undo</code></li>
   <li><b>Needs:</b> a <code>scan</code>; approved cues and grid fixes for those steps</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer sync --dry-run
-uv run dj-track-analyzer sync --only tracks,cues
-uv run dj-track-analyzer sync --undo</pre></div>
+<div class="cmd"><pre>dj-track-analyzer sync --dry-run
+dj-track-analyzer sync --only tracks,cues
+dj-track-analyzer sync --undo</pre></div>
 <ul>
   <li>The steps, in order:
     <ul>

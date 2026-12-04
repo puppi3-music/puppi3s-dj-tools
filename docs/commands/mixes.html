@@ -41,7 +41,7 @@
 
 <h2 id="before">Before you start</h2>
 <ul>
-  <li>Run every command from the project folder, as <code>uv run dj-track-analyzer &lt;command&gt;</code>. See <a href="index.html#running">Running a command</a>.</li>
+  <li>Run every command from the project folder, as <code>dj-track-analyzer &lt;command&gt;</code>. See <a href="index.html#running">Running a command</a>.</li>
   <li>Any file over 12 minutes is treated as a DJ mix by <a href="library.html#analyze">analyze</a>: it gets a timeline and a readable summary after the JSON. The options on this page add the rest.</li>
   <li>The tracklist check needs Traktor's history file of the session. Traktor writes it when it closes, so close Traktor once after the set. Its own recordings carry their start time in the name (<code>Recording_2026-01-31_22h00m00s.wav</code>); for any other name give <code>--start</code>.</li>
   <li><b>Scan your music first</b> (<a href="library.html#scan">scan</a>): the per-track check compares the mix with each track alone. With a <a href="tempo.html">tempo view</a> near the tempo you played, it also shows what your mixing changed.</li>
@@ -57,8 +57,8 @@
   <li><b>Changes:</b> nothing (with <code>--out</code>: that file)</li>
   <li><b>Needs:</b> a recording, Traktor's history file, a normal <code>scan</code></li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer analyze "/path/to/Recording_2026-01-31_22h00m00s.wav" --tracklist
-uv run dj-track-analyzer analyze "/path/to/mix.wav" --tracklist --start 22:00:00 --out logs/mix.json</pre></div>
+<div class="cmd"><pre>dj-track-analyzer analyze "/path/to/Recording_2026-01-31_22h00m00s.wav" --tracklist
+dj-track-analyzer analyze "/path/to/mix.wav" --tracklist --start 22:00:00 --out logs/mix.json</pre></div>
 <ul>
   <li><b>Key:</b> Traktor's key against the key heard in the middle of the track's main stretch. Long blends are normal, so it measures how long after Traktor logs a start a track takes over, and judges from there. A mismatch can still be the other deck; a track with under 30 s of its own gets no verdict. Each change of track is rated key to key: same key, one step, two steps or a clash.</li>
   <li><b>Mood:</b> the track's mood as played, next to the track alone and, with a tempo view, the track at that tempo.</li>
@@ -84,8 +84,8 @@ uv run dj-track-analyzer analyze "/path/to/mix.wav" --tracklist --start 22:00:00
   <li><b>Changes:</b> nothing (with <code>--out</code>: that file)</li>
   <li><b>Needs:</b> the offset, read off the finished video</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer analyze "/path/to/recording.wav" --tracklist --chapters --offset 0:14
-uv run dj-track-analyzer analyze "/path/to/recording.wav" --tracklist --offset 0:14 --highlights 5 --out logs/mix.json</pre></div>
+<div class="cmd"><pre>dj-track-analyzer analyze "/path/to/recording.wav" --tracklist --chapters --offset 0:14
+dj-track-analyzer analyze "/path/to/recording.wav" --tracklist --offset 0:14 --highlights 5 --out logs/mix.json</pre></div>
 <ul>
   <li><b>The offset</b> is how far into the finished video the first track starts. Check it in the video itself: it depends on how you lined the audio up, so it can't come from the recording. Trimming silence off the audio doesn't change the times; they count from the first track's start.</li>
   <li><b>Chapters:</b> the video's opening becomes an "Intro" chapter at 0:00, and very short plays fold into the next chapter (YouTube wants at least three, 10 s apart).</li>
@@ -109,8 +109,8 @@ uv run dj-track-analyzer analyze "/path/to/recording.wav" --tracklist --offset 0
   <li><b>Changes:</b> nothing; on by default with <code>--tracklist</code></li>
   <li><b>Needs:</b> the original tracks on disk; stem files help</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer analyze "/path/to/recording.wav" --tracklist --standalone-separate
-uv run dj-track-analyzer analyze "/path/to/recording.wav" --tracklist --no-standalone</pre></div>
+<div class="cmd"><pre>dj-track-analyzer analyze "/path/to/recording.wav" --tracklist --standalone-separate
+dj-track-analyzer analyze "/path/to/recording.wav" --tracklist --no-standalone</pre></div>
 <ul>
   <li>A piece is a change where two or more tracks (the two of the change, and the track before or after them) play near their own level for 2:30 or more. Blends of 64 bars or more that fall short of that are listed as short edits, a moment to post on its own.</li>
   <li><b>Near</b> means no more than 12 dB under the track's own level (6 dB with <code>--standalone-style clean</code>), or lower (down to 16 dB under) but steady, as a track played bass-down or filtered is.</li>
@@ -123,7 +123,7 @@ uv run dj-track-analyzer analyze "/path/to/recording.wav" --tracklist --no-stand
 <thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
 <tbody>
 <tr><td><code>--no-standalone</code></td><td>Doesn't look for standalone pieces.</td><td class="def">off</td></tr>
-<tr><td><code>--standalone-separate</code></td><td>Splits tracks without a stem file into stems with Demucs over the stretch where they play. Slow, a few minutes a track; needs the stems extra.</td><td class="def">off</td></tr>
+<tr><td><code>--standalone-separate</code></td><td>Splits tracks without a stem file into stems with Demucs over the stretch where they play. Slow, a few minutes a track; Demucs' model (174 MB) downloads the first time.</td><td class="def">off</td></tr>
 <tr><td><code>--standalone-pairs-only</code></td><td>Measures only the two tracks of each change, not the track before and after. A run of three or more tracks then isn't seen.</td><td class="def">off</td></tr>
 <tr><td><code>--no-solo-rework</code></td><td>Doesn't look for solo reworks.</td><td class="def">off</td></tr>
 <tr><td><code>--standalone-style blend|clean</code></td><td>How you mix. <code>blend</code>: you blend most of the time, so a track counts as playing up to 12 dB under its own level. <code>clean</code>: you mostly make clean changes, so only up to 6 dB counts and only blends with both tracks near full level are found. A solo rework needs the other tracks further down than that.</td><td class="def">blend</td></tr>
@@ -136,8 +136,8 @@ uv run dj-track-analyzer analyze "/path/to/recording.wav" --tracklist --no-stand
   <li><b>Changes:</b> nothing</li>
   <li><b>Needs:</b> mix analyses saved in <code>logs/</code> (by the page or <code>--out</code>)</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer mixes
-uv run dj-track-analyzer mixes --logs ~/old-mixes --logs logs</pre></div>
+<div class="cmd"><pre>dj-track-analyzer mixes
+dj-track-analyzer mixes --logs ~/old-mixes --logs logs</pre></div>
 <ul>
   <li>Only the newest analysis of each recording counts.</li>
   <li><b>Your sets start to end:</b> each set stretched to the same length, the mean hype and loudness per stretch, and the colour you played there most.</li>
@@ -161,8 +161,8 @@ uv run dj-track-analyzer mixes --logs ~/old-mixes --logs logs</pre></div>
   <li><b>Changes:</b> preview files; with <code>--pick</code>, clip files next to the video</li>
   <li><b>Needs:</b> ffmpeg, and an analysis made with <code>--highlights</code> and <code>--offset</code></li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer clips logs/mix.json --video final.mp4
-uv run dj-track-analyzer clips logs/mix.json --video final.mp4 --pick 1 4 20:30-21:10</pre></div>
+<div class="cmd"><pre>dj-track-analyzer clips logs/mix.json --video final.mp4
+dj-track-analyzer clips logs/mix.json --video final.mp4 --pick 1 4 20:30-21:10</pre></div>
 <ul>
   <li><b>Previews</b> are 720p, in a folder named after the analysis. While cutting, it measures how much moves on screen in each, and ranks them by the audio and the movement together. Files start with that rank (<code>#1 clip-1 7m37s.mp4</code>). The audio alone can't see a stretch where the DJ stands still.</li>
   <li><b><code>--pick</code></b> takes suggestion numbers or your own ranges. Clips are 1440p30 H.264 (the hardware encoder on a Mac, software elsewhere), named <code>&lt;video&gt;-clip-1.mp4</code>, or <code>-clip-20m30s-21m10s.mp4</code> for a range.</li>
@@ -189,8 +189,8 @@ uv run dj-track-analyzer clips logs/mix.json --video final.mp4 --pick 1 4 20:30-
   <li><b>Changes:</b> nothing; with <code>--save</code>, the analysis' JSON</li>
   <li><b>Needs:</b> ffmpeg, the mix's analysis and its recording</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer clips describe logs/mix.json "/path/to/clips"
-uv run dj-track-analyzer clips describe logs/mix.json clip-1.mp4 clip-2.mp4 --offset 0:14 --at 2=41:20 --save</pre></div>
+<div class="cmd"><pre>dj-track-analyzer clips describe logs/mix.json "/path/to/clips"
+dj-track-analyzer clips describe logs/mix.json clip-1.mp4 clip-2.mp4 --offset 0:14 --at 2=41:20 --save</pre></div>
 <ul>
   <li>Each clip is found in the recording by its sound, so it works however the editor trimmed the audio. About 15 seconds a clip.</li>
   <li>Each gets a line like the clip suggestions: its video time, the track playing, LUFS, rise and energy, plus its own genre, top moods and BPM from the clip's own sound. Use an analysis made with <code>--tracklist</code> for the track names.</li>

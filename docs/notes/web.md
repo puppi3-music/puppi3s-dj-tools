@@ -1,6 +1,8 @@
-# Web page: web.py, web/index.html, jobs.py, update.py
+# Web page: resources/web/, jobs, update (1.x: web.py, jobs.py, update.py)
 
 Detail moved out of CLAUDE.md so it loads only when needed. Code is the source of truth.
+The Python files and functions named here are 1.x's: CLAUDE.md's table has the Rust files, and a Rust function
+names the Python one it ports in its doc comment (`grep -rn resolve_audio crates/`).
 
 Page source layout (in `resources/`, beside `bin/`, since docs/RUST.md stage 15-6): `web/index.html` is the shell (head, header, nav); `web.page_html()` replaces its
 `/* include: … */` and `// include: …` lines with `web/style.css` and `web/js/*.js`, in the shell's order, so the
@@ -47,7 +49,8 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   segments → `live`, curl's meter); result = the JSON on stdout. Routes /api/setup, /api/jobs?since=, /api/jobs/start,
   /api/jobs/stop; /api/saved-file/delete (`web.delete_saved`: moves a listed saved file to its folder's deleted/, which
   `saved_files` doesn't read); `write_cues`/`undo_write` refuse while a job runs. `Start Puppi3's Track Analyzer.command` (repo folder):
-  installs uv if missing, then loops `uv sync --inexact` (keeps the opt-in extras) + `uv run dj-track-analyzer web` while it exits 75 (restart after an update, `update.py`); opens the page if 8766 already answers. `Start Puppi3's Track Analyzer.bat` is its Windows twin (CRLF via `.gitattributes`; also `PYTHONUTF8=1`, x64 Python on Arm). Setup's Update training / Update beat-grids buttons are disabled when `learnNew().none` / every grid is checked; a real `cues_train` job recounts the proposed corrections in the background (`web._after_job`).
+  stops on an Intel Mac (keep 1.5) or Linux not on x86_64, then loops `bin/<system>/dj-track-analyzer web` (a checkout:
+  `target/release/`'s) while it exits 75 (restart after an update); opens the page if 8766 already answers. `Start Puppi3's Track Analyzer.bat` is its Windows twin (CRLF via `.gitattributes`; `APP` is set below `:run`, so a 1.x .bat an update replaced mid-run goes on in 2.0's). A 1.x launcher's `uv run dj-track-analyzer` lands in the shim (`pyproject.toml` + `src/dj_track_analyzer/cli.py`), which starts the binary. Setup's Update training / Update beat-grids buttons are disabled when `learnNew().none` / every grid is checked; a real `cues_train` job recounts the proposed corrections in the background (`web._after_job`).
 - `update.py`: `update [--check|--dry-run|--undo]` + the Setup tab's update card (/api/update: `web.update_status`,
   GitHub's releases API cached `UPDATE_EVERY` 6 h, `update_check` setting = "check when the page opens"; `update_channel` (stable/dev, `update.pick`): Dev offers the rolling `dev` prerelease when its commit ≠ the app's COMMIT file, never one based on an older version; a release zip removes COMMIT; jobs
   `update` / `update_undo`, previewed in writeDialog). Zip installs: the newest `v…` release's zip (SHA-256 from the
@@ -61,9 +64,9 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   (sets `REPO`/`RELEASES_PAGE`); drop the old one once the rename has shipped. `AFTER` {version: step keys} = steps a release needs afterwards
   (add a line when a release changes the genre list, analysis or models); `pending_steps` vs setting
   `app_version_seen` (missing + a collection.db = 1.0.1) → the card's Run buttons. Restart: POST /api/restart →
-  server exits `RESTART_CODE` 75 under a launcher (env `TRACK_ANALYZER_LAUNCHER`), whose loop runs `uv sync
-  --inexact` and starts it with --no-open; without one (1.0.1's launchers, a terminal) Mac/Linux `os.execv` into
-  `uv run dj-track-analyzer web`, Windows asks for a manual restart. The .bat must stay under 1800 bytes: cmd.exe
+  server exits `RESTART_CODE` 75 under a launcher (env `TRACK_ANALYZER_LAUNCHER`), whose loop starts it again
+  with --no-open; without one (1.0.1's launchers, a terminal) the binary replaces itself with the new one's `web`
+  (`webjobs::start_again`: exec on Mac/Linux, a child it waits for on Windows). The .bat must stay under 1800 bytes: cmd.exe
   re-reads a running batch file by byte offset, and 1.0.1's launcher reads on at byte 1817 after an update replaced
   it (past the end it just stops; `tests/test_update.py`); its own loop is one parenthesized block, parsed whole.
 - "Loading…" line: `web.doing(text)` names a step while it runs (the yielded `say` renames it for progress), and

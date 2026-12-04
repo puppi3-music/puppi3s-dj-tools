@@ -44,7 +44,7 @@
 
 <h2 id="before">Before you start</h2>
 <ul>
-  <li>Run every command from the project folder, as <code>uv run dj-track-analyzer &lt;command&gt;</code>. See <a href="index.html#running">Running a command</a>.</li>
+  <li>Run every command from the project folder, as <code>dj-track-analyzer &lt;command&gt;</code>. See <a href="index.html#running">Running a command</a>.</li>
   <li>The view needs Rubber Band 3.0 or newer. On a Mac: <code>brew install rubberband</code>; on Linux: <code>sudo apt install rubberband-cli</code>; on Windows: <a href="#install">install rubberband</a>. The Setup tab's <b>Extra tools</b> card installs it too.</li>
   <li>Scan your music normally first (<a href="library.html#scan">scan</a>): the view only takes tracks that have a normal scan.</li>
   <li><b>Pick any tempo.</b> The default is 145; add <code>--bpm 140</code> (or any tempo) to every action except <code>native</code> and <code>status</code>. Each tempo is a separate view with its own data in <code>data/at-&lt;bpm&gt;/</code>, so several can exist side by side. Only one can be loaded at a time.</li>
@@ -60,8 +60,8 @@
   <li><b>Changes:</b> the view's own data in <code>data/at-&lt;bpm&gt;/</code></li>
   <li><b>Needs:</b> Rubber Band, and a normal <code>scan</code></li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer tempo scan
-uv run dj-track-analyzer tempo scan --bpm 140</pre></div>
+<div class="cmd"><pre>dj-track-analyzer tempo scan
+dj-track-analyzer tempo scan --bpm 140</pre></div>
 <ul>
   <li>About an hour for 470 tracks the first time. It's resumable: stop it and run it again to carry on. Later runs only take new tracks.</li>
   <li>It uses Rubber Band's R2 engine, which changes the sound for the models far less than R3. (The page's player uses R3, which sounds best to the ear.)</li>
@@ -83,8 +83,8 @@ uv run dj-track-analyzer tempo scan --bpm 140</pre></div>
   <li class="ok"><b>Read only</b>, fine with your DJ app open</li>
   <li><b>Needs:</b> a <code>tempo scan</code> at that tempo</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer tempo report
-uv run dj-track-analyzer tempo report --limit 30</pre></div>
+<div class="cmd"><pre>dj-track-analyzer tempo report
+dj-track-analyzer tempo report --limit 30</pre></div>
 <p>It lists:</p><ul><li>genres at own tempo next to genres at the view tempo, and the most common changes</li><li>your colours at that tempo</li><li>the tracks that turn hardest or prettiest</li><li>the tracks with the most hype there, and the biggest hype risers</li></ul><p>The <b>Tempo view</b> tab on the page shows the same.</p>
 <h3>Options</h3>
 <div class="table-wrap"><table>
@@ -102,7 +102,7 @@ uv run dj-track-analyzer tempo report --limit 30</pre></div>
   <li><b>Changes:</b> writes <code>at-&lt;bpm&gt;/collection.csv</code> (or the <code>--out</code> file)</li>
   <li><b>Needs:</b> a <code>tempo scan</code> at that tempo</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer tempo export</pre></div>
+<div class="cmd"><pre>dj-track-analyzer tempo export</pre></div>
 <h3>Options</h3>
 <div class="table-wrap"><table>
 <thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
@@ -118,7 +118,7 @@ uv run dj-track-analyzer tempo report --limit 30</pre></div>
   <li><b>Changes:</b> writes <code>at-&lt;bpm&gt;/collection.nml</code> (or the <code>--out</code> file)</li>
   <li><b>Needs:</b> a <code>tempo scan</code> at that tempo</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer tempo nml</pre></div>
+<div class="cmd"><pre>dj-track-analyzer tempo nml</pre></div>
 <p>To switch Traktor itself to the view and back, use <a href="#tempo-load">tempo load</a> and <a href="#tempo-native">tempo native</a> instead.</p>
 <h3>Options</h3>
 <div class="table-wrap"><table>
@@ -137,9 +137,9 @@ uv run dj-track-analyzer tempo report --limit 30</pre></div>
   <li><b>Undo:</b> <a href="#tempo-native">tempo native</a>, or <b>Switch Traktor back to normal…</b> on the Tempo view tab</li>
   <li><b>Needs:</b> a <code>tempo scan</code> at that tempo</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer tempo load --dry-run
-uv run dj-track-analyzer tempo load
-uv run dj-track-analyzer tempo load --lexicon</pre></div>
+<div class="cmd"><pre>dj-track-analyzer tempo load --dry-run
+dj-track-analyzer tempo load
+dj-track-analyzer tempo load --lexicon</pre></div>
 <ul>
   <li>Per track it changes:
     <ul>
@@ -172,9 +172,9 @@ uv run dj-track-analyzer tempo load --lexicon</pre></div>
   <li><b>Changes:</b> your DJ app's collection (backup first); with <code>--lexicon</code> Lexicon's library too</li>
   <li><b>Needs:</b> a view loaded with <code>tempo load</code></li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer tempo native --dry-run
-uv run dj-track-analyzer tempo native
-uv run dj-track-analyzer tempo native --lexicon</pre></div>
+<div class="cmd"><pre>dj-track-analyzer tempo native --dry-run
+dj-track-analyzer tempo native
+dj-track-analyzer tempo native --lexicon</pre></div>
 <ul>
   <li>It puts back only genre, colour, Comment and the genre Smartlists, so cue points, plays, History and tracks added meanwhile all stay. The clock always goes back to your tempo.</li>
   <li>A genre, colour or Comment you changed yourself while the view was loaded is kept, and listed under <code>kept</code>.</li>
@@ -197,7 +197,7 @@ uv run dj-track-analyzer tempo native --lexicon</pre></div>
   <li><b>Changes:</b> the view's own data</li>
   <li><b>Needs:</b> a <code>tempo scan</code> at that tempo</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer tempo refresh</pre></div>
+<div class="cmd"><pre>dj-track-analyzer tempo refresh</pre></div>
 <p>Run it after editing <code>dj_genres.json</code> or retraining colours. <a href="colours.html#colors-train">colors train</a> with <code>--refresh-views</code> does it for every view.</p>
 <h3>Options</h3>
 <div class="table-wrap"><table>
@@ -211,7 +211,7 @@ uv run dj-track-analyzer tempo native --lexicon</pre></div>
 <ul class="facts">
   <li class="ok"><b>Read only</b>, fine with your DJ app open</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer tempo status</pre></div>
+<div class="cmd"><pre>dj-track-analyzer tempo status</pre></div>
 <p>The <b>Traktor tempo view</b> and <b>Lexicon tempo view</b> labels at the top of the web page show the same. No options.</p>
 
 <h2 id="install"><code>install rubberband</code></h2>
@@ -221,7 +221,7 @@ uv run dj-track-analyzer tempo native --lexicon</pre></div>
   <li><b>Changes:</b> puts the program in <code>data/tools/rubberband/</code></li>
   <li><b>Needs:</b> Windows and an internet connection</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer install rubberband</pre></div>
+<div class="cmd"><pre>dj-track-analyzer install rubberband</pre></div>
 <ul>
   <li>The download is checked against its known SHA-256 before anything is installed.</li>
   <li>On a Mac or Linux it installs nothing and prints the command to run instead: <code>brew install rubberband</code>, or <code>sudo apt install rubberband-cli</code> (or your distribution's package manager).</li>

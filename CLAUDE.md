@@ -2,7 +2,8 @@
 
 Local music-analysis tool for DJs: BPM, key/Camelot, subgenre, mood, a learned Traktor colour scale and a hype
 score, synced into Traktor Pro 4 or Rekordbox 7 (optionally Lexicon), with a local web page.
-macOS and Linux x86_64 (Linux has no Traktor: those steps say so), Python 3.11 via `uv`. Data dir: `data/` (`TRACK_ANALYZER_HOME`).
+macOS (Apple silicon), Windows and Linux x86_64 (Linux has no Traktor: those steps say so). One Rust binary,
+`dj-track-analyzer`, since 2.0 (no Python, no uv). Data dir: `data/` (`TRACK_ANALYZER_HOME`).
 
 Docs: README.md (install + full reference), docs/GUIDE.html (task-first guide, self-contained, opened in a browser), docs/commands/ (command reference, a page per area;
 `ref_coverage.py` checks it; `ref_index.py` rebuilds its search index after a page changes),
@@ -19,34 +20,37 @@ details go there, never in this file.
 - Anything that writes to files, Traktor or Lexicon gets `--dry-run`, a backup and an undo path.
 - Real Essentia models can't be downloaded in sandboxes; tests there use stand-ins for the TF models.
   Real-model behaviour is only verified by runs on a Mac, or in the Docker test image (below), which has them.
-- `tests/` (pytest, `uv sync --inexact --group test`, `uv run pytest`, ~2 s): a made-up library and Traktor
-  collection in a temp home (conftest sets HOME/USERPROFILE/TRACK_ANALYZER_HOME before import), with a stand-in
-  analysis (`fake_analysis`); scan, tag, Traktor writes/undo and Windows path rules are real. CI
-  (`.github/workflows/tests.yml`) runs them on Windows and Ubuntu and starts each launcher until the page answers.
+- Tests: `cargo test` (each crate's unit tests; `crates/app/tests/` runs the binary end to end on a made-up library
+  and Traktor collection in a temp home, with a stand-in analysis behind the `stand-in` feature: scan, tag, Traktor
+  and Rekordbox writes/undo, the page's API, update and Windows path rules are real). `sh scripts/app-build.sh suite`
+  runs them all as CI does (`.github/workflows/tests.yml`: Ubuntu, macOS, Windows, and each launcher started until
+  the page answers). docs/RUST-tests.md maps 1.x's `tests/*.py` to the Rust tests that replaced them.
 
 ## Files
-Code is the package `src/dj_track_analyzer/` (relative imports; uv installs it editable). Run it as
-`uv run dj-track-analyzer <command>` (entry point `cli:main`; no command prints the help) or `python -m dj_track_analyzer`.
-Shipped files the code reads (the page `web/`, `dj_genres.json`, the starter models and key weights in `starter/`)
-are in `resources/`, which the binary finds beside `bin/` (zip) or `target/` (checkout). Saved run output goes in
-`logs/` (gitignored). Skill scripts import `from dj_track_analyzer import …`.
+Code is the Cargo workspace (`Cargo.toml`): `crates/*` and `dsp/`. `sh scripts/app-build.sh` builds
+`target/release/dj-track-analyzer` with FFmpeg's libraries beside it (a bare `cargo build` doesn't place them);
+no command prints the help. Shipped files the binary reads (the page `web/`, `dj_genres.json`, the starter models and
+key weights in `starter/`) are in `resources/`, found beside `bin/` (zip) or `target/` (checkout). Saved run output
+goes in `logs/` (gitignored). Skill scripts run the binary or read the Rust sources. `pyproject.toml` and
+`src/dj_track_analyzer/cli.py` are only the shim a 1.x launcher runs after an update: it starts the binary.
+Notes, bugs.md and RUST.md name 1.x's Python code (`cues.py`'s `scan`, `analysis.resolve_audio`): the Rust function
+that ports one names it in its doc comment, so `grep -rn resolve_audio crates/` finds it.
 
-| File | What it is | Detail in |
+| Area | Where (crates/…) | Detail in |
 |---|---|---|
-| `analysis.py` | config, model loading, caches, `analyze_file`, custom genre training | docs/notes/core.md, pipeline.md |
-| `dsp/`, `crates/*` | Rust workspace (`Cargo.toml`): Essentia steps bit for bit, the PyO3 module `track_analyzer_dsp` (dsp/pyproject.toml), and per-area crates (audio, nets, features, store, analysis, tags, ml, library, demucs). Optional features `core`, `ffmpeg`, `tf`; `scripts/dsp-rust-mac.sh` builds all three. What each crate and file does: docs/RUST.md | docs/RUST.md, docs/notes/dsp.md |
-| `cli.py` | argparse CLI (`main`). The Rust CLI is `crates/app`: `spec.rs` edited by hand (`scripts/gen_cli_spec.py` checks it against cli.py), `native.rs` runs the commands moved so far (one file per area: web*.rs, cues*.rs, colors*.rs, rbsync.rs, appcmds.rs, …; list in docs/RUST.md); other bodies are handed to Python until stage 14 moves them | docs/notes/core.md, docs/RUST.md |
-| `collection.py` | `scan` (resumable, parallel workers, SQLite `collection.db`), CSV export | docs/notes/core.md |
-| `traktor.py` | `traktor` command, NML read/write, `find_collection()` | docs/notes/core.md |
-| `colors.py`, `hype.py`, `setplan.py` | learned colour scale; hype score; `set` arcs | docs/notes/colours-hype-set.md |
-| `tempo.py`, `lexicon.py` | catalogue as heard at one tempo; Lexicon Local API | docs/notes/tempo-lexicon-mixes.md |
-| `clips.py`, `mixreport.py`, `tracklist.py` | highlight clips; Mixes tab report; mix tracklists | docs/notes/tempo-lexicon-mixes.md |
-| `web.py`, `resources/web/` | `web` command, Starlette on 127.0.0.1:8766; page = `index.html` + `style.css` + `js/*.js` | docs/notes/web.md |
-| `jobs.py`, `update.py` | Setup tab status/jobs; `update` + update card | docs/notes/web.md |
-| `library.py`, `rekordbox.py` | DJ-app switch (`library.app()`, backend per app); Rekordbox master.db + ANLZ read/write, backups, undo | docs/notes/rekordbox.md |
-| `sync.py`, `trackfiles.py` | `sync` (all writers, one undo; `--copy` from the other app); moved/missing tracks for the tracks step | docs/notes/cues-grids.md, rekordbox.md |
-| `cues.py`, `gridfix.py` | `cues train/scan/show/apply/switch`; `grids check/show/apply` | docs/notes/cues-grids.md |
-| `keycnn.py`, `mygenres.py`, `resources/dj_genres.json` | MusicalKeyCNN key; your own genres; Discogs → DJ genre rules | docs/notes/keys-genres.md |
+| CLI | `app`: `main.rs`, `argparse.rs` (argparse's port: same help and errors), `spec.rs` (commands and options, edited by hand), `native.rs` (runs each command; one file per area below), `fail.rs` (worded errors) | docs/notes/core.md, docs/RUST.md |
+| One track's analysis | `analysis` (`pipeline.rs`, `groove.rs`), `features` (`keycnn.rs`, CQT, chroma, HPSS), `nets` (TF's C API; `app/tflib.rs` finds or downloads TF), `audio` (FFmpeg), `dsp/` (Essentia's DSP bit for bit), `store` (`cache.db`, `settings.json`); `app/analyze.rs`, `media.rs` | docs/notes/core.md, pipeline.md, dsp.md |
+| Scan, collection | `app/scanhost.rs`, `workers.rs`; `library/scanloop.rs`, `collection.rs` (`collection.db`, CSV) | docs/notes/core.md |
+| Traktor | `library/traktor.rs`, `write.rs`, `xml.rs`; `app/tk.rs` | docs/notes/core.md |
+| Colours, hype, sets | `app/colors.rs`, `colortrain.rs`, `colorapply.rs`, `colorexplain.rs`, `colordeep.rs`, `bundle.rs`; `library/hype.rs`, `setplan.rs`; `ml` (sklearn's models, saved as JSON) | docs/notes/colours-hype-set.md |
+| Tempo view, Lexicon | `app/tempscan.rs`, `lexicon.rs`; `library/tempo.rs`, `lexicon.rs` | docs/notes/tempo-lexicon-mixes.md |
+| Clips, mixes, tracklists | `app/clips.rs`, `mix.rs`; `library/clipcore.rs`, `mixes.rs`, `mixtools.rs`, `standalone*.rs` | docs/notes/tempo-lexicon-mixes.md |
+| Web page | `app/web.rs` (server on 127.0.0.1:8766), `webread.rs`, `webwrite.rs`, `webmedia.rs`; `resources/web/` (`index.html`, `style.css`, `js/*.js`) | docs/notes/web.md |
+| Jobs, setup, update | `app/webjobs.rs`, `appcmds.rs` (`setup`, `update`), `zipread.rs`; `library/jobs.rs`, `model_files.rs` | docs/notes/web.md |
+| Rekordbox, sync | `library/rekordbox.rs`, `rbwrite.rs`, `anlz.rs`, `plans.rs`; `app/rbsync.rs` | docs/notes/rekordbox.md, cues-grids.md |
+| Cues, grids | `app/cues.rs`, `cuetrain.rs`, `cuebars.rs`, `grids.rs`, `parts.rs`; `library/cues.rs`; `demucs` | docs/notes/cues-grids.md |
+| Keys, genres | `features/keycnn.rs`; `library/keys.rs`, `mygenres.rs`; `app/genretrain.rs`; `resources/dj_genres.json` | docs/notes/keys-genres.md |
+| Tags | `tags` (mutagen's layouts byte for byte) | docs/notes/bugs.md |
 
 ## Before you change something
 - Read the matching `docs/notes/*.md` first (table above), and **docs/notes/bugs.md** before touching caches,

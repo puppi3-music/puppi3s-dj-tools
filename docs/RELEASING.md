@@ -26,7 +26,8 @@ git checkout -b release-1.2.0
 
 Edit two files:
 
-- `pyproject.toml`: `version = "1.1.0"` → `version = "1.2.0"`.
+- `pyproject.toml`: `version = "1.1.0"` → `version = "1.2.0"`. (Since 2.0 this file is only the 1.x shim's stub, but it
+  still holds the app's version: the release workflow and `update` read it.)
 - `CHANGELOG.md`: `## Unreleased` → `## 1.2.0 (YYYY-MM-DD)`. This section becomes the release notes on GitHub, so
   read it through as a user would.
 
@@ -65,8 +66,10 @@ git tag v1.2.0 && git push origin v1.2.0
 ```
 
 The **release** workflow (repository › **Actions**) runs the tests again, checks that the tag matches
-`pyproject.toml` and that `CHANGELOG.md` has a `## 1.2.0` section, then publishes the release as **Latest**, with
-that section as its notes and a zip of the analyzer (launchers included). The Setup tab of existing installs asks
+`pyproject.toml` and that `CHANGELOG.md` has a `## 1.2.0` section, builds the program for macOS (Apple silicon), Linux and Windows
+(`app.yml`), then publishes the release as **Latest**, with that section as its notes and a zip of the analyzer: the
+launchers, `resources/`, and each system's program with its FFmpeg libraries in `bin/<system>/`. A macOS build can
+wait a while for one of GitHub's Apple silicon runners. The Setup tab of existing installs asks
 GitHub at most every 6 hours, so they see the update within that time.
 
 ## If the release workflow fails
@@ -80,12 +83,11 @@ git push --delete origin v1.2.0 && git tag -d v1.2.0
 
 Fix the files in a new pull request, merge it, and push the tag again (step 3).
 
-## The Rust module (`dsp-v…` tags)
+## Other releases on GitHub
 
-The `dsp/` module has releases of its own (tags `dsp-v<version>`), which installs download by themselves. They're
-only needed after changing the Rust code: see `docs/notes/dsp.md`. App releases don't touch them.
-
-The release is published once the Linux and Windows wheels are built. The two Mac wheels (Apple Silicon, Intel) are
-added to it by the `release-mac` job when GitHub's macOS runners have built them, which can take a while. Point
-`pyproject.toml` at the new release only after the Mac wheels are there, or installs on a Mac can't find one. If a
-Mac runner never came, re-run the failed jobs on the tag's run.
+- **`models-demucs-1`**: `htdemucs.onnx`, the Demucs model the app downloads the first time a track's loop ideas
+  open (`DEMUCS_URL` and `DEMUCS_SHA256` in `crates/library/src/model_files.rs`). It's a prerelease, so it never
+  becomes **Latest** (installs look for updates there). A new export goes up under a new tag (`models-demucs-2`), with
+  both constants changed, so installs that point at the old file keep working.
+- **`dsp-v…`**: 1.x's Rust module, which 1.x installs download by themselves. 2.0 doesn't use them, and there are no
+  new ones; keep them while anyone may still run 1.x.

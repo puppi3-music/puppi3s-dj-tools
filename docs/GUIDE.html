@@ -179,7 +179,7 @@ li > figure.shot { margin: 12px 0 4px; }
   <li><b>Get the app:</b> download the zip from the <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/releases/latest">latest release</a> (under <b>Assets</b>) and unzip it. That folder is the project folder.</li>
   <li><b>Start it</b> from the project folder:
   <ul>
-    <li><b>On a Mac:</b> double-click <code>Start Puppi3's Track Analyzer.command</code> in the project folder. If macOS won't open it the first time, go to <b>System Settings → Privacy &amp; Security</b>, scroll down and press <b>Open Anyway</b> (on macOS 14 or older: right-click it and choose <b>Open</b>). It installs whatever is missing, then opens the page in your browser.</li>
+    <li><b>On a Mac:</b> double-click <code>Start Puppi3's Track Analyzer.command</code> in the project folder. If macOS won't open it the first time, go to <b>System Settings → Privacy &amp; Security</b>, scroll down and press <b>Open Anyway</b> (on macOS 14 or older: right-click it and choose <b>Open</b>). It starts the analyzer (nothing to install: the zip holds it) and opens the page in your browser. It needs a Mac with Apple silicon (M1 or later); on an Intel Mac, keep using version 1.5.</li>
     <li><b>On Windows:</b> double-click <code>Start Puppi3's Track Analyzer.bat</code> in the project folder. If Windows warns that it's from the internet, choose <b>More info → Run anyway</b>.</li>
     <li><b>On Linux:</b> run <code>./"Start Puppi3's Track Analyzer.command"</code> from a terminal in the project folder. Traktor and Rekordbox don't run on Linux, so the steps that read or write them don't apply: scan a folder instead (the full list is under Linux in <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/blob/main/README.md#linux">README.md</a>).</li>
   </ul></li>
@@ -234,7 +234,7 @@ li > figure.shot { margin: 12px 0 4px; }
 <h2 id="first">First time: the Setup tab</h2>
 <p>Work down the Setup tab. Each step shows whether it's done, what it needs, and the command it runs. The steps below are in the page's order, named as a fresh install shows them.</p>
 <ul>
-  <li><b>Download the analysis models:</b> press <b>Download</b>, once (a few hundred MB).</li>
+  <li><b>Download the analysis models:</b> press <b>Download</b>, once: about 360 MB of models, and TensorFlow, which runs them (209 MB on a Mac, 114 MB on Linux, 79 MB on Windows). The first time you open a track's loop ideas, Demucs (174 MB) comes too.</li>
   <li><b>DJ app:</b> pick <b>Traktor</b> or <b>Rekordbox</b>.
   <ul>
     <li><b>Rekordbox:</b> its library (<code>master.db</code>) is found by itself, or pick it with <b>Browse…</b>. Everything this guide says about Traktor then works the same in Rekordbox: quit Rekordbox before writing, and its 8 colours stand in for Traktor's 7.</li>
@@ -477,17 +477,17 @@ li > figure.shot { margin: 12px 0 4px; }
   <li><b>Mood by fifth of the set.</b></li>
   <li><b>Changes of track:</b> how often the key change from one track to the next was the same key, one step, two steps or a clash.</li>
 </ul>
-<p>Mixes analysed before November 2026 count in fully once analysed again. The same in a terminal: <code>uv run dj-track-analyzer mixes</code>.</p>
+<p>Mixes analysed before November 2026 count in fully once analysed again. The same in a terminal: <code>dj-track-analyzer mixes</code>.</p>
 
 <h3 id="update">Updating the app</h3>
 <ol>
   <li>When a new release is out, the <b>Setup</b> link gets a dot, and the card at the top of the Setup tab says <b>Version … is out</b>, with <b>What's new</b> under it.</li>
   <li>Press <b>Update now…</b>. It shows how many of the app's files change, then <b>Write it</b> installs them. Your <code>data</code> folder (scans, models, training, settings) isn't touched.</li>
-  <li>The page starts again by itself with the new version (it installs new packages first, which can take a minute) and reloads.</li>
+  <li>The page starts again by itself with the new version and reloads.</li>
   <li>If the release needs something done once (work out the genres again, analyse everything again, new models), the card lists it under <b>After updating to version …</b>, each with a <b>Run</b> button. Press <b>Done, hide this</b> when you've done them.</li>
   <li>Something wrong with the new version? <b>Go back to …</b> on the same card installs the version you had (the app's files were backed up before the update).</li>
 </ol>
-<p class="small">The page asks GitHub for the newest release at most every 6 hours, and nothing else is sent; untick <b>check when the page opens</b> to turn that off.</p><p class="small"><b>Updates: Stable / Dev</b>: Stable installs only finished releases; Dev installs the newest work in progress (rebuilt after every change, may have bugs). Back on Stable you keep the dev build until the next release is out, nothing goes back. A clone is updated with <code>git pull</code> (only on <code>main</code> without changes of your own). <i>Updating from 1.0.1 on Windows:</i> after that one update, close the launcher's window and double-click <code>Start Puppi3's Track Analyzer.bat</code> again; later updates restart by themselves.</p>
+<p class="small">The page asks GitHub for the newest release at most every 6 hours, and nothing else is sent; untick <b>check when the page opens</b> to turn that off.</p><p class="small"><b>Updates: Stable / Dev</b>: Stable installs only finished releases; Dev installs the newest work in progress (rebuilt after every change, may have bugs). Back on Stable you keep the dev build until the next release is out, nothing goes back. A clone is updated with <code>git pull</code> (only on <code>main</code> without changes of your own), then built again with <code>sh scripts/app-build.sh</code>. <i>Updating from 1.x:</i> the update card installs 2.0 like any release; your scans and trained models stay (models trained in 1.x are converted, the old files kept). Afterwards the card offers <b>Download the new analysis models</b>: 2.0 runs them on a TensorFlow of its own. On an Intel Mac, stay on 1.5. <i>Updating from 1.0.1 on Windows:</i> after that one update, close the launcher's window and double-click <code>Start Puppi3's Track Analyzer.bat</code> again; later updates restart by themselves.</p>
 
 <!-- ───────────────────────────── -->
 <h2 id="reading">Reading the page</h2>
@@ -587,7 +587,7 @@ li > figure.shot { margin: 12px 0 4px; }
 <tr><td><code>my_cues.json</code></td><td>Your trained cue model (<b>Learn your cue points</b>)</td></tr>
 <tr><td><code>settings.json</code></td><td>Choices made on the page, such as which DJ app and where its library is; the terminal reads them too</td></tr>
 <tr><td><code>dj_genres.json</code></td><td>Optional: your edited copy of the genre rules, used instead of the app's</td></tr>
-<tr><td><code>models/</code></td><td>The downloaded AI models</td></tr>
+<tr><td><code>models/</code></td><td>The downloaded AI models, and TensorFlow, which runs them (<code>tensorflow-2.15.0/</code>)</td></tr>
 <tr><td><code>at-145/</code></td><td>The 145 BPM view (one folder per tempo, e.g. <code>at-140/</code>): its own <code>cache.db</code>, <code>collection.db</code>, <code>collection.csv</code> and <code>collection.nml</code></td></tr>
 <tr><td><code>tempo-loaded.json</code></td><td>Only while a tempo view is loaded in Traktor: your own values, so <code>tempo native</code> can put them back. Don't delete it</td></tr>
 <tr><td><code>lexicon-backups/</code></td><td>A copy of Lexicon's library taken before every <code>tempo load --lexicon</code> / <code>native --lexicon</code> (newest 10). Last resort: quit Lexicon, copy one over <code>~/Library/Application Support/lexicon/main.db</code> (Windows: <code>%APPDATA%\lexicon\main.db</code>), delete <code>main.db-wal</code> and <code>main.db-shm</code></td></tr>
@@ -614,11 +614,12 @@ li > figure.shot { margin: 12px 0 4px; }
 <tr><td>"No colour model yet"</td><td>Setup tab: <b>Your colour scale → Learn your colours</b> (<code>colors train</code>)</td></tr>
 <tr><td>"…from before confidence was measured properly. Retrain it"</td><td>Setup tab: <b>Your colour scale → Update training</b> (<code>colors train</code>)</td></tr>
 <tr><td>"The 145 BPM view is loaded in this Traktor collection" (or another tempo)</td><td>Switch back first: <b>Switch Traktor back to normal…</b> on the Tempo view tab (<code>tempo native</code>), Traktor closed, then try again</td></tr>
-<tr><td>"Rubber Band isn't installed"</td><td>Setup tab, Extra tools: install <b>rubberband</b>, or <code>brew install rubberband</code> on a Mac (Windows: <code>uv run dj-track-analyzer install rubberband</code>; Linux: <code>sudo apt install rubberband-cli</code>, version 3.0 or newer)</td></tr>
+<tr><td>"Rubber Band isn't installed"</td><td>Setup tab, Extra tools: install <b>rubberband</b>, or <code>brew install rubberband</code> on a Mac (Windows: <code>dj-track-analyzer install rubberband</code>; Linux: <code>sudo apt install rubberband-cli</code>, version 3.0 or newer)</td></tr>
 <tr><td>"Can't reach Lexicon's Local API"</td><td>Open Lexicon and turn on Settings → Integrations → Local API, then <b>Check again</b> (or run the command again)</td></tr>
 <tr><td>"Traktor is set to write tags to your files"</td><td>In Traktor: Preferences → File Management, turn off writing tags to files, quit Traktor, then <b>Load into Traktor…</b> again (<code>tempo load</code>)</td></tr>
 <tr><td>Tracks drop out of the @145 genre Smartlists after loading them into a deck</td><td>Traktor read the file's own tags back in. A view loaded with an older version of the app doesn't prevent this. With Traktor closed, on the Tempo view tab: <b>Switch Traktor back to normal…</b>, then <b>Load into Traktor…</b> again (<code>tempo native</code>, then <code>tempo load</code>)</td></tr>
 <tr><td>"No 145 BPM analysis yet" (or another tempo)</td><td>Scan that tempo first: Setup tab, set the BPM and press <b>Scan tempo view</b> (<code>tempo scan --bpm …</code>)</td></tr>
+<tr><td>"TensorFlow 2.15.0 isn't downloaded yet"</td><td>Setup tab: <b>Download the analysis models → Download</b> (<code>setup</code>). After an update from 1.x the card offers it too</td></tr>
 <tr><td>"Style models missing"</td><td>Setup tab: <b>Download the analysis models → Download</b> (<code>setup</code>). No command downloads models by itself, so <code>setup</code> has to come first</td></tr>
 <tr><td>"MAEST isn't downloaded" at the start of a scan, or <code>genre_basis</code> says "EffNet" without MAEST</td><td>Genres are using the EffNet model only. Setup tab: <b>Download MAEST too</b> (<code>setup</code> without <code>--no-maest</code>), then scan again (<b>Scan Traktor's collection</b>; <code>scan</code>): it adds MAEST to the tracks that lack it, no <code>--rescan</code> needed. If it still says this after <code>setup</code>, the reason is in <code>genre_basis.maest</code>: include that output when you report it</td></tr>
 <tr><td>"listed but missing" during a scan</td><td>Traktor knows tracks whose files moved or are on a disconnected drive. Reconnect the drive, or relocate them in Traktor</td></tr>
@@ -635,8 +636,8 @@ li > figure.shot { margin: 12px 0 4px; }
 <p>Every button in the page runs a command, shown while it runs, so you can do the same from a terminal (Terminal, or VS Code's). A few things are terminal-only for now:</p><ul><li>planning a set, and taking set or crate playlists out again</li><li>saving a tempo view as a spreadsheet or standalone collection (<code>tempo export</code>, <code>tempo nml</code>)</li><li>cutting clips from a mix's video (describing clips an editor made is on the page)</li><li>working out genres again or re-analysing everything outside an update (after an update, its card has a <b>Run</b> button for them)</li></ul>
 <ul>
   <li><b>Run every command from the project folder</b> in Terminal (or VS Code's terminal):
-    <div class="cmd"><pre>cd ~/Downloads/puppi3s-track-analyzer-1.4.3</pre></div> (the folder you unzipped, wherever you put it; in a clone, its <code>track-analyzer</code> folder). On Windows, use PowerShell or Command Prompt.</li>
-  <li><b>Every command starts with <code>uv run dj-track-analyzer</code></b>, for example <code>uv run dj-track-analyzer stats</code>. The copy buttons on this page copy the whole command.</li>
+    <div class="cmd"><pre>cd ~/Downloads/puppi3s-track-analyzer-2.0.0</pre></div> (the folder you unzipped, wherever you put it). On Windows, use PowerShell or Command Prompt.</li>
+  <li><b>Every command starts with <code>dj-track-analyzer</code></b>, for example <code>dj-track-analyzer stats</code>. The copy buttons on this page copy the whole command. The program is in the folder's <code>bin/</code> (<code>bin/macos-arm64/</code>, <code>bin/linux-x86_64/</code> or <code>bin/windows-x86_64/</code>): put that folder on your PATH once, as <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/blob/main/README.md#running-a-command">README's Running a command</a> shows.</li>
   <li><b>Try <code>--dry-run</code> first</b> on anything that changes files. It shows what would happen and changes nothing.</li>
   <li><b>To keep a copy of the output</b>, add <code>2>&amp;1 | tee logs/something.txt</code> to the end of a command. Handy when asking for help.</li>
 </ul>
@@ -655,18 +656,18 @@ li > figure.shot { margin: 12px 0 4px; }
   <li>Add them to Traktor and let Traktor analyse them.</li>
   <li>Quit Traktor.</li>
   <li>Preview the colours. This analyses the new tracks first, about 10–20 seconds each; <code>examples</code> lists what it would set, e.g. <code>Track.mp3: no colour → Orange</code>.
-    <div class="cmd"><pre>uv run dj-track-analyzer colors apply --dry-run</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer colors apply --dry-run</pre></div></li>
   <li>Set them:
-    <div class="cmd"><pre>uv run dj-track-analyzer colors apply</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer colors apply</pre></div></li>
   <li>Optional, genres too: preview, write the file tags, then update Traktor and its genre Smartlists.
-    <div class="cmd"><pre>uv run dj-track-analyzer tag --multi --dry-run</pre></div>
-    <div class="cmd"><pre>uv run dj-track-analyzer tag --multi</pre></div>
-    <div class="cmd"><pre>uv run dj-track-analyzer traktor</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer tag --multi --dry-run</pre></div>
+    <div class="cmd"><pre>dj-track-analyzer tag --multi</pre></div>
+    <div class="cmd"><pre>dj-track-analyzer traktor</pre></div></li>
   <li>Optional, hype scores. This updates Comment for all tracks, because new tracks can shift the ranking a little. (If a tempo view is loaded, switch back first with <code>tempo native</code>.)
-    <div class="cmd"><pre>uv run dj-track-analyzer hype --traktor</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer hype --traktor</pre></div></li>
   <li>Open Traktor and check the new tracks. Change any colour you disagree with; your own colours are never overwritten.</li>
   <li>Changed your mind? Before opening Traktor again:
-    <div class="cmd"><pre>uv run dj-track-analyzer traktor --undo</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer traktor --undo</pre></div></li>
 </ol>
 
 
@@ -675,9 +676,9 @@ li > figure.shot { margin: 12px 0 4px; }
 <ol>
   <li>Quit Traktor, so the collection is saved.</li>
   <li>Retrain. About a minute after the first time.
-    <div class="cmd"><pre>uv run dj-track-analyzer colors train 2>&amp;1 | tee logs/colors.txt</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer colors train 2>&amp;1 | tee logs/colors.txt</pre></div></li>
   <li>Optional: see whether the colour profile changed.
-    <div class="cmd"><pre>uv run dj-track-analyzer colors explain</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer colors explain</pre></div></li>
 </ol>
 
 
@@ -685,14 +686,14 @@ li > figure.shot { margin: 12px 0 4px; }
 <p class="ref-link">All options: <a href="commands/colours.html#colors-review">Colours</a> reference</p>
 <ol>
   <li>List the tracks whose sound disagrees most with the colour you gave them:
-    <div class="cmd"><pre>uv run dj-track-analyzer colors review</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer colors review</pre></div></li>
   <li>Listen to the tracks at the top of the list in Traktor, and recolour the ones you agree are off.</li>
   <li>Or let the app recolour only the clearest cases. A track qualifies when the model puts it at least 2.5 colours away from yours. Tracks it placed at that spot must also really have been that colour or a neighbour at least 75% of the time. Those show <code>meets_apply_threshold: true</code>.
     <ol>
       <li>Preview. This lists only the tracks that would be recoloured:
-        <div class="cmd"><pre>uv run dj-track-analyzer colors review --apply --dry-run</pre></div></li>
+        <div class="cmd"><pre>dj-track-analyzer colors review --apply --dry-run</pre></div></li>
       <li>Quit Traktor, then:
-        <div class="cmd"><pre>uv run dj-track-analyzer colors review --apply</pre></div>
+        <div class="cmd"><pre>dj-track-analyzer colors review --apply</pre></div>
         It asks about each track: <b>y</b> recolours it, <b>n</b> keeps your colour, <b>k</b> keeps it and never asks about that track again, <b>a</b> recolours all the rest, <b>c</b> cancels without changing anything. Add <code>--yes</code> to skip the questions.</li>
       <li>Stricter: <code>--min-gap 3</code> or <code>--min-confidence 0.85</code>. Undo with <code>traktor --undo</code> before you open Traktor again (afterwards it refuses unless you add <code>--force</code>, which loses what Traktor saved).</li>
     </ol></li>
@@ -703,54 +704,54 @@ li > figure.shot { margin: 12px 0 4px; }
 <h3 id="cli-understand">Understanding my collection</h3>
 <p class="ref-link">All options: <a href="commands/library.html#stats">Library and analysis</a> reference</p>
 <ul>
-  <li>The web page itself: <div class="cmd"><pre>uv run dj-track-analyzer web</pre></div> (<code>--export set.html</code> saves a snapshot instead).</li>
-  <li>What each colour means (see <a href="#res-explain">reading <code>colors explain</code></a>): <div class="cmd"><pre>uv run dj-track-analyzer colors explain</pre></div></li>
-  <li>Tracks per genre, keys, BPM spread, tracks per colour: <div class="cmd"><pre>uv run dj-track-analyzer stats</pre></div></li>
+  <li>The web page itself: <div class="cmd"><pre>dj-track-analyzer web</pre></div> (<code>--export set.html</code> saves a snapshot instead).</li>
+  <li>What each colour means (see <a href="#res-explain">reading <code>colors explain</code></a>): <div class="cmd"><pre>dj-track-analyzer colors explain</pre></div></li>
+  <li>Tracks per genre, keys, BPM spread, tracks per colour: <div class="cmd"><pre>dj-track-analyzer stats</pre></div></li>
   <li>The spreadsheet: <div class="cmd"><pre>open data/collection.csv</pre></div> On Windows: <code>start data\collection.csv</code>; on Linux: <code>xdg-open data/collection.csv</code>.</li>
 </ul>
 
 <h3 id="cli-hold">Holding a genre or colour</h3>
 <p class="ref-link">All options: <a href="commands/genres.html#hold">Genres and tags</a> reference</p>
 <p>By part of the file name; <code>hold</code> alone lists them, <code>--release</code> takes one off:</p>
-<div class="cmd"><pre>uv run dj-track-analyzer hold --genre "part of the name"</pre></div>
+<div class="cmd"><pre>dj-track-analyzer hold --genre "part of the name"</pre></div>
 
 <h3 id="cli-cues">Cue points and beat grids</h3>
 <p class="ref-link">All options: <a href="commands/cues-grids-sync.html">Cues, grids and sync</a> reference</p>
 <p>Learning and listening work from a terminal; approving needs the page. Writing what you approved:</p>
-<div class="cmd"><pre>uv run dj-track-analyzer cues train</pre></div>
-<div class="cmd"><pre>uv run dj-track-analyzer cues scan</pre></div>
-<div class="cmd"><pre>uv run dj-track-analyzer cues show "part of the name"</pre></div>
-<div class="cmd"><pre>uv run dj-track-analyzer cues apply --dry-run</pre></div>
-<div class="cmd"><pre>uv run dj-track-analyzer cues apply</pre></div>
-<div class="cmd"><pre>uv run dj-track-analyzer grids check</pre></div>
-<div class="cmd"><pre>uv run dj-track-analyzer grids show "part of the name"</pre></div>
-<div class="cmd"><pre>uv run dj-track-analyzer grids apply --dry-run</pre></div>
-<div class="cmd"><pre>uv run dj-track-analyzer grids apply</pre></div>
+<div class="cmd"><pre>dj-track-analyzer cues train</pre></div>
+<div class="cmd"><pre>dj-track-analyzer cues scan</pre></div>
+<div class="cmd"><pre>dj-track-analyzer cues show "part of the name"</pre></div>
+<div class="cmd"><pre>dj-track-analyzer cues apply --dry-run</pre></div>
+<div class="cmd"><pre>dj-track-analyzer cues apply</pre></div>
+<div class="cmd"><pre>dj-track-analyzer grids check</pre></div>
+<div class="cmd"><pre>dj-track-analyzer grids show "part of the name"</pre></div>
+<div class="cmd"><pre>dj-track-analyzer grids apply --dry-run</pre></div>
+<div class="cmd"><pre>dj-track-analyzer grids apply</pre></div>
 <p><code>apply</code> needs Traktor closed; undo with <code>traktor --undo</code>. Works the same with Rekordbox (grid fixes rewrite its analysis file; tracks with tempo changes are listed, not moved).</p>
 
 <h3 id="cli-sync">Sync everything, and fixing one track by hand</h3>
 <p class="ref-link">All options: <a href="commands/cues-grids-sync.html#sync">Cues, grids and sync</a> and <a href="commands/genres.html#edit">Genres and tags</a> reference</p>
-<div class="cmd"><pre>uv run dj-track-analyzer sync --dry-run</pre></div>
-<div class="cmd"><pre>uv run dj-track-analyzer sync</pre></div>
-<div class="cmd"><pre>uv run dj-track-analyzer sync --only tracks,cues</pre></div>
-<div class="cmd"><pre>uv run dj-track-analyzer sync --undo</pre></div>
+<div class="cmd"><pre>dj-track-analyzer sync --dry-run</pre></div>
+<div class="cmd"><pre>dj-track-analyzer sync</pre></div>
+<div class="cmd"><pre>dj-track-analyzer sync --only tracks,cues</pre></div>
+<div class="cmd"><pre>dj-track-analyzer sync --undo</pre></div>
 <p>From the other DJ app: <code>sync --copy --dry-run</code>, then <code>sync --copy</code>; undo with <code>sync --copy --undo</code>.</p>
 <p>One track's colour, key, genre, hype or BPM by hand (into Traktor too, unless <code>--no-traktor</code>); <code>edit</code> alone lists the tracks you edited, <code>--clear colour</code> (or <code>--clear genre</code>, <code>--clear hype</code>, <code>--clear bpm</code>) goes back to the analysis:</p>
-<div class="cmd"><pre>uv run dj-track-analyzer edit "part of the name" --colour Red --hype 8 --dry-run</pre></div>
-<div class="cmd"><pre>uv run dj-track-analyzer edit "part of the name" --clear hype</pre></div>
+<div class="cmd"><pre>dj-track-analyzer edit "part of the name" --colour Red --hype 8 --dry-run</pre></div>
+<div class="cmd"><pre>dj-track-analyzer edit "part of the name" --clear hype</pre></div>
 <p>Which genres are used after <code>train</code>: <code>train --use starter</code> (built-in only), <code>--use both</code> (yours where one fits), or <code>--use mine</code> (yours on every track).</p>
 
 <h3 id="cli-hype">Finding hype tracks</h3>
 <p class="ref-link">All options: <a href="commands/hype-sets.html#hype">Hype, sets and crates</a> reference</p>
 <ul>
   <li><b>Most hype first</b> (add <code>--least</code> for the chill end):
-    <div class="cmd"><pre>uv run dj-track-analyzer hype</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer hype</pre></div></li>
   <li><b>For the next track in a set:</b> tracks within 4% of 126 BPM that mix with 8A, most hype first. Add <code>--colour Yellow</code> to stay within one colour.
-    <div class="cmd"><pre>uv run dj-track-analyzer hype --bpm 126 --key 8A</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer hype --bpm 126 --key 8A</pre></div></li>
   <li><b>Underrated tracks:</b> very hype (8+) but rated 4★ or less, or played at most once. Worth a listen and maybe a fifth star.
-    <div class="cmd"><pre>uv run dj-track-analyzer hype --gems</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer hype --gems</pre></div></li>
   <li><b>In Traktor:</b> <span class="stop">Traktor closed</span> run the command below (<code>--dry-run</code> first to preview), then show the <b>Comment</b> column in Traktor's track list (right-click the column header) and sort by it.
-    <div class="cmd"><pre>uv run dj-track-analyzer hype --traktor</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer hype --traktor</pre></div></li>
 </ul>
 
 
@@ -758,21 +759,21 @@ li > figure.shot { margin: 12px 0 4px; }
 <p class="ref-link">All options: <a href="commands/hype-sets.html#set">Hype, sets and crates</a> reference</p>
 <ul>
   <li><b>A warm-up set of 20 tracks:</b> the table shows each slot's aim (colour/hype), the track picked for it, its key (✗ where it doesn't mix with the track before) and the set's length if every track played in full. Nothing is written.
-    <div class="cmd"><pre>uv run dj-track-analyzer set</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer set</pre></div></li>
   <li><b>Other shapes:</b> <code>--arc peak</code>, <code>journey</code> (pretty → hard peak → back), <code>closing</code>, or your own colour/hype points, spaced evenly. <code>--tracks</code> sets the length.
-    <div class="cmd"><pre>uv run dj-track-analyzer set --arc Magenta/3,Red/9,Violet/6 --tracks 30</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer set --arc Magenta/3,Red/9,Violet/6 --tracks 30</pre></div></li>
   <li><b>At your play tempo:</b> if you play everything at 145 with key lock, plan with the colours and hype heard at 145 (needs that <a href="#tempo">tempo view</a>). Keys stay the tracks' own.
-    <div class="cmd"><pre>uv run dj-track-analyzer set --tempo 145</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer set --tempo 145</pre></div></li>
   <li><b>Mixing by BPM instead:</b> each next track within 3% of the last, the set rising from 124 to 132 BPM.
-    <div class="cmd"><pre>uv run dj-track-analyzer set --arc peak --bpm-step 3 --bpm 124-132</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer set --arc peak --bpm-step 3 --bpm 124-132</pre></div></li>
   <li><b>From one crate, with a fixed opener:</b> <code>--playlist</code> takes the tracks of one Traktor playlist; <code>--start</code> / <code>--end</code> pin the first and last track; <code>--exclude</code> leaves tracks out.
-    <div class="cmd"><pre>uv run dj-track-analyzer set --playlist "My crate" --start "part of the name"</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer set --playlist "My crate" --start "part of the name"</pre></div></li>
   <li><b>The set in Traktor:</b> <span class="stop">Traktor closed</span> writes it as a playlist in <b>Sets (Track Analyzer)</b>, named <code>Set &lt;date&gt; &lt;arc&gt;</code> unless you pass <code>--name</code> (the same name is replaced). <code>--dry-run</code> first to preview; <code>set --remove "&lt;name&gt;"</code> takes it out again.
-    <div class="cmd"><pre>uv run dj-track-analyzer set --traktor --name "Friday warm-up"</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer set --traktor --name "Friday warm-up"</pre></div></li>
   <li><b>The crates:</b> Warm-up (most approachable first), Peak (most hype, hardest first) and Closing (most hype, prettiest first). Change the hype limits with <code>--warmup-max-hype</code>, <code>--peak-min-hype</code>, <code>--closing-min-hype</code>; <code>--limit</code> shows more per crate.
-    <div class="cmd"><pre>uv run dj-track-analyzer crates</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer crates</pre></div></li>
   <li><b>The crates in Traktor:</b> <span class="stop">Traktor closed</span> playlists in <b>Crates (Track Analyzer)</b>; run it again after scanning or recolouring to refresh them. With <code>--tempo 145</code> they're named "Warm-up @145" and so on, next to the normal ones. <code>crates --remove</code> takes them out (add <code>--tempo 145</code> for those).
-    <div class="cmd"><pre>uv run dj-track-analyzer crates --traktor</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer crates --traktor</pre></div></li>
 </ul>
 
 
@@ -780,18 +781,18 @@ li > figure.shot { margin: 12px 0 4px; }
 <p class="ref-link">All options: <a href="commands/genres.html">Genres and tags</a> reference</p>
 <ol>
   <li>Analyse new or changed tracks:
-    <div class="cmd"><pre>uv run dj-track-analyzer scan --traktor</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer scan --traktor</pre></div></li>
   <li>Check the <code>genres_multi</code> column in collection.csv. That's what will be written.</li>
   <li>Preview, then write the file tags. Navidrome picks them up on its next library scan.
-    <div class="cmd"><pre>uv run dj-track-analyzer tag --multi --dry-run</pre></div>
-    <div class="cmd"><pre>uv run dj-track-analyzer tag --multi</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer tag --multi --dry-run</pre></div>
+    <div class="cmd"><pre>dj-track-analyzer tag --multi</pre></div></li>
   <li><span class="stop">Traktor closed</span> Preview, then set the genres in Traktor and build the <b>Genres (Track Analyzer)</b> Smartlist folder:
-    <div class="cmd"><pre>uv run dj-track-analyzer traktor --dry-run</pre></div>
-    <div class="cmd"><pre>uv run dj-track-analyzer traktor</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer traktor --dry-run</pre></div>
+    <div class="cmd"><pre>dj-track-analyzer traktor</pre></div></li>
   <li>To undo: <code>untag</code> for the files, <code>traktor --undo</code> for Traktor.</li>
 </ol>
 <p>Edited <code>dj_genres.json</code> (or the app's genre list changed in an update)? Work out every track's genres again from the saved analysis, in seconds, then check the CSV and continue from step 3:</p>
-<div class="cmd"><pre>uv run dj-track-analyzer regenre</pre></div>
+<div class="cmd"><pre>dj-track-analyzer regenre</pre></div>
 <div class="note"><p><b>Tested with Traktor Pro 4.5:</b> Traktor opens and saves a collection edited by this app, and the genre Smartlists show the right tracks. If something ever looks wrong, quit Traktor and run <code>traktor --undo</code>.</p></div>
 
 
@@ -801,36 +802,36 @@ li > figure.shot { margin: 12px 0 4px; }
 <p><b>Any tempo works.</b> The default is 145. Add <code>--bpm 140</code> (or any tempo) to <code>scan</code>, <code>report</code>, <code>export</code>, <code>nml</code>, <code>refresh</code> and <code>load</code>; each tempo is its own view in <code>data/at-&lt;bpm&gt;/</code>. Only one can be loaded at a time, and <code>native</code> switches back whichever one is. The steps below use the default.</p>
 <ol>
   <li>Once: install Rubber Band, the time-stretcher. On a Mac:
-    <div class="cmd"><pre>brew install rubberband</pre></div>On Windows: <code>uv run dj-track-analyzer install rubberband</code>. On Linux: <code>sudo apt install rubberband-cli</code> (version 3.0 or newer).</li>
+    <div class="cmd"><pre>brew install rubberband</pre></div>On Windows: <code>dj-track-analyzer install rubberband</code>. On Linux: <code>sudo apt install rubberband-cli</code> (version 3.0 or newer).</li>
   <li>Make sure new tracks are scanned normally first, then analyse at your tempo. About an hour the first time; resumable, and later runs only do new or changed tracks.
-    <div class="cmd"><pre>uv run dj-track-analyzer scan --traktor</pre></div>
-    <div class="cmd"><pre>uv run dj-track-analyzer tempo scan 2>&amp;1 | tee logs/tempo-scan.txt</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer scan --traktor</pre></div>
+    <div class="cmd"><pre>dj-track-analyzer tempo scan 2>&amp;1 | tee logs/tempo-scan.txt</pre></div></li>
   <li>See what changes (see <a href="#res-tempo">reading <code>tempo report</code></a>):
-    <div class="cmd"><pre>uv run dj-track-analyzer tempo report</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer tempo report</pre></div></li>
   <li>Optional, look at it without touching Traktor: a spreadsheet, or a standalone copy of your collection. Both go to <code>data/at-145/</code> (<code>at-&lt;bpm&gt;/</code> for other tempos).
-    <div class="cmd"><pre>uv run dj-track-analyzer tempo export</pre></div>
-    <div class="cmd"><pre>uv run dj-track-analyzer tempo nml</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer tempo export</pre></div>
+    <div class="cmd"><pre>dj-track-analyzer tempo nml</pre></div></li>
   <li>Optional, switch Traktor to the view. Quit Traktor, preview, then load:
-    <div class="cmd"><pre>uv run dj-track-analyzer tempo load --dry-run</pre></div>
-    <div class="cmd"><pre>uv run dj-track-analyzer tempo load</pre></div>
+    <div class="cmd"><pre>dj-track-analyzer tempo load --dry-run</pre></div>
+    <div class="cmd"><pre>dj-track-analyzer tempo load</pre></div>
     Traktor then shows, per track: the genres heard at the view tempo; <i>your</i> colour moved by how far the model thinks the track shifts (uncoloured tracks stay uncoloured); the view's hype in Comment. The <b>Genres (Track Analyzer)</b> folder is swapped for <b>Genres @145 (Track Analyzer)</b>, and the clock is set to the view tempo (tracks follow it only with Sync on and the clock as master).</li>
   <li>Switch back (Traktor closed). Cue points, plays, History and new tracks from while the view was loaded all stay. If you changed a genre, colour or Comment yourself in the meantime, your change is kept and listed under <code>kept</code>. The clock always goes back to your tempo.
-    <div class="cmd"><pre>uv run dj-track-analyzer tempo native</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer tempo native</pre></div></li>
   <li>Optional, Lexicon too. Open Lexicon, turn on Settings → Integrations → <b>Local API</b> once, then add <code>--lexicon</code>. Lexicon's genre, colour, comment ("Hype NN" after your text) and Energy (the view's hype, 1–10) switch to the view. A <b>Genres @145 (Track Analyzer)</b> Smartlist folder appears there too; <code>native</code> takes it out and puts Lexicon's own energy back. If Traktor already has the view, only Lexicon is switched. While it's loaded, don't sync Lexicon → Traktor or import from Traktor; syncing to your USB is fine (sync again after switching back).
-    <div class="cmd"><pre>uv run dj-track-analyzer tempo load --lexicon --dry-run</pre></div>
-    <div class="cmd"><pre>uv run dj-track-analyzer tempo load --lexicon</pre></div>
-    <div class="cmd"><pre>uv run dj-track-analyzer tempo native --lexicon</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer tempo load --lexicon --dry-run</pre></div>
+    <div class="cmd"><pre>dj-track-analyzer tempo load --lexicon</pre></div>
+    <div class="cmd"><pre>dj-track-analyzer tempo native --lexicon</pre></div></li>
   <li>While a view is loaded, <code>hype</code>, <code>stats</code> and <code>export</code> show the view (hype at the view tempo). Add <code>--native</code> to see each track at its own tempo.</li>
   <li>Changed <code>dj_genres.json</code> or retrained colours? Redo the view's genres, colours and hype from the saved analysis (seconds):
-    <div class="cmd"><pre>uv run dj-track-analyzer tempo refresh</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer tempo refresh</pre></div></li>
   <li>Not sure which is loaded?
-    <div class="cmd"><pre>uv run dj-track-analyzer tempo status</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer tempo status</pre></div></li>
 </ol>
 
 
 <h3 id="cli-one-track">One track, and recorded mixes</h3>
 <p class="ref-link">All options: <a href="commands/library.html#analyze">Library and analysis</a> and <a href="commands/mixes.html">Mixes and clips</a> reference</p>
-<div class="cmd"><pre>uv run dj-track-analyzer analyze "/path/to/track.mp3"</pre></div>
+<div class="cmd"><pre>dj-track-analyzer analyze "/path/to/track.mp3"</pre></div>
 <p>To get the path: in Finder, hold <b>Option</b>, right-click the file and choose <b>Copy "…" as Pathname</b>. On Windows: Shift + right-click the file → <i>Copy as path</i>. On Linux, drag the file into the terminal window. Keep the quotes around it. Files over 12 minutes are treated as DJ mixes: they get a timeline in 2-minute steps and a readable summary after the JSON (<code>--segments 60</code> for 1-minute steps).</p>
 <p id="cli-mix"><b>Checking a recorded mix against what you played:</b> add <code>--tracklist</code> to a Traktor recording. It finds that session's history file, and places each track in the recording. Per track it shows the key Traktor has against the key heard, the tempo you played it at and whether key lock was on.</p>
 <p>It names the mix by how it sounds as played, with the speed-up and your mixing (stems, layers, effects) counted. Only the models' habit of calling almost any sped-up track psytrance is held back, as in the tempo view, so scan the tracks first. With <code>tempo scan</code> at about the tempo you played, it also lists what your mixing pushed up or down. </p>
@@ -842,21 +843,20 @@ li > figure.shot { margin: 12px 0 4px; }
 <p class="ref-link">All options: <a href="commands/app.html#update">The app itself</a> reference</p>
 <ol>
   <li>See what's new, then install it (<code>--dry-run</code> first shows what would change; <code>--undo</code> goes back to the version before):
-    <div class="cmd"><pre>uv run dj-track-analyzer update --check</pre></div>
-    <div class="cmd"><pre>uv run dj-track-analyzer update</pre></div></li>
-  <li>Install new dependencies (<code>--inexact</code> keeps extras you installed, such as stems), then download any new models:
-    <div class="cmd"><pre>uv sync --inexact</pre></div>
-    <div class="cmd"><pre>uv run dj-track-analyzer setup</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer update --check</pre></div>
+    <div class="cmd"><pre>dj-track-analyzer update</pre></div></li>
+  <li>Start the analyzer again (its launcher, or <code>web</code>), then download any new models:
+    <div class="cmd"><pre>dj-track-analyzer setup</pre></div></li>
   <li>If the release notes say so, retrain your colours: <code>colors train</code> (about a minute).</li>
   <li>If the genre list changed, redo the genres from the saved analysis (seconds), then tag and sync as in <a href="#cli-genres">Genres</a>:
-    <div class="cmd"><pre>uv run dj-track-analyzer regenre</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer regenre</pre></div></li>
   <li>If the update notes say so, re-analyse everything (about half an hour per 500 tracks on an M1 Pro):
-    <div class="cmd"><pre>uv run dj-track-analyzer scan --traktor --rescan 2>&amp;1 | tee logs/scan.txt</pre></div></li>
+    <div class="cmd"><pre>dj-track-analyzer scan --traktor --rescan 2>&amp;1 | tee logs/scan.txt</pre></div></li>
 </ol>
 
 
 <h3 id="commands">All commands</h3>
-<p>Each is run as <code>uv run dj-track-analyzer &lt;command&gt;</code>. Anything marked in colour changes your files or Traktor. Every option of a command: its page in the <a href="commands/index.html">command reference</a>, or <code>--help</code>.</p>
+<p>Each is run as <code>dj-track-analyzer &lt;command&gt;</code>. Anything marked in colour changes your files or Traktor. Every option of a command: its page in the <a href="commands/index.html">command reference</a>, or <code>--help</code>.</p>
 <input class="filter" id="cmd-filter" type="search" placeholder="Filter commands…" aria-label="Filter commands">
 <div class="table-wrap"><table id="cmd-table">
 <thead><tr><th>Command</th><th>What it does</th><th>Changes</th></tr></thead>

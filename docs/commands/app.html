@@ -37,7 +37,7 @@
 
 <h2 id="before">Before you start</h2>
 <ul>
-  <li>Run every command from the project folder, as <code>uv run dj-track-analyzer &lt;command&gt;</code>. See <a href="index.html#running">Running a command</a>.</li>
+  <li>Run every command from the project folder, as <code>dj-track-analyzer &lt;command&gt;</code>. See <a href="index.html#running">Running a command</a>.</li>
   <li>The launcher (<code>Start Puppi3's Track Analyzer.command</code> on a Mac, <code>.bat</code> on Windows; on Linux, run the <code>.command</code> file from a terminal) does the same as <code>web</code>, and also starts the page again after an update.</li>
   <li>Most of the page comes from your scan: <a href="library.html#scan">scan</a> first.</li>
   <li>Both are fine with your DJ app open.</li>
@@ -51,9 +51,9 @@
   <li><b>Changes:</b> nothing while you browse; only buttons that say so write (holds, cue approvals, saved samples, the Setup tab's writers), with a preview first</li>
   <li><b>Needs:</b> a scan for most tabs; saved mix analyses in <code>logs/</code> for the Mixes tab</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer web
-uv run dj-track-analyzer web --no-open --port 8800
-uv run dj-track-analyzer web --export snapshot.html</pre></div>
+<div class="cmd"><pre>dj-track-analyzer web
+dj-track-analyzer web --no-open --port 8800
+dj-track-analyzer web --export snapshot.html</pre></div>
 <ul>
   <li>The page is at <code>http://127.0.0.1:8766/</code>. It answers only this computer's own names, so another web site can't reach it.</li>
   <li><code>--host 0.0.0.0</code> opens it to other devices on your network. It has no password: only on your home network, and never port-forward it.</li>
@@ -78,16 +78,16 @@ uv run dj-track-analyzer web --export snapshot.html</pre></div>
   <li><b>Changes:</b> the app's own files; backups in <code>data/app-backups/</code></li>
   <li><b>Needs:</b> an internet connection</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer update --check
-uv run dj-track-analyzer update --dry-run
-uv run dj-track-analyzer update
-uv run dj-track-analyzer update --undo</pre></div>
+<div class="cmd"><pre>dj-track-analyzer update --check
+dj-track-analyzer update --dry-run
+dj-track-analyzer update
+dj-track-analyzer update --undo</pre></div>
 <ul>
   <li><code>--check</code> only says whether a newer release is out, and what's new.</li>
   <li>The release's download is checked against its checksum before anything is written; if it fails halfway, the old version is put back at once.</li>
-  <li>After an update, start the analyzer again (its launcher, or <code>web</code>) to use the new version. From a terminal, then run <code>uv sync --inexact</code> and <code>setup</code> for new packages and models; the guide's <a href="../GUIDE.html#cli-update">Updating the app</a> lists the steps a release can need after that.</li>
+  <li>After an update, start the analyzer again (its launcher, or <code>web</code>) to use the new version. From a terminal, then run <code>setup</code> for new models; the guide's <a href="../GUIDE.html#cli-update">Updating the app</a> lists the steps a release can need after that.</li>
   <li>Which builds you get follows the Setup tab's <b>Updates: Stable / Dev</b>: Stable installs only finished releases, Dev also the newest work in progress. It never goes back to an older version on its own.</li>
-  <li>In a git clone it runs <code>git pull</code> on <code>main</code>, only without changes of your own; <code>--undo</code> goes back to the commit it was on.</li>
+  <li>In a git clone it runs <code>git pull</code> on <code>main</code>, only without changes of your own; build it again afterwards (<code>sh scripts/app-build.sh</code>). <code>--undo</code> goes back to the commit it was on.</li>
   <li>On the page this is the Setup tab's <b>Update now…</b> and <b>Go back to …</b>.</li>
 </ul>
 <h3>Options</h3>

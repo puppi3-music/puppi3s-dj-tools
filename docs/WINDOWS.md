@@ -5,6 +5,11 @@ checked on a real Windows PC with Traktor Pro 4 and by the tests on GitHub's Win
 written as the plan (October 2026) and are kept with what each step found. Items still marked **verify** were not
 seen on a real install (OneDrive Documents, network drives, MODIFIED seconds).
 
+**2.0 (December 2026):** on Windows too the app is one Rust binary, with no Python, uv or .venv. The release zip's
+`bin/windows-x86_64/` holds `dj-track-analyzer.exe`, FFmpeg's DLLs (PyAV's build) and the Visual C++ 2015-2022
+runtime; TensorFlow is Google's C library 2.15.0, downloaded by `setup` into the data folder (docs/RUST.md stage
+15-5). The `.bat` runs the binary. The Python-era steps below (uv, wheels, `.venv`) are kept as history.
+
 The plan is a **native Windows** port. WSL2 is described at the end as a stopgap, with its downsides.
 
 ## The blocker: Essentia (removed, stage 7)

@@ -35,6 +35,6 @@ Copyright (c) 2002-2021 Erik de Castro Lopo. <https://github.com/libsndfile/libs
 
 ## Rust crates
 
-The compiled module also contains code from the crates in `Cargo.lock` (pyo3, rayon and others), under MIT,
-Apache-2.0 and Unicode-3.0. Their licence texts are in `licenses/THIRD-PARTY-RUST.md`, made by `tools/gen_third_party.py`
-(run it again after changing dependencies).
+The program also contains code from the crates in the workspace's `Cargo.lock` (rayon, libm and others). Every
+crate in the program, with its licence text, is in the repo's `licenses/THIRD-PARTY-RUST.md`, made by
+`scripts/gen_third_party.py` (run it again after changing dependencies).

@@ -7,3 +7,4 @@ dsp/src/fft4096.rs
 docs/img/
 resources/starter/
 docs/GUIDE.html
+licenses/THIRD-PARTY-RUST.md

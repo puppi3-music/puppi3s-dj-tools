@@ -42,7 +42,7 @@ When a track is in your Traktor collection, Traktor's own BPM and key are stored
 8. [Optional: learn your own genres](#8-optional-learn-your-own-genres)
 9. [All commands](#9-all-commands) · [Settings](#settings) · [Project layout](#project-layout) · [Good to know](#good-to-know)
 
-Every command runs from the project folder and starts with `uv run dj-track-analyzer` (it used to be `uv run server.py`; see [Project layout](#project-layout)). Anything that changes your files or Traktor has a `--dry-run` that shows what would happen and changes nothing.
+Everything runs from the web page. In a terminal, every command starts with `dj-track-analyzer` ([Running a command](#running-a-command) shows how to set that up). Anything that changes your files or Traktor has a `--dry-run` that shows what would happen and changes nothing.
 
 ---
 
@@ -52,11 +52,11 @@ Every command runs from the project folder and starts with `uv run dj-track-anal
 
 On Windows, see [Windows](#windows) below: its launcher is a `.bat` you double-click. On Linux, see [Linux](#linux): the same launcher runs from a terminal.
 
-1. Download the zip from the [latest release](https://github.com/puppi3-music/puppi3s-track-analyzer/releases/latest) (under **Assets**), unzip it, and open the folder in Finder. Or clone this project and open its folder.
+1. Download the zip from the [latest release](https://github.com/puppi3-music/puppi3s-track-analyzer/releases/latest) (under **Assets**), unzip it, and open the folder in Finder. (To build it yourself from a clone, see [Build from source](#build-from-source).)
 2. Double-click **`Start Puppi3's Track Analyzer.command`**. If macOS won't open it the first time, go to **System Settings → Privacy & Security**, scroll down and press **Open Anyway** (on macOS 14 or older: right-click it and choose **Open**).
-3. A Terminal window opens and does the install for you. It installs **uv** (the Python manager, from astral.sh) if it's missing, then Python and the analyzer (about 400 MB, a few minutes the first time). Then the web page opens in your browser.
+3. A Terminal window opens and starts the analyzer. There's nothing to install: the zip holds the program and the audio decoder it uses. The web page opens in your browser.
 4. The page starts on its **Setup** tab, a checklist that:
-   - downloads the models
+   - downloads the models and TensorFlow, which runs them (see [What the first start downloads](#what-the-first-start-downloads))
    - scans your Traktor collection or a music folder
    - learns your colours and cue points
    - installs ffmpeg and rubberband (with Homebrew on a Mac, if you have it; on Windows with winget and Rubber Band's own build)
@@ -76,54 +76,76 @@ To check, the page asks GitHub for the newest release at most every 6 hours, and
 
 **Stable or Dev.** The same card has an **Updates: Stable / Dev** switch. Stable (the default) installs only finished releases. Dev installs the newest work in progress, rebuilt after every change to the app: new things arrive first, but may have bugs. Switching back to Stable never goes back a version: you keep the dev build until the next release is out. (A git clone follows `main` anyway.) Other ways to update:
 
-- In a terminal: `uv run dj-track-analyzer update` (`--check`, `--dry-run`, `--undo`), then start the launcher again.
-- A clone: `git pull` (only on `main` without local changes of your own). If a pull moves the app from `track-analyzer/` to the top of the folder, the update moves `data/`, `logs/` and your own untracked files after it; start the app again from there.
+- In a terminal: `dj-track-analyzer update` (`--check`, `--dry-run`, `--undo`), then start the launcher again.
+- A clone: `git pull` (only on `main` without local changes of your own), then build again (`sh scripts/app-build.sh`). If a pull moves the app from `track-analyzer/` to the top of the folder, the update moves `data/`, `logs/` and your own untracked files after it; start the app again from there.
+
+**From 1.x.** 1.x's update card installs 2.0 like any other release. Your `data` folder stays: tracks already scanned aren't analysed again, and colour, cue and genre models trained in 1.x are converted (the old files are kept for going back to 1.x, which doesn't see models trained in 2.0). Afterwards the card offers **Download the new analysis models**: 2.0 runs the models on a TensorFlow of its own, downloaded once (the Python install isn't used any more). On an Intel Mac, keep using 1.5: 2.0 needs Apple silicon, and its launcher says so.
 
 Each release's notes are in [CHANGELOG.md](CHANGELOG.md).
 
-### The Terminal way
+### What the first start downloads
 
-Open **Terminal**:
+The zip holds the app. The rest comes from where it's published, the first time it's needed, and is kept in `data/models/`:
 
-```bash
-# 1. Install uv (Python manager). Skip if `uv --version` already works.
-curl -LsSf https://astral.sh/uv/install.sh | sh
-#    then close and reopen Terminal
+| What | When | From | Size |
+|---|---|---|---|
+| Essentia's models: EffNet-Discogs, MAEST and the style, mood and instrument heads on them | **Download** on the Setup tab, or `dj-track-analyzer setup` | [essentia.upf.edu](https://essentia.upf.edu/models/) | about 360 MB, mostly MAEST (`--no-maest` skips it: smaller, EffNet-only genres) |
+| TensorFlow 2.15, which runs them | the same step | Mac: Google's `tensorflow-macos` package on PyPI; Linux and Windows: Google's own TensorFlow library | 209 MB (Mac), 114 MB (Linux), 79 MB (Windows) |
+| Demucs, which tells which parts play in a loop idea | the first time a track's loop ideas are opened | this project's [releases](https://github.com/puppi3-music/puppi3s-track-analyzer/releases/tag/models-demucs-1) | 174 MB |
 
-# 2. Go to the project folder (wherever you cloned or unpacked it)
-cd ~/puppi3s-track-analyzer
-
-# 3. Install everything: Python 3.11, TensorFlow and the rest, about 1 GB
-uv sync
-
-# 4. Download the models: a few hundred MB, mostly MAEST
-uv run dj-track-analyzer setup              # --no-maest: smaller, EffNet-only genres
-
-# 5. Only for the tempo view (section 6)
-brew install rubberband                     # Linux: sudo apt install rubberband-cli (3.0 or newer)
-```
-
-Test it on a track:
-
-```bash
-uv run dj-track-analyzer analyze ~/Music/some-track.mp3
-```
-
-Under `genre_basis` it should say `"models": "EffNet + MAEST"`. If it says only `EffNet`, the reason is next to it under `maest`.
+Each file is checked against its pinned SHA-256 before it's used. Nothing else is downloaded, and the analysis runs offline after that.
 
 - **Model server unreachable?** `setup` tries a few ways, then prints a download link for each file it couldn't get. Open them in a browser, drop the files into `data/models/`, and run `setup` again to confirm.
-- **Speed.** The first run takes a few extra seconds while TensorFlow loads; after that a typical track takes about 10–15 seconds on an M1 Pro Mac (MAEST is about half of that).
+
+### Running a command
+
+Everything is on the web page, and each button runs a command. To run one yourself, the program is `dj-track-analyzer` in the zip's `bin/<system>/` folder. Put that folder on your PATH once, from the unzipped folder:
+
+```bash
+# Mac (zsh)
+echo "export PATH=\"$PWD/bin/macos-arm64:\$PATH\"" >> ~/.zshrc       # then open a new Terminal
+# Linux (bash)
+echo "export PATH=\"$PWD/bin/linux-x86_64:\$PATH\"" >> ~/.bashrc     # then open a new terminal
+```
+
+On Windows, in PowerShell (then open a new window):
+
+```powershell
+[Environment]::SetEnvironmentVariable("Path", "$PWD\bin\windows-x86_64;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")
+```
+
+A build from source has it in `target/release/` instead. Test it on a track:
+
+```bash
+dj-track-analyzer setup                       # the models and TensorFlow, if the page hasn't fetched them yet
+dj-track-analyzer analyze ~/Music/some-track.mp3
+```
+
+Under `genre_basis` it should say `"models": "EffNet + MAEST"`. If it says only `EffNet`, the reason is next to it under `maest`. Run commands from the app's folder: they find `data/` beside the program wherever you start them, but examples like `… 2>&1 | tee logs/scan.txt` write into the current folder. For the tempo view (section 6) also install Rubber Band: `brew install rubberband` (Linux: `sudo apt install rubberband-cli`, 3.0 or newer), or **Install** on the Setup tab.
+
+- **Speed.** The first track takes a few extra seconds while TensorFlow loads; after that a typical track takes about 10–15 seconds on an M1 Pro Mac (MAEST is about half of that).
 - **Requirements.** One of:
-  - Apple Silicon with macOS 14 or newer
-  - an Intel Mac with macOS 11 or newer
+  - a Mac with Apple silicon (M1 or later) and macOS 14 or newer (Intel Macs: keep using 1.5)
   - Windows 10 or 11 on x64 (see below)
   - Linux on x86_64 with glibc 2.38 or newer (Ubuntu 24.04, Debian 13, Fedora 39 and later; see below)
-- **How it measures.** The signal processing (loudness, resampling, the models' mel input, key, BPM) is Essentia's, ported to Rust in a small prebuilt module (`track-analyzer-dsp`, downloaded from this repo's GitHub releases). It's 5–7 times faster and gives the same results on every platform: Essentia's, or a millionth or less off where its maths is more exact. Audio is decoded with current FFmpeg (PyAV) and the models run on TensorFlow 2.15, the version Essentia used. Nothing to set up; no Rust needed.
-- **Vocals and synths in loop ideas (optional).** `uv sync --inexact --extra stems` adds Demucs (PyTorch, about 600 MB), which separates each loop idea into drums, bass, synths and vocals. The loop buttons then say "vocals", "vocal bits", "synth", "no bass" or "drums + bass only". Whether a loop has a kick comes from the drum stem, with no bassline in the way, so it hears quiet and filtered kicks the full-mix measurement misses. It runs only on the loops, when you open a track (about 8 seconds on Apple Silicon, then cached). Male / female isn't detected: no model tried could tell them apart in club tracks.
+- **How it measures.** The analyzer is one program written in Rust. Its signal processing (loudness, resampling, the models' mel input, key, BPM) is Essentia's, ported so that it gives the same results on every platform: Essentia's, or a millionth or less off where its maths is more exact. Audio is decoded with FFmpeg 8.1 (PyAV's build, shipped beside the program) and the models run on TensorFlow 2.15, the version Essentia used.
+- **Vocals and synths in loop ideas.** Demucs separates each loop idea into drums, bass, synths and vocals, so the loop buttons say "vocals", "vocal bits", "synth", "no bass" or "drums + bass only". Whether a loop has a kick comes from the drum stem, with no bassline in the way, so it hears quiet and filtered kicks the full-mix measurement misses. It runs only on the loops, when you open a track (a few seconds, then cached). Male / female isn't detected: no model tried could tell them apart in club tracks.
+
+### Build from source
+
+A clone has no program in it: build it with Rust (`rustup`, from [rustup.rs](https://rustup.rs)), on a Mac with Apple silicon, Linux x86_64 or Windows (from Git Bash inside Visual Studio's developer prompt):
+
+```bash
+git clone https://github.com/puppi3-music/puppi3s-track-analyzer.git
+cd puppi3s-track-analyzer
+sh scripts/app-build.sh          # a few minutes: target/release/dj-track-analyzer, with FFmpeg's libraries beside it
+```
+
+The script downloads PyAV's FFmpeg libraries (checked by SHA-256) and FFmpeg 8.1's headers. The launchers then start `target/release/`'s build, and everything else is as above. `sh scripts/app-build.sh suite` runs the tests.
 
 ### Linux
 
-Everything that works on your music files works on Linux (x86_64 only: the Rust module is built for that): scanning, BPM, key, genres, moods, hype, tags, search, mix checks, clips, the tempo view, and the web page. Without Traktor, scans use the analyzer's own BPM and key.
+Everything that works on your music files works on Linux (x86_64 only: the decoder has no other Linux build): scanning, BPM, key, genres, moods, hype, tags, search, mix checks, clips, the tempo view, and the web page. Without Traktor, scans use the analyzer's own BPM and key.
 
 Traktor and Rekordbox don't run on Linux, so the steps that read or write a DJ app's library don't apply:
 
@@ -136,7 +158,7 @@ Traktor and Rekordbox don't run on Linux, so the steps that read or write a DJ a
 
 `set` and `crates` work, without stars; their `--traktor`, `--playlist` and `set --arc mine` need Traktor.
 
-Install the same way, from a terminal: `./"Start Puppi3's Track Analyzer.command"` (it opens the page with `xdg-open`), or the Terminal steps above. Install the tools with your package manager, for example `sudo apt install ffmpeg rubberband-cli`. The tempo view needs Rubber Band 3.0 or newer (Ubuntu 24.04 and Debian 12 have it; Ubuntu 22.04's 2.0 is too old). A drive that isn't plugged in (under `/media`, `/run/media` or `/mnt`) keeps its tracks in the database, as on a Mac.
+Install the same way: unzip the release and run `./"Start Puppi3's Track Analyzer.command"` from a terminal (it opens the page with `xdg-open`). Install the tools with your package manager, for example `sudo apt install ffmpeg rubberband-cli`. The tempo view needs Rubber Band 3.0 or newer (Ubuntu 24.04 and Debian 12 have it; Ubuntu 22.04's 2.0 is too old). A drive that isn't plugged in (under `/media`, `/run/media` or `/mnt`) keeps its tracks in the database, as on a Mac.
 
 ### Windows
 
@@ -144,7 +166,7 @@ Everything works on Windows 10 and 11 (x64), Traktor and Lexicon included, with 
 
 1. Download the zip from the [latest release](https://github.com/puppi3-music/puppi3s-track-analyzer/releases/latest) (under **Assets**), right-click it, choose **Extract All**, and open the folder. Or clone this project and open its folder.
 2. Double-click **`Start Puppi3's Track Analyzer.bat`**. Windows may warn that it's from the internet: choose **More info → Run anyway**.
-3. A Command Prompt window installs **uv**, Python and the analyzer the first time (a few minutes), then the web page opens in your browser. Keep the window open while you use the page; close it to stop.
+3. A Command Prompt window starts the analyzer (nothing to install: the zip holds it, with Microsoft's Visual C++ runtime beside it), then the web page opens in your browser. Keep the window open while you use the page; close it to stop.
 4. On the **Setup** tab, **Install with winget** installs ffmpeg, and **Install** under Rubber Band downloads Rubber Band's own Windows build (4.0.0) into the analyzer's `data` folder. Nothing else on your PC changes.
 
 Good to know:
@@ -158,7 +180,7 @@ Good to know:
 ### Checking a recorded mix
 
 ```bash
-uv run dj-track-analyzer analyze ~/path/Recording_2026-01-31_22h00m00s.wav --tracklist
+dj-track-analyzer analyze ~/path/Recording_2026-01-31_22h00m00s.wav --tracklist
 ```
 
 Traktor saves a history file for every session (`Documents/Native Instruments/Traktor <version>/History/`): each track played, on which deck, when it started. Its own recordings are named after the time they started, so `--tracklist` finds the right history file and places each track in the recording.
@@ -183,7 +205,7 @@ with their keys and genres, and the timeline's genres); `--json-only` leaves it 
 
   With a tempo view near the mix's tempo (`tempo scan`), `mixing` lists the styles your mixing pushed up or down against each track alone at that tempo (part of that can be the other deck still playing). The label without the psy limit is kept as `dj_genre_uncorrected` (also per track and timeline segment), and the library's genre per track as `library_genre`.
 
-**Standalone pieces:** with `--tracklist` the analysis also looks for long blends that work as a track of their own (to post on SoundCloud): two or more tracks playing near their own level (within 12 dB, or 6 dB with `--standalone-style clean`; or down to 16 dB under but steady) for 2:30 or more; blends of 64 bars or more that fall short are listed as short edits. It also looks for solo reworks: one track alone, played changed (EQ, stems or re-arranged) in half its bars or more. A track with a stem file is measured per stem. Options: `--no-standalone` and `--no-solo-rework` skip each search; `--standalone-separate` splits tracks without a stem file with Demucs (slow, needs the stems extra); `--standalone-pairs-only` measures only the two tracks of each change; `--standalone-style clean` (for a DJ who mostly makes clean changes) counts a track only within 6 dB of its own level instead of 12 dB (`blend`, the default). The page shows the 5 longest per section (the blend with both tracks nearest full level always among them) and folds the rest. Detail: [command reference](docs/commands/mixes.html).
+**Standalone pieces:** with `--tracklist` the analysis also looks for long blends that work as a track of their own (to post on SoundCloud): two or more tracks playing near their own level (within 12 dB, or 6 dB with `--standalone-style clean`; or down to 16 dB under but steady) for 2:30 or more; blends of 64 bars or more that fall short are listed as short edits. It also looks for solo reworks: one track alone, played changed (EQ, stems or re-arranged) in half its bars or more. A track with a stem file is measured per stem. Options: `--no-standalone` and `--no-solo-rework` skip each search; `--standalone-separate` splits tracks without a stem file with Demucs (slow; its model downloads the first time); `--standalone-pairs-only` measures only the two tracks of each change; `--standalone-style clean` (for a DJ who mostly makes clean changes) counts a track only within 6 dB of its own level instead of 12 dB (`blend`, the default). The page shows the 5 longest per section (the blend with both tracks nearest full level always among them) and folds the rest. Detail: [command reference](docs/commands/mixes.html).
 
 **Posting the mix as a video:** `--chapters --offset 0:14` prints YouTube chapters for a video where the first track starts 0:14 in. Read that off the finished video itself: it depends on how you lined the audio up, so it can't come from the recording. The video's opening becomes an "Intro" chapter at 0:00, and very short plays fold into the next chapter (YouTube wants at least three, 10 s apart). Trimming silence off the audio file doesn't change the times: they're counted from the first track's start.
 
@@ -218,9 +240,9 @@ Tech Trance and Psytrance at 0.13-0.16 each: a trance blend, with psy only where
 ## 2. Scan your collection
 
 ```bash
-uv run dj-track-analyzer scan --traktor            # every track in your Traktor collection
-uv run dj-track-analyzer scan ~/Music/Incoming     # folders (and their subfolders)
-uv run dj-track-analyzer scan --traktor ~/Music/Incoming   # both
+dj-track-analyzer scan --traktor                   # every track in your Traktor collection
+dj-track-analyzer scan ~/Music/Incoming            # folders (and their subfolders)
+dj-track-analyzer scan --traktor ~/Music/Incoming          # both
 ```
 
 `--traktor` reads Traktor's `collection.nml` and analyses exactly the tracks Traktor knows, wherever they're stored. It lists tracks Traktor knows but whose files are missing (moved, or on a disconnected drive).
@@ -243,14 +265,14 @@ uv run dj-track-analyzer scan --traktor ~/Music/Incoming   # both
 | `--csv <file>` | Write the spreadsheet somewhere else | `data/collection.csv` |
 
 **Results:**
-- `data/collection.csv`, a spreadsheet for Numbers or Excel (column guide in [the guide](https://puppi3-music.github.io/puppi3s-track-analyzer/#results)). Write it again any time with `uv run dj-track-analyzer export [file]`.
+- `data/collection.csv`, a spreadsheet for Numbers or Excel (column guide in [the guide](https://puppi3-music.github.io/puppi3s-track-analyzer/#results)). Write it again any time with `dj-track-analyzer export [file]`.
 - A database that the hype and colour tools read.
-- `uv run dj-track-analyzer stats`: tracks per genre with average BPM, common keys, a BPM histogram, tracks per colour.
+- `dj-track-analyzer stats`: tracks per genre with average BPM, common keys, a BPM histogram, tracks per colour.
 
 ### Browse it all in a web page
 
 ```bash
-uv run dj-track-analyzer web
+dj-track-analyzer web
 ```
 
 Opens `http://127.0.0.1:8766/` in your browser (double-clicking `Start Puppi3's Track Analyzer.command` on a Mac, or `Start Puppi3's Track Analyzer.bat` on Windows, does the same). Eight tabs:
@@ -328,9 +350,9 @@ With Rekordbox chosen, the buttons say Rekordbox instead of Traktor. The writers
 Holding writes nothing at the time; it only changes the analyzer's own list. The colour hold is the same list as `colors review`'s "keep always". From a terminal:
 
 ```bash
-uv run dj-track-analyzer hold                                # list held tracks
-uv run dj-track-analyzer hold --genre "Artist - Title"       # hold the genre of tracks whose path contains this
-uv run dj-track-analyzer hold --colour "Title" --release     # take one off the colour hold list
+dj-track-analyzer hold                                       # list held tracks
+dj-track-analyzer hold --genre "Artist - Title"              # hold the genre of tracks whose path contains this
+dj-track-analyzer hold --colour "Title" --release            # take one off the colour hold list
 ```
 
 **Edit a track by hand.** Press **✎ Edit** at the top right of a track's panel: its BPM, key (Camelot), colour, genre and hype become fields where they're shown.
@@ -343,10 +365,10 @@ A colour you set is kept always and counts as yours when the colour model trains
 A BPM you set changes what the analyzer uses (search, mix suggestions, genre rules, sets, tempo views) but not Traktor: Traktor's BPM goes with its beat grid, which the analyzer never writes. Editing works in the normal library; colour, key and genre are refused while a tempo view is loaded in Traktor. From a terminal:
 
 ```bash
-uv run dj-track-analyzer edit "Title" --colour Magenta --key 8A --hype 3 --dry-run   # show what would change
-uv run dj-track-analyzer edit "Title" --genre "Progressive Trance" --bpm 128
-uv run dj-track-analyzer edit "Title" --clear genre --clear hype                     # back to the analysis
-uv run dj-track-analyzer edit                                                        # list tracks edited by hand
+dj-track-analyzer edit "Title" --colour Magenta --key 8A --hype 3 --dry-run          # show what would change
+dj-track-analyzer edit "Title" --genre "Progressive Trance" --bpm 128
+dj-track-analyzer edit "Title" --clear genre --clear hype                            # back to the analysis
+dj-track-analyzer edit                                                               # list tracks edited by hand
 ```
 
 **Cue points and a mix loop, learned from yours.** The analyzer can learn where you put cues. It measures every bar on Traktor's own beat grid (loudness, bass, kick, brightness, timbre), and learns from the tracks you cued yourself which bars you cue and where you put your mix loop.
@@ -354,9 +376,9 @@ uv run dj-track-analyzer edit                                                   
 Each track's panel in the web page then shows its waveform with your cues on top and the suggestions below, plus a suggested loop. The waveform is coloured like DJ software (lows red, mids green, highs blue, ticks every 8 bars). Suggestions are named by what happens there: Intro, Drop, Breakdown, Kick in, Bass in, Lift, Outro, Phrase. Zoom in (+, pinch or ctrl+scroll) down to a single beat: close in, the waveform is cut from the audio at the screen's own resolution, down to single samples.
 
 ```bash
-uv run dj-track-analyzer cues train            # learn from your cues (listens to the cued tracks first, ~13 min once)
-uv run dj-track-analyzer cues scan             # listen to the other tracks with a beat grid too
-uv run dj-track-analyzer cues show "Title"     # suggestions for one track, next to yours
+dj-track-analyzer cues train                   # learn from your cues (listens to the cued tracks first, ~13 min once)
+dj-track-analyzer cues scan                    # listen to the other tracks with a beat grid too
+dj-track-analyzer cues show "Title"            # suggestions for one track, next to yours
 ```
 
 **Loop ideas.** Each track gets up to 6 loops (L1-L6, in your most common loop length):
@@ -416,8 +438,8 @@ A volume slider on the deck sets the page's playback level only.
 It refuses while Traktor is open and makes a backup first. **Undo** afterwards puts it back, and brings your approvals back too. The same from a terminal:
 
 ```bash
-uv run dj-track-analyzer cues apply --dry-run   # what would be added / moved
-uv run dj-track-analyzer cues apply             # write it (backup; undo: traktor --undo)
+dj-track-analyzer cues apply --dry-run          # what would be added / moved
+dj-track-analyzer cues apply                    # write it (backup; undo: traktor --undo)
 ```
 
 Approved items move into a **✓ Approved** group and show as your cues everywhere, as they'll be in Traktor: on the waveform, the pads and keys 1-8 (green = new, → = moved). They no longer count as corrections. **Ignore** hides a correction you disagree with (Restore brings it back; it returns by itself only if the cue moves). **Rescan track** measures the track's audio again and re-reads its beat grid and cues from Traktor's collection, which Traktor saves when it quits.
@@ -448,17 +470,17 @@ If the track has a stem file, the panel says whether the stem lines up with the 
 Then quit Traktor and press **Write grid fixes to Traktor…** (in the panel or at the top of the Tracks tab). It lists what moves and makes a backup. Then it moves each approved grid together with every cue, loop and marker of that track (so they stay on the beat), and your approved cues for it. It offers **Undo**, which also brings back your approvals. The Tracks filter **Grid off the kicks or drifting** lists the tracks to look at. Checking takes about 3 minutes for 470 tracks the first time, then only new and changed grids:
 
 ```bash
-uv run dj-track-analyzer grids check             # measure every track with a beat grid (cached)
-uv run dj-track-analyzer grids show "Title"      # one track's reading, and whether its stem file lines up
-uv run dj-track-analyzer grids apply --dry-run   # what the approved fixes would move
-uv run dj-track-analyzer grids apply             # write them (Traktor closed; backup; undo: traktor --undo)
+dj-track-analyzer grids check                    # measure every track with a beat grid (cached)
+dj-track-analyzer grids show "Title"             # one track's reading, and whether its stem file lines up
+dj-track-analyzer grids apply --dry-run          # what the approved fixes would move
+dj-track-analyzer grids apply                    # write them (Traktor closed; backup; undo: traktor --undo)
 ```
 
 On the test collection, 403 of 473 grids were on the kicks (median 0 ms), 62 off, 2 drifting and 6 unclear. 41 of the off ones had been set on stem files that left out the MP3 lead-in.
 
 **Starter model.** Until you train your own, suggestions and loop ideas come from a starter model that ships with the app. It learned from one DJ's hand-placed cues on that test collection (cues on 8-bar phrases, a 4-bar mix loop near the end). Run `cues scan` so it can hear your tracks. It doesn't propose corrections of your own cues; `cues train` replaces it.
 
-**Share it.** **Export snapshot** (top right) saves the whole page as one HTML file, with the data inside: open it in any browser, offline, or send it to someone. It includes track names, file paths, playlists and play counts. A snapshot can't change anything, and mix suggestions in it use the default rule (same genre, BPM ±4%). From a terminal: `uv run dj-track-analyzer web --export set.html`.
+**Share it.** **Export snapshot** (top right) saves the whole page as one HTML file, with the data inside: open it in any browser, offline, or send it to someone. It includes track names, file paths, playlists and play counts. A snapshot can't change anything, and mix suggestions in it use the default rule (same genre, BPM ±4%). From a terminal: `dj-track-analyzer web --export set.html`.
 
 The Mixes and Files tabs read `logs/`. To get a mix there:
 
@@ -477,8 +499,8 @@ Use `--logs <folder>` (repeatable) to read other folders, `--port` for another p
 Uses the saved scan; nothing is analysed again.
 
 ```bash
-uv run dj-track-analyzer tag --multi --dry-run     # 1. preview "old genre → new genre", changes nothing
-uv run dj-track-analyzer tag --multi               # 2. write the genre tag
+dj-track-analyzer tag --multi --dry-run            # 1. preview "old genre → new genre", changes nothing
+dj-track-analyzer tag --multi                      # 2. write the genre tag
 ```
 
 | Option | What it does | Default |
@@ -499,9 +521,9 @@ With `--multi`, clear-cut tracks keep one genre, and a runner-up that overlaps a
 **Undo:**
 
 ```bash
-uv run dj-track-analyzer untag --dry-run
-uv run dj-track-analyzer untag                  # everything
-uv run dj-track-analyzer untag ~/Music/X        # one folder
+dj-track-analyzer untag --dry-run
+dj-track-analyzer untag                         # everything
+dj-track-analyzer untag ~/Music/X               # one folder
 ```
 
 ### Put genres into Traktor and build genre Smartlists
@@ -511,8 +533,8 @@ Traktor keeps its own copy of every track's tags in `collection.nml`, so new fil
 > **Quit Traktor first.** It rewrites the collection when it closes, which would undo the change, so the command refuses while Traktor is running.
 
 ```bash
-uv run dj-track-analyzer traktor --dry-run         # preview
-uv run dj-track-analyzer traktor                   # do it, then start Traktor
+dj-track-analyzer traktor --dry-run                # preview
+dj-track-analyzer traktor                          # do it, then start Traktor
 ```
 
 What it changes, and nothing else (cue points, beatgrids, play counts and your playlists stay byte-for-byte the same):
@@ -573,10 +595,10 @@ One command (or the Setup tab's **Sync everything into …** button) writes ever
 | `samples` | Loops saved as samples on the page (Rekordbox: copied into its Sampler folder) |
 
 ```bash
-uv run dj-track-analyzer sync --dry-run            # preview every step, write nothing
-uv run dj-track-analyzer sync                      # quit Traktor / Rekordbox first
-uv run dj-track-analyzer sync --only tracks,cues   # just some steps
-uv run dj-track-analyzer sync --undo               # put back the library from before the whole sync
+dj-track-analyzer sync --dry-run                   # preview every step, write nothing
+dj-track-analyzer sync                             # quit Traktor / Rekordbox first
+dj-track-analyzer sync --only tracks,cues          # just some steps
+dj-track-analyzer sync --undo                      # put back the library from before the whole sync
 ```
 
 A step with nothing to do is listed with its reason and skipped. Set playlists aren't rebuilt (each has its own arc and name: `set --traktor`). `--undo` refuses if the DJ app changed the library since; `--undo --force` restores anyway and loses those changes.
@@ -593,15 +615,15 @@ A step with nothing to do is listed with its reason and skipped. Set playlists a
 Recordings are never copied. It has its own undo, separate from the sync's.
 
 ```bash
-uv run dj-track-analyzer sync --copy --dry-run
-uv run dj-track-analyzer sync --copy --only tracks,cues,playlists
-uv run dj-track-analyzer sync --copy --undo
+dj-track-analyzer sync --copy --dry-run
+dj-track-analyzer sync --copy --only tracks,cues,playlists
+dj-track-analyzer sync --copy --undo
 ```
 
 ### After editing `dj_genres.json`
 
 ```bash
-uv run dj-track-analyzer regenre      # genres again from the saved scores, in seconds; updates the CSV
+dj-track-analyzer regenre             # genres again from the saved scores, in seconds; updates the CSV
 ```
 
 Your files and Traktor only change when you then run `tag --multi` and `traktor`.
@@ -611,7 +633,7 @@ Your files and Traktor only change when you then run `tag --multi` and `traktor`
 Tracks scanned before the key model came in have only Essentia's key. `keys` adds the model's key without a full rescan (about a second per track per core) and compares the keys:
 
 ```bash
-uv run dj-track-analyzer keys          # key for tracks without one, then the comparison
+dj-track-analyzer keys                 # key for tracks without one, then the comparison
 ```
 
 | Option | What it does | Default |
@@ -648,8 +670,8 @@ takes effect at once. A model trained before this could be measured shows no num
 (see the [guide](docs/GUIDE.html#model-switch)).
 
 ```bash
-uv run dj-track-analyzer scan --traktor           # 1. analyse your Traktor tracks
-uv run dj-track-analyzer colors train             # 2. learn your scale (only reads Traktor's files)
+dj-track-analyzer scan --traktor                  # 1. analyse your Traktor tracks
+dj-track-analyzer colors train                    # 2. learn your scale (only reads Traktor's files)
 ```
 
 `colors train`:
@@ -735,10 +757,10 @@ Training doesn't use the log yet. It's there so that, once there are enough answ
 How hype a track is, ranked within your collection: 10 = more hype than 90% of your tracks. Half the score is the "rave" sound (trance, hard trance, hands-up, hardstyle rather than deep or tech house), half is energy (loudness, party and aggressive moods vs relaxed). On a test collection of about 470 house/techno/trance tracks, it matched the star ratings well enough to sort by, but not well enough to guess stars. The style half favours trance and hard dance, so it suits those collections best.
 
 ```bash
-uv run dj-track-analyzer hype                                # most hype first
-uv run dj-track-analyzer hype --least                        # chill first
-uv run dj-track-analyzer hype --bpm 126 --key 8A --colour Yellow
-uv run dj-track-analyzer hype --gems                         # hype 8+ but 4 stars or fewer, or played at most once
+dj-track-analyzer hype                                       # most hype first
+dj-track-analyzer hype --least                               # chill first
+dj-track-analyzer hype --bpm 126 --key 8A --colour Yellow
+dj-track-analyzer hype --gems                                # hype 8+ but 4 stars or fewer, or played at most once
 ```
 
 | Option | What it does | Default |
@@ -757,9 +779,9 @@ uv run dj-track-analyzer hype --gems                         # hype 8+ but 4 sta
 > **Quit Traktor first.**
 
 ```bash
-uv run dj-track-analyzer hype --traktor --dry-run      # preview
-uv run dj-track-analyzer hype --traktor                # write "Hype 08" into Comment
-uv run dj-track-analyzer hype --traktor --remove       # take it out again (this is the undo)
+dj-track-analyzer hype --traktor --dry-run             # preview
+dj-track-analyzer hype --traktor                       # write "Hype 08" into Comment
+dj-track-analyzer hype --traktor --remove              # take it out again (this is the undo)
 ```
 
 It's added after any text already in Comment ("Check intro" becomes "Check intro · Hype 08"); re-running only updates the Hype part. A "Hype NN" left in Comment 2 from older versions is taken out; to do only that, run `hype --traktor --clean-comment2`.
@@ -781,12 +803,12 @@ A set that follows an arc on two axes at once, colour (hard ↔ pretty) and hype
 More stars help a little. It only reads, unless you add `--traktor`.
 
 ```bash
-uv run dj-track-analyzer set                                   # 20 tracks, warm-up arc
-uv run dj-track-analyzer set --arc journey --tracks 30
-uv run dj-track-analyzer set --arc Magenta/3,Red/9,Violet/6    # your own arc: colour/hype points, evenly spaced
-uv run dj-track-analyzer set --tempo 145                       # colours and hype as heard at 145 (needs that tempo view)
-uv run dj-track-analyzer set --arc peak --bpm-step 3 --bpm 124-132   # BPM rising 124 → 132, ≤3% per step
-uv run dj-track-analyzer set --playlist "My crate" --start "Opening track"
+dj-track-analyzer set                                          # 20 tracks, warm-up arc
+dj-track-analyzer set --arc journey --tracks 30
+dj-track-analyzer set --arc Magenta/3,Red/9,Violet/6           # your own arc: colour/hype points, evenly spaced
+dj-track-analyzer set --tempo 145                              # colours and hype as heard at 145 (needs that tempo view)
+dj-track-analyzer set --arc peak --bpm-step 3 --bpm 124-132          # BPM rising 124 → 132, ≤3% per step
+dj-track-analyzer set --playlist "My crate" --start "Opening track"
 ```
 
 | Option | What it does | Default |
@@ -818,10 +840,10 @@ Three crates by rule, from colour and hype:
 | Closing | Blue … Magenta | 6–10 (`--closing-min-hype`) | most hype, then prettiest first |
 
 ```bash
-uv run dj-track-analyzer crates                          # show them (15 per crate; --limit for more)
-uv run dj-track-analyzer crates --tempo 145              # with the 145 view's colours and hype
-uv run dj-track-analyzer crates --traktor --dry-run      # preview, then without --dry-run (Traktor closed)
-uv run dj-track-analyzer crates --remove                 # take them out again (the undo; add --tempo 145 for those)
+dj-track-analyzer crates                                 # show them (15 per crate; --limit for more)
+dj-track-analyzer crates --tempo 145                     # with the 145 view's colours and hype
+dj-track-analyzer crates --traktor --dry-run             # preview, then without --dry-run (Traktor closed)
+dj-track-analyzer crates --remove                        # take them out again (the undo; add --tempo 145 for those)
 ```
 
 With `--traktor` each crate becomes a playlist in a **Crates (Track Analyzer)** folder. Re-running replaces them, so run it again after scanning or recolouring. With `--tempo 145` the playlists are named "Warm-up @145" and so on, next to the normal ones. A track can be in more than one crate when the hype ranges overlap (with the defaults they don't). `--bpm`, `--genre`, `--playlist`, `--min-stars` and `--exclude` narrow the pool as for `set`.
@@ -837,13 +859,13 @@ If you play a set at one tempo with key lock, `tempo` stretches every scanned tr
 **Pick any tempo.** The default is 145; add `--bpm 140` (or any tempo) to `scan`, `report`, `export`, `nml`, `refresh` and `load`. Each tempo is a separate view with its own data in `data/at-<bpm>/`, so several can exist side by side. Only one can be loaded at a time, and `native` switches back whichever one is. The examples below use the default.
 
 ```bash
-uv run dj-track-analyzer scan --traktor              # new tracks first
-uv run dj-track-analyzer tempo scan                  # about 1 hour the first time; resumable, then only new tracks
-uv run dj-track-analyzer tempo report                # what changes at that tempo: genres, colours, hype
-uv run dj-track-analyzer tempo export                # at-<bpm>/collection.csv
-uv run dj-track-analyzer tempo nml                   # at-<bpm>/collection.nml, a standalone copy
-uv run dj-track-analyzer tempo refresh               # redo genres, colours, hype from the cache (seconds)
-uv run dj-track-analyzer tempo status                # which view is loaded where
+dj-track-analyzer scan --traktor                     # new tracks first
+dj-track-analyzer tempo scan                         # about 1 hour the first time; resumable, then only new tracks
+dj-track-analyzer tempo report                       # what changes at that tempo: genres, colours, hype
+dj-track-analyzer tempo export                       # at-<bpm>/collection.csv
+dj-track-analyzer tempo nml                          # at-<bpm>/collection.nml, a standalone copy
+dj-track-analyzer tempo refresh                      # redo genres, colours, hype from the cache (seconds)
+dj-track-analyzer tempo status                       # which view is loaded where
 ```
 
 Run `tempo refresh` after editing `dj_genres.json` or retraining colours.
@@ -853,9 +875,9 @@ Run `tempo refresh` after editing `dj_genres.json` or retraining colours.
 > **Quit Traktor first** for `load` and `native`.
 
 ```bash
-uv run dj-track-analyzer tempo load --dry-run        # preview
-uv run dj-track-analyzer tempo load                  # switch Traktor to the view
-uv run dj-track-analyzer tempo native                # switch back (this is the undo)
+dj-track-analyzer tempo load --dry-run               # preview
+dj-track-analyzer tempo load                         # switch Traktor to the view
+dj-track-analyzer tempo native                       # switch back (this is the undo)
 ```
 
 While loaded, Traktor shows per track:
@@ -899,9 +921,9 @@ The worst case, psytrance, is held back. In the view, psy only counts as much as
 `--lexicon` on `load` / `native` switches [Lexicon](https://www.lexicondj.com) as well, for browsing and USB sync. Once: open Lexicon and turn on **Settings → Integrations → Local API**.
 
 ```bash
-uv run dj-track-analyzer tempo load --lexicon --dry-run
-uv run dj-track-analyzer tempo load --lexicon
-uv run dj-track-analyzer tempo native --lexicon
+dj-track-analyzer tempo load --lexicon --dry-run
+dj-track-analyzer tempo load --lexicon
+dj-track-analyzer tempo native --lexicon
 ```
 
 Per track it changes these Lexicon fields:
@@ -951,7 +973,7 @@ There are 45 DJ genres, from Deep House to Speedcore. Psytrance is split by temp
 > - **One track at a time:** type **Hyperpop** as the genre in a track's **✎ Edit**. It's kept from then on, through rescans and in Traktor.
 > - **Your whole collection:** learn your own genres (section 8) from a Hyperpop folder of 20–50 example tracks plus at least one other genre, then set **Genres used** to **Both**. Only tracks that clearly sound like hyperpop get it; the rest keep their built-in genre.
 
-**To change the genres:** copy `dj_genres.json` to `data/dj_genres.json` (so updates don't overwrite it), edit it, run `uv run dj-track-analyzer styles` to list all 400 style names and check for typos, then `regenre`.
+**To change the genres:** copy `dj_genres.json` to `data/dj_genres.json` (so updates don't overwrite it), edit it, run `dj-track-analyzer styles` to list all 400 style names and check for typos, then `regenre`.
 
 ### Moods, instruments and vocals
 
@@ -991,10 +1013,10 @@ On the **Setup** tab, **Learn your genres**, **Learn from** offers four places f
 Then press **Learn your genres**. Genres with a built-in name are marked in the Genre-field list: this app may have written them (section 3), so they'd teach it its own guesses back. While a tempo view is loaded, the Genre field holds the view's genres, so that choice waits until you switch back. In a terminal:
 
 ```bash
-uv run dj-track-analyzer train ~/Music/"Genre Training"
-uv run dj-track-analyzer train --by-tag ~/Music/"Tagged Examples"
-uv run dj-track-analyzer train --traktor-playlist Hyperpop --traktor-playlist "DJ / Afro House"
-uv run dj-track-analyzer train --traktor-genre Hyperpop --traktor-genre "Afro House"
+dj-track-analyzer train ~/Music/"Genre Training"
+dj-track-analyzer train --by-tag ~/Music/"Tagged Examples"
+dj-track-analyzer train --traktor-playlist Hyperpop --traktor-playlist "DJ / Afro House"
+dj-track-analyzer train --traktor-genre Hyperpop --traktor-genre "Afro House"
 ```
 
 **Only where it fits.** Besides your examples it learns what the rest of your scanned collection sounds like (copies of the examples left out), so it needs 30 scanned tracks first. A track gets one of your genres only when it sounds more like that genre than like the rest of your music; every other track keeps its built-in genre. You don't have to train every genre you play.
@@ -1064,6 +1086,7 @@ Environment variables, set in your shell:
 | Variable | Default | Meaning |
 |---|---|---|
 | `TRACK_ANALYZER_HOME` | `data` | Where models, caches, the database and your trained models live |
+| `TRACK_ANALYZER_TENSORFLOW` | the download in `data/models/` | A TensorFlow 2.15 library of your own to run the models with (`libtensorflow.so.2`, `tensorflow.dll`, or the Mac package's `libtensorflow_cc.2.dylib`) |
 | `TRACK_ANALYZER_BPM_MIN` / `_MAX` | `85` / `220` | Window detected BPMs are folded into. Raise `_MAX` for speedcore |
 | `TRACK_ANALYZER_MIX_THRESHOLD` | `720` | Seconds above which a file counts as a DJ mix |
 | `TRACK_ANALYZER_MAEST` | `1` | `0` skips MAEST (faster, slightly less accurate genres) |
@@ -1075,33 +1098,33 @@ Environment variables, set in your shell:
 ```text
 puppi3s-track-analyzer/
 ├── README.md               this reference
+├── Start Puppi3's Track Analyzer.command / .bat   the launchers
+├── bin/<system>/           the release zip's dj-track-analyzer program, with FFmpeg's libraries (not in git)
+├── resources/              what the program reads: the page (web/), dj_genres.json (Discogs styles → DJ genre
+│                           rules), the starter colour and cue models and the key model's weights (starter/)
+├── crates/                 the code, in Rust (a Cargo workspace)
+│   ├── app/                the `dj-track-analyzer` command and the web page's server
+│   ├── library/            Traktor's collection.nml, Rekordbox, Lexicon, scans, sets, mixes
+│   ├── audio/              decoding audio with FFmpeg
+│   ├── nets/               the models on TensorFlow
+│   ├── analysis/, features/  the analysis of one track: genres, key, energy, hype
+│   ├── ml/                 colour, cue and genre models
+│   ├── tags/               reading and writing tags
+│   ├── store/              the analysis cache
+│   └── demucs/             what plays in a loop idea
+├── dsp/                    Essentia's signal processing ported to Rust (dsp/NOTICE.md)
 ├── docs/
 │   ├── GUIDE.html          day-to-day guide, web page first (published on GitHub Pages)
+│   ├── commands/           the command reference, a page per area
 │   ├── IDEAS.md            features, ideas, what was tried
 │   └── img/                the README's screenshots
-├── scripts/                make_starter.py (starter models), readme_shots.py (the screenshots, names made up)
-├── src/dj_track_analyzer/  the code (a Python package)
-│   ├── cli.py              the `dj-track-analyzer` command
-│   ├── analysis.py         models, cache and the analysis of one track
-│   ├── collection.py       scan, database, CSV, tag/untag, search, mix suggestions
-│   ├── traktor.py          collection.nml edits, Smartlists, undo
-│   ├── colors.py           colour model (train, review, explain, apply)
-│   ├── hype.py             hype score
-│   ├── tempo.py            tempo view
-│   ├── lexicon.py          Lexicon Local API
-│   ├── clips.py            clip previews and clips cut from a mix's video
-│   ├── clipdesc.py         clips describe: an editor's clips placed in the mix by sound, described for posts
-│   ├── web.py, web/        the `web` command's page
-│   ├── cues.py             cue points and mix loops learned from your own cues
-│   └── dj_genres.json      Discogs styles → DJ genre rules
+├── scripts/                app-build.sh (the build), readme_shots.py (the screenshots, names made up)
+├── data/                   your models, caches, database and trained models (not in git)
 ├── logs/                   saved command output (`… 2>&1 | tee logs/scan.txt`), not in git
-├── pyproject.toml, uv.lock
 └── .claude/                Claude Code skills for this project
 ```
 
-`python -m dj_track_analyzer …` works too. Your data (models, caches, databases, colour model) stays in `data`, outside the project folder.
-
-**Coming from `uv run server.py`?** Run `uv sync` once, then use `uv run dj-track-analyzer` instead. Colour models trained before the move keep working.
+`pyproject.toml` and `src/dj_track_analyzer/cli.py` are only there for 1.x's launcher after an update to 2.0: they start the program.
 
 ## Good to know
 
@@ -1109,9 +1132,9 @@ puppi3s-track-analyzer/
 - **Surround (5.1) files** are mixed down to stereo with FFmpeg's standard downmix.
 - **Licences.** This project and Essentia are AGPL.
   - The models it downloads (EffNet, MAEST and the heads on top of them) are by the Music Technology Group of Universitat Pompeu Fabra, from [Essentia's models](https://essentia.upf.edu/models/), under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): non-commercial use only (MTG licenses them for other uses). Personal use is fine.
-  - The Rust module in `dsp/` re-implements parts of Essentia (AGPL), FFTW (GPL) and libsamplerate (BSD) so that it gives their results. Each is credited, with its licence, in [`dsp/NOTICE.md`](dsp/NOTICE.md).
-  - The key model (`keycnn.py` and its weights `resources/starter/keynet.npz`) is from [MusicalKeyCNN](https://github.com/a1ex90/MusicalKeyCNN), Copyright (c) 2025 Alexander Sommer, MIT License (full text in [`resources/starter/keynet.LICENSE`](resources/starter/keynet.LICENSE)). It's taken via the fork [MusicalKeyCNN-CKA](https://github.com/puppi3-music/MusicalKeyCNN-CKA); its design is KeyNet by Korzeniowski & Widmer (ISMIR 2018).
-  - Demucs (the `stems` extra) and its weights are MIT, © Meta Platforms.
+  - `dsp/` re-implements parts of Essentia (AGPL), FFTW (GPL) and libsamplerate (BSD) so that it gives their results. Each is credited, with its licence, in [`dsp/NOTICE.md`](dsp/NOTICE.md).
+  - The key model (`crates/features`' KeyNet and its weights `resources/starter/keynet.npz`) is from [MusicalKeyCNN](https://github.com/a1ex90/MusicalKeyCNN), Copyright (c) 2025 Alexander Sommer, MIT License (full text in [`resources/starter/keynet.LICENSE`](resources/starter/keynet.LICENSE)). It's taken via the fork [MusicalKeyCNN-CKA](https://github.com/puppi3-music/MusicalKeyCNN-CKA); its design is KeyNet by Korzeniowski & Widmer (ISMIR 2018).
+  - Demucs and its weights are MIT, © Meta Platforms; ONNX Runtime, which runs it, is MIT, © Microsoft. TensorFlow is Apache-2.0, © Google; FFmpeg is LGPL-3.0 or later, and the x264 and x265 it's built with are GPL-2.0 or later, used as GPL-3.0.
 
   Every third-party project, package and licence is listed in [`THIRD-PARTY.md`](THIRD-PARTY.md).
-- **Uninstall.** Delete this folder and `data`.
+- **Uninstall.** Delete this folder (`data` is inside it).

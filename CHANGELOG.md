@@ -5,6 +5,19 @@ module's builds, which installs download by themselves.
 
 ## Unreleased
 
+**One program, nothing to install**
+- The analyzer is rewritten in Rust: one program, `dj-track-analyzer`, with the same results, commands and web page.
+  No Python, uv or `.venv` any more: the zip holds the program for your system (in `bin/`) with the audio decoder
+  (FFmpeg 8.1) beside it, and the launcher just starts it. Commands are `dj-track-analyzer …` instead of
+  `uv run dj-track-analyzer …` (README's "Running a command" shows how to put it on your PATH).
+- The Setup tab's **Download** fetches TensorFlow 2.15 along with the models (79–209 MB depending on the system),
+  from Google's own builds. Demucs, which tells vocals and synths in loop ideas, is built in: no `stems` extra, its
+  model (174 MB) comes the first time a track's loop ideas open.
+- Updating from 1.x: the update card installs 2.0 like any release. Your scans and settings stay, nothing is analysed
+  again, and colour, cue and genre models trained in 1.x are converted (the old files are kept for going back). The
+  card then offers **Download the new analysis models** for TensorFlow.
+- A clone needs Rust to build the program (`sh scripts/app-build.sh`; README's "Build from source").
+
 **Faster** (docs/SPEED.md, measured on a test collection of about 490 tracks against 1.5.0, same results on every
 track)
 - Everything from the first scan to a mix's tracklist in half the time: 1 h 29 min → 44 min.
@@ -12,6 +25,7 @@ track)
   2.5×, the beat-grid check 1.6×, the first scan 1.2×.
 
 **Removed**
+- `python -m dj_track_analyzer` and the `stems`, `check` and `test` extras: there's no Python package any more.
 - The Docker image for running the app (compose's `app` service and `data-docker/`): use the launcher on Linux
   too. The Docker test environment (`docker compose run --rm test`) stays. An old `data-docker/` folder is left
   alone; its database and models can be moved to `data/`.

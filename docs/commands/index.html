@@ -36,10 +36,10 @@
 
 <h2 id="running">Running a command</h2>
 <ul>
-  <li>Open Terminal (or VS Code's terminal; on Windows, PowerShell or Command Prompt) in the project folder: the folder you unzipped, or the <code>track-analyzer</code> folder of a clone.</li>
-  <li>Every command starts with <code>uv run dj-track-analyzer</code>:
-    <div class="cmd"><pre>uv run dj-track-analyzer stats</pre></div></li>
-  <li>Any command shows its own short help with <code>--help</code>, e.g. <code>uv run dj-track-analyzer colors --help</code>.</li>
+  <li>Open Terminal (or VS Code's terminal; on Windows, PowerShell or Command Prompt) in the project folder: the folder you unzipped, or a clone you built.</li>
+  <li>Every command starts with <code>dj-track-analyzer</code>, the program in the folder's <code>bin/&lt;system&gt;/</code> (a clone's build: <code>target/release/</code>). Put that folder on your PATH once, as <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/blob/main/README.md#running-a-command">README's Running a command</a> shows:
+    <div class="cmd"><pre>dj-track-analyzer stats</pre></div></li>
+  <li>Any command shows its own short help with <code>--help</code>, e.g. <code>dj-track-analyzer colors --help</code>.</li>
   <li>To keep a copy of the output, e.g. to ask for help, add <code>2&gt;&amp;1 | tee logs/something.txt</code> to the end.</li>
   <li>Everything the web page's buttons do runs one of these commands. The page shows which while it runs.</li>
 </ul>

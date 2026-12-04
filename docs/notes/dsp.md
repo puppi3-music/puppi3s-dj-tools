@@ -1,6 +1,8 @@
 # Rust DSP module (dsp/): the Essentia port
 
 Detail moved out of CLAUDE.md so it loads only when needed. Code is the source of truth.
+The Python files and functions named here are 1.x's: CLAUDE.md's table has the Rust files, and a Rust function
+names the Python one it ports in its doc comment (`grep -rn resolve_audio crates/`).
 
 - `dsp/`: Rust (PyO3 + maturin) module `track_analyzer_dsp`, replacing Essentia steps bit for bit, faster
   (`analysis.dsp()`, required since stage 7). Now: `loudness_ebur128` (= LoudnessEBUR128, needs FMA
@@ -30,14 +32,10 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
   and key strength 1e-5, key/scale equal; BPM its gate) as "close". Mel tables (window, mel weights, twiddles) from
   `dsp/tools/gen_musicnn_tables.py` (macOS + Essentia). A step goes in only
   after a check against Essentia over the whole collection + 48 kHz mixes (test signals aren't enough):
-  `uv sync --inexact --group check` (Essentia, the reference; the analyzer itself doesn't use it since stage 7), then
-  `uv run python dsp/check.py --collection --files-from <list of mixes>` (all steps, ~25 min; before a
-  release). While working, `--steps <changed step>` (~3 min: Essentia's own steps are most of the time).
-  uv installs the wheels CI attaches to the `dsp-v<version>` release (`.github/workflows/dsp-wheels.yml`; the
-  `dsp` index in pyproject.toml). After changing dsp/: `cd dsp && VIRTUAL_ENV=../.venv maturin develop --release
-  --uv` (needs Rust; `uv sync` puts the release wheel back), then bump the version in dsp/Cargo.toml + crates/py/Cargo.toml +
-  dsp/pyproject.toml, tag `dsp-v<version>`, and update the version + index URL in pyproject.toml. Plan:
-  docs/WINDOWS.md.
+  `dsp/check.py` against Essentia (1.x's `check` group; removed in 2.0 with the Python app, its runs are in
+  docs/RUST.md's log). Since 2.0 a change to dsp/ is checked by `cargo test -p dsp`, the goldens
+  (`crates/app/tests/goldens/`) and the real-data replay (`NATIVE_GOLDEN=1`, `dsp/check_native.py` on goldens-local:
+  docs/RUST.md stage 15-8); build with `sh scripts/app-build.sh`.
   Essentia's `AudioLoader` (checked 2026-10, docs/WINDOWS.md stage 0): MP3 via FFmpeg's fixed-point `mp3`
   decoder (16-bit, clipped), mono files as left = signal / right = silence (so loudness reads mono ~3 dB low),
   AAC/Opus untrimmed. `analysis.decode()` = AudioLoader's output from PyAV (`analysis.pyav()`), bit
@@ -51,7 +49,7 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
   says which), else PyAV. Release wheels are built without it until the FFmpeg build to ship is chosen. On a Mac,
   `sh scripts/dsp-rust-mac.sh` builds it (with the nets, below) into .venv on PyAV's own FFmpeg 8.1.2 dylibs (headers from the
   `ffmpeg@8` bottle, install names pointed at `av/.dylibs`; the binary gets its own copy of them beside it, stage 15-5c;
-  `... test` runs `cargo test -p audio -p nets`); run things with
+  `... test` runs `cargo test -p audio -p nets`); in 1.x things ran with
   `.venv/bin/python`, since `uv run`/`uv sync` put the release wheel back. `check.py --steps decode` then checks it
   against Essentia and PyAV (bit for bit), `--stems DIR` every stem file against PyAV; `tests/test_decode.py`
   checks 17 formats/layouts, a damaged MP3 and a stem file. Every model graph goes through `analysis.Graph` (= TensorflowPredict:

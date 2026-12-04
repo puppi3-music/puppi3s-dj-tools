@@ -41,7 +41,7 @@
 
 <h2 id="before">Before you start</h2>
 <ul>
-  <li>Run every command from the project folder, as <code>uv run dj-track-analyzer colors &lt;action&gt;</code>. See <a href="index.html#running">Running a command</a>.</li>
+  <li>Run every command from the project folder, as <code>dj-track-analyzer colors &lt;action&gt;</code>. See <a href="index.html#running">Running a command</a>.</li>
   <li>Scan your tracks first (<code>scan --traktor</code>): the colour model learns from the analysis of each track's sound.</li>
   <li>Your colours are read from your DJ app: Traktor's <code>collection.nml</code>, or Rekordbox's library. Quit the app first so your latest changes are saved.</li>
   <li>While a <a href="tempo.html">tempo view</a> is loaded into Traktor, the colours there aren't yours, so these commands refuse. Switch back first with <code>tempo native</code>.</li>
@@ -54,10 +54,10 @@
 <p>Learns your colour scale from the tracks you've already coloured, and saves it as your own colour model.</p>
 <ul class="facts">
   <li class="ok"><b>Fine with your DJ app open</b> (but quit it so recent colours are saved)</li>
-  <li><b>Changes:</b> the app's files only (<code>data/my_colors.joblib</code>)</li>
+  <li><b>Changes:</b> the app's files only (<code>data/my_colors.json</code>)</li>
   <li><b>Needs:</b> 30 coloured tracks that are also scanned</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer colors train 2&gt;&amp;1 | tee logs/colors.txt</pre></div>
+<div class="cmd"><pre>dj-track-analyzer colors train 2&gt;&amp;1 | tee logs/colors.txt</pre></div>
 <ul>
   <li>The first run listens to every scanned track again for the deeper features the model uses (MAEST and moods), so it takes a while. Later runs take about a minute.</li>
   <li>Colours the app guessed itself, which nobody has checked yet, are left out (see <a href="#colors-guessed">guessed</a>).</li>
@@ -88,7 +88,7 @@
   <li><b>Undo:</b> <code>traktor --undo</code></li>
   <li><b>Needs:</b> your own model (<code>colors train</code>)</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer colors review</pre></div>
+<div class="cmd"><pre>dj-track-analyzer colors review</pre></div>
 <p>It lists up to 25 tracks whose sound points at least 1.5 colours from yours, biggest gap first. Each track's guess comes from a model that hadn't seen that track's colour (cross-validation), so a track can't simply agree with itself. Per track:</p>
 <pre class="out">{
  "file": "Artist - Title (Extended Mix).mp3",
@@ -116,9 +116,9 @@
 
 <h3 id="review-apply">Recolouring the clearest cases</h3>
 <p>A track qualifies when its gap is at least 2.5 colours <em>and</em> its confidence is at least 0.75. Preview first:</p>
-<div class="cmd"><pre>uv run dj-track-analyzer colors review --apply --dry-run</pre></div>
+<div class="cmd"><pre>dj-track-analyzer colors review --apply --dry-run</pre></div>
 <p>Then quit your DJ app and run it:</p>
-<div class="cmd"><pre>uv run dj-track-analyzer colors review --apply</pre></div>
+<div class="cmd"><pre>dj-track-analyzer colors review --apply</pre></div>
 <p>It asks about each track:</p>
 <ul>
   <li><code>y</code>: recolour it</li>
@@ -146,15 +146,15 @@
 <tr><td><code>--nml PATH</code></td><td>Uses this <code>collection.nml</code>.</td><td class="def">found</td></tr>
 </tbody></table></div>
 <p>Examples:</p>
-<div class="cmd"><pre>uv run dj-track-analyzer colors review --apply --min-gap 3 --dry-run
-uv run dj-track-analyzer colors review --kept --forget "part of the name"</pre></div>
+<div class="cmd"><pre>dj-track-analyzer colors review --apply --min-gap 3 --dry-run
+dj-track-analyzer colors review --kept --forget "part of the name"</pre></div>
 
 <h2 id="colors-explain"><code>colors explain</code></h2>
 <p>What each colour means in your collection: how the tracks sound, which playlists and sets they turn up in, and which artists.</p>
 <ul class="facts">
   <li class="ok"><b>Read only</b>, fine with your DJ app open</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer colors explain</pre></div>
+<div class="cmd"><pre>dj-track-analyzer colors explain</pre></div>
 <p>It prints tables, starting with the number of coloured tracks per colour. How to read them: <a href="../GUIDE.html#res-explain">Reading <code>colors explain</code></a> in the guide.</p>
 <h3>Options</h3>
 <div class="table-wrap"><table>
@@ -172,8 +172,8 @@ uv run dj-track-analyzer colors review --kept --forget "part of the name"</pre><
   <li><b>Changes:</b> your DJ app (backup first)</li>
   <li><b>Undo:</b> <code>traktor --undo</code></li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer colors apply --dry-run
-uv run dj-track-analyzer colors apply</pre></div>
+<div class="cmd"><pre>dj-track-analyzer colors apply --dry-run
+dj-track-analyzer colors apply</pre></div>
 <ul>
   <li>New tracks are analysed first, about 10–20 seconds each. The preview lists what it would set, e.g. <code>Track.mp3: no colour → Orange</code>.</li>
   <li>Works before you train too, with the starter model. Your own model fits your colours better.</li>
@@ -196,14 +196,14 @@ uv run dj-track-analyzer colors apply</pre></div>
   <li class="ok"><b>Read only</b> without <code>--accept</code></li>
   <li><b>With <code>--accept</code>:</b> the app's database only</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer colors guessed</pre></div>
+<div class="cmd"><pre>dj-track-analyzer colors guessed</pre></div>
 <p>For each guess you can either:</p>
 <ul>
   <li>change the colour in your DJ app, if it's wrong. It then counts as yours.</li>
   <li>accept it, if it's right. <code>train</code> then learns from it.</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer colors guessed --accept "part of the name"
-uv run dj-track-analyzer colors guessed --accept all</pre></div>
+<div class="cmd"><pre>dj-track-analyzer colors guessed --accept "part of the name"
+dj-track-analyzer colors guessed --accept all</pre></div>
 <p>On the web page: the Tracks tab's <b>All tracks → Colour guessed by the app, not checked yet</b>, then <b>Guessed colours are right</b>.</p>
 <h3>Options</h3>
 <div class="table-wrap"><table>
@@ -220,8 +220,8 @@ uv run dj-track-analyzer colors guessed --accept all</pre></div>
   <li><b>With <code>--use</code>:</b> the app's settings, then every scanned track and tempo view gets its colour again (your DJ app gets them the next time colours are written)</li>
   <li><b>Needs:</b> <code>colors train</code> once (except <code>--use starter</code>)</li>
 </ul>
-<div class="cmd"><pre>uv run dj-track-analyzer colors switch
-uv run dj-track-analyzer colors switch --use both</pre></div>
+<div class="cmd"><pre>dj-track-analyzer colors switch
+dj-track-analyzer colors switch --use both</pre></div>
 <ul>
   <li><code>starter</code>: the starter model that ships with the app. <code>mine</code>: yours only.</li>
   <li><code>both</code>: a mix of the two, at the share of yours that came closest to your own on your tracks (25%, 50% or 75%).</li>
