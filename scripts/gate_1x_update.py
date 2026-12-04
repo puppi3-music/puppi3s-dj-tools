@@ -132,8 +132,8 @@ def answers() -> bool:
 
 
 def listener() -> str:
-    """The name of the process listening on the port ('' when it can't tell): lsof, else ss (Linux), netstat and
-    tasklist on Windows."""
+    """The name of the program listening on the port ('' when it can't tell): lsof on macOS, ss and /proc on
+    Linux, netstat and tasklist on Windows."""
     if WIN:
         out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True).stdout
         pid = next((ln.split()[-1] for ln in out.splitlines() if f"127.0.0.1:{PORT} " in ln + " " and "LISTENING" in ln), None)
@@ -141,12 +141,17 @@ def listener() -> str:
             return ""
         out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
         return out.split(",")[0].strip('"') if out.startswith('"') else ""
-    if shutil.which("lsof"):
+    if sys.platform == "darwin":
         out = subprocess.run(["lsof", "+c", "0", "-nP", f"-iTCP:{PORT}", "-sTCP:LISTEN", "-Fc"], capture_output=True, text=True).stdout
         return next((ln[1:] for ln in out.splitlines() if ln.startswith("c")), "")
+    # Linux: the process's name is no use (a script started by its shebang is named after the script, so 1.5's
+    # Python page and 2.0's binary are both "dj-track-analyz", cut to 15 characters); its executable is
     out = subprocess.run(["ss", "-ltnpH", f"sport = :{PORT}"], capture_output=True, text=True).stdout
-    m = re.search(r'users:\(\("([^"]+)"', out)
-    return m.group(1) if m else ""
+    m = re.search(r"pid=(\d+)", out)
+    try:
+        return Path(os.readlink(f"/proc/{m.group(1)}/exe")).name if m else ""
+    except OSError:
+        return ""
 
 
 def launch(app: Path, env: dict, logf) -> subprocess.Popen:
