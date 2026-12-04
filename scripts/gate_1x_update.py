@@ -20,7 +20,12 @@ find that copy), the data is a copy (a clone on APFS), uv's cache and Pythons ar
 downloaded again), and GitHub's release list comes from a fixture (a .pth hook in the gate's own .venv, active only
 with DJTA_GATE_RELEASES set; 2.0 reads TRACK_ANALYZER_RELEASES). Port 8766 must be free: the 1.5 launcher has it fixed.
 
-usage: python3 scripts/gate_1x_update.py [--only zip|clone] [--work DIR] [--data DIR] [--nml FILE] [--no-build]
+On Windows the 1.x .bat's `goto :run` lands in 2.0's .bat after the update, which runs the binary itself (no shim,
+no uv sync: uv.lock stays as it was there). --made-up-data (CI's Linux and Windows, .github/workflows/gate-1x.yml):
+no copy of real data and no Traktor, so the scans and the cue model aren't checked; the rest is.
+
+usage: python3 scripts/gate_1x_update.py [--only zip|clone] [--work DIR] [--data DIR | --made-up-data] [--nml FILE]
+                                         [--no-build]
 """
 
 from __future__ import annotations
@@ -50,7 +55,7 @@ SYSTEM = {"darwin": "macos-arm64", "win32": "windows-x86_64"}.get(sys.platform, 
 EXE = "dj-track-analyzer.exe" if WIN else "dj-track-analyzer"
 OLD, NEW = "1.5.0", "2.0.0"
 OLD_ZIP = f"https://github.com/puppi3-music/puppi3s-track-analyzer/releases/download/v{OLD}/puppi3s-track-analyzer-{OLD}.zip"
-LAUNCHER = "Start Puppi3's Track Analyzer.command"
+LAUNCHER = "Start Puppi3's Track Analyzer." + ("bat" if WIN else "command")
 PROTECTED = {"data", "data-docker", "logs", ".venv", ".git"}
 T0 = time.time()
 failed: list[str] = []
@@ -127,9 +132,45 @@ def answers() -> bool:
 
 
 def listener() -> str:
-    """The name of the process listening on the port (lsof; '' when it can't tell)."""
-    out = subprocess.run(["lsof", "+c", "0", "-nP", f"-iTCP:{PORT}", "-sTCP:LISTEN", "-Fc"], capture_output=True, text=True).stdout
-    return next((ln[1:] for ln in out.splitlines() if ln.startswith("c")), "")
+    """The name of the process listening on the port ('' when it can't tell): lsof, else ss (Linux), netstat and
+    tasklist on Windows."""
+    if WIN:
+        out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True).stdout
+        pid = next((ln.split()[-1] for ln in out.splitlines() if f"127.0.0.1:{PORT} " in ln + " " and "LISTENING" in ln), None)
+        if not pid:
+            return ""
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
+        return out.split(",")[0].strip('"') if out.startswith('"') else ""
+    if shutil.which("lsof"):
+        out = subprocess.run(["lsof", "+c", "0", "-nP", f"-iTCP:{PORT}", "-sTCP:LISTEN", "-Fc"], capture_output=True, text=True).stdout
+        return next((ln[1:] for ln in out.splitlines() if ln.startswith("c")), "")
+    out = subprocess.run(["ss", "-ltnpH", f"sport = :{PORT}"], capture_output=True, text=True).stdout
+    m = re.search(r'users:\(\("([^"]+)"', out)
+    return m.group(1) if m else ""
+
+
+def launch(app: Path, env: dict, logf) -> subprocess.Popen:
+    """The 1.x launcher, as a double-click starts it, in a process group of its own."""
+    if WIN:
+        return subprocess.Popen(["cmd", "/c", str(app / LAUNCHER)], cwd=app, env=env, stdin=subprocess.DEVNULL,
+                                stdout=logf, stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+    return subprocess.Popen(["bash", str(app / LAUNCHER)], cwd=app, env=env, stdin=subprocess.DEVNULL,
+                            stdout=logf, stderr=subprocess.STDOUT, start_new_session=True)
+
+
+def stop_all(proc: subprocess.Popen) -> None:
+    """The launcher and everything it started."""
+    if WIN:
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+        proc.wait(20)
+    except (ProcessLookupError, subprocess.TimeoutExpired):
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
 
 
 def left_from_1x() -> set[str]:
@@ -230,21 +271,24 @@ if os.environ.get("DJTA_GATE_RELEASES"):
 '''
 
 
-def gate_home(work: Path, nml: Path) -> Path:
+def gate_home(work: Path, nml: Path | None) -> Path:
     """The gate's HOME: Traktor's collection (and its settings, for the recordings folders) where Traktor keeps them,
-    `open` a no-op for the launcher, uv where the launcher looks."""
+    `open` a no-op for the launcher, uv where the launcher looks (Windows: PATH has it)."""
     home = work / "home"
-    tk = home / "Documents" / "Native Instruments" / nml.parent.name
-    tk.mkdir(parents=True, exist_ok=True)
-    for f in (nml, nml.parent / "Traktor Settings.tsi"):
-        if f.exists():
-            shutil.copy2(f, tk / f.name)
-    bin_ = home / ".local" / "bin"
-    bin_.mkdir(parents=True, exist_ok=True)
-    (bin_ / "open").write_text("#!/bin/sh\nexit 0\n")
-    (bin_ / "open").chmod(0o755)
-    if not (bin_ / "uv").exists():
-        (bin_ / "uv").symlink_to(shutil.which("uv"))
+    home.mkdir(parents=True, exist_ok=True)
+    if nml:
+        tk = home / "Documents" / "Native Instruments" / nml.parent.name
+        tk.mkdir(parents=True, exist_ok=True)
+        for f in (nml, nml.parent / "Traktor Settings.tsi"):
+            if f.exists():
+                shutil.copy2(f, tk / f.name)
+    if not WIN:
+        bin_ = home / ".local" / "bin"
+        bin_.mkdir(parents=True, exist_ok=True)
+        (bin_ / "open").write_text("#!/bin/sh\nexit 0\n")
+        (bin_ / "open").chmod(0o755)
+        if not (bin_ / "uv").exists():
+            (bin_ / "uv").symlink_to(shutil.which("uv"))
     return home
 
 
@@ -265,6 +309,19 @@ def old_cli(app: Path) -> Path:
     return app / ".venv" / ("Scripts/dj-track-analyzer.exe" if WIN else "bin/dj-track-analyzer")
 
 
+def live(cmd: list, cwd: Path, env: dict, out: Path) -> subprocess.CompletedProcess:
+    """Run `cmd` with its output shown as it comes (a scan's progress lines) and saved to `out`."""
+    lines = []
+    with subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True, errors="replace") as proc, open(out, "w", encoding="utf-8") as f:
+        for line in proc.stdout:
+            lines.append(line)
+            f.write(line)
+            f.flush()
+            print(f"         | {line.rstrip()}", flush=True)
+    return subprocess.CompletedProcess(cmd, proc.returncode, "".join(lines))
+
+
 def to_analyze(text: str) -> int | None:
     m = re.findall(r"(\d+) to analyze", text)
     return int(m[-1]) if m else None
@@ -277,7 +334,8 @@ def tracks(db: Path) -> set[str]:
 
 # ---- the zip install ----------------------------------------------------------------------------------------------
 
-def zip_gate(work: Path, home: Path, data: Path, zip_path: Path, rel_file: Path, rel_dir: Path) -> None:
+def zip_gate(work: Path, home: Path, data: Path | None, zip_path: Path, rel_file: Path, rel_dir: Path) -> None:
+    """`data`: a 1.5 data folder to copy; None: made-up data (no scans, no cue model)."""
     log("== zip install: 1.5.0's release zip, a copy of your 1.5 data, its launcher, its page's update")
     old_zip = work / f"puppi3s-track-analyzer-{OLD}.zip"
     if not old_zip.exists():
@@ -289,9 +347,16 @@ def zip_gate(work: Path, home: Path, data: Path, zip_path: Path, rel_file: Path,
     for f in app.rglob("*"):  # zipfile drops the mode: the launchers run
         if f.suffix in (".command", ".sh"):
             f.chmod(0o755)
-    log(f"copying {data} (a clone: no space used)")
-    subprocess.run(["cp", "-c", "-R", str(data), str(app / "data")] if sys.platform == "darwin"
-                   else ["cp", "-a", "--reflink=auto", str(data), str(app / "data")], check=True)
+    if data is None:
+        (app / "data").mkdir()
+        (app / "data" / "settings.json").write_text('{"app_version_seen": "1.5.0"}', encoding="utf-8")
+        (app / "data" / "gate-made-up.txt").write_text("yours", encoding="utf-8")
+    elif sys.platform == "darwin":
+        log(f"copying {data} (a clone: no space used)")
+        subprocess.run(["cp", "-c", "-R", str(data), str(app / "data")], check=True)
+    else:
+        log(f"copying {data}")
+        shutil.copytree(data, app / "data", symlinks=True)
     for j in (app / "data").rglob("*.joblib"):
         if j.with_suffix(".json").exists():
             j.with_suffix(".json").unlink()
@@ -299,20 +364,30 @@ def zip_gate(work: Path, home: Path, data: Path, zip_path: Path, rel_file: Path,
     env = clean_env(home, {"DJTA_GATE_RELEASES": str(rel_file), "TRACK_ANALYZER_RELEASES": str(rel_dir)})
     sync_old(app, env, hook=True)
 
+    rows_before: set[str] | None = None
+    lock_before = (app / "uv.lock").read_bytes()
+    if data is not None:
+        rows_before = scan_old(app, env, work)
+    zip_update(work, app, env, old_names, zip_path, rows_before, lock_before)
+
+
+def scan_old(app: Path, env: dict, work: Path) -> set[str]:
     log("1.5 scans first, so its database is current (it analyses what's new since the data was copied)")
-    p = subprocess.run([old_cli(app), "scan", "--traktor"], cwd=app, env=env, stdin=subprocess.DEVNULL,
-                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    (work / "scan-1.5.log").write_text(p.stdout, encoding="utf-8")
+    p = live([old_cli(app), "scan", "--traktor"], app, env, work / "scan-1.5.log")
     log(f"1.5's scan: exit {p.returncode}, {to_analyze(p.stdout)} analysed (log: {work / 'scan-1.5.log'})")
     if p.returncode:
         raise SystemExit(p.stdout[-3000:])
-    rows_before = tracks(app / "data" / "collection.db")
-    lock_before = (app / "uv.lock").read_bytes()
+    if "\nStopped." in p.stdout:  # a Ctrl-C (SIGINT) from outside: 1.5 saves what it has and exits 0
+        raise SystemExit("1.5's scan was stopped before it finished (a SIGINT from outside the gate), so 2.0's scan "
+                         "can't be checked against a current database: run the gate again")
+    return tracks(app / "data" / "collection.db")
 
+
+def zip_update(work: Path, app: Path, env: dict, old_names: set[str], zip_path: Path, rows_before: set[str] | None,
+               lock_before: bytes) -> None:
     logf = open(work / "launcher.log", "w", encoding="utf-8")
     log(f"starting 1.5's launcher (its output: {work / 'launcher.log'})")
-    proc = subprocess.Popen(["bash", str(app / LAUNCHER)], cwd=app, env=env, stdin=subprocess.DEVNULL,
-                            stdout=logf, stderr=subprocess.STDOUT, start_new_session=True)
+    proc = launch(app, env, logf)
     stop = threading.Event()
     threading.Thread(target=tail, args=(work / "launcher.log", stop), daemon=True).start()
     try:
@@ -331,7 +406,8 @@ def zip_gate(work: Path, home: Path, data: Path, zip_path: Path, rel_file: Path,
         wait_for("the update job", ended, 600, proc=proc)
         (work / "update-1.5.log").write_text("".join(job.get("lines") or []), encoding="utf-8")
         check(job.get("returncode") == 0, f"1.5's update job ended with {job.get('returncode')} (log: update-1.5.log)")
-        log("restarting, as the page's Restart button does: 1.5 exits 75, its launcher syncs and starts the shim")
+        log("restarting, as the page's Restart button does: 1.5 exits 75 and its launcher starts the new version "
+            + ("(2.0's .bat: the binary)" if WIN else "(uv sync, the shim, the binary)"))
         post("api/restart", {})
         wait_for("1.5's page to stop", lambda: not answers() or "dj-track-analyzer" in listener(), 60, 0.5, proc)
         wait_for("the new page", lambda: answers() and "dj-track-analyzer" in listener(), 600, proc=proc)
@@ -340,28 +416,23 @@ def zip_gate(work: Path, home: Path, data: Path, zip_path: Path, rel_file: Path,
         check(st.get("installed") == NEW, f"the page says {st.get('installed')} is installed")
         get("api/setup", timeout=120)  # the Setup tab: loads the cue model (a 1.x .joblib gets its .json)
         d = app / "data"
+        mode = json.loads((d / "settings.json").read_text(encoding="utf-8")).get("mode")
+        log(f"the page's mode for this updated install: {mode!r} (stage 16: full where a cache.db is, else simple)")
         if (d / "my_cues.joblib").exists():
             check((d / "my_cues.json").exists(), "my_cues.json made beside the kept my_cues.joblib")
     finally:
         log("stopping the launcher and its page")
         stop.set()
-        try:
-            os.killpg(proc.pid, signal.SIGTERM)
-            proc.wait(20)
-        except (ProcessLookupError, subprocess.TimeoutExpired):
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+        stop_all(proc)
         logf.close()
 
-    exe = app / "bin" / SYSTEM / EXE
-    p = subprocess.run([exe, "scan", "--traktor"], cwd=app, env=env, stdin=subprocess.DEVNULL,
-                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    (work / "scan-2.0.log").write_text(p.stdout, encoding="utf-8")
-    check(p.returncode == 0 and to_analyze(p.stdout) == 0,
-          f"2.0's scan: exit {p.returncode}, {to_analyze(p.stdout)} to analyze (log: scan-2.0.log)")
-    check(tracks(app / "data" / "collection.db") == rows_before, "every track 1.5 had is still in collection.db")
+    if rows_before is not None:
+        p = live([app / "bin" / SYSTEM / EXE, "scan", "--traktor"], app, env, work / "scan-2.0.log")
+        check(p.returncode == 0 and to_analyze(p.stdout) == 0,
+              f"2.0's scan: exit {p.returncode}, {to_analyze(p.stdout)} to analyze (log: scan-2.0.log)")
+        check(tracks(app / "data" / "collection.db") == rows_before, "every track 1.5 had is still in collection.db")
+    else:
+        check((app / "data" / "gate-made-up.txt").read_text(encoding="utf-8") == "yours", "data/ left as it was")
     recs = sorted((app / "data" / "app-backups").glob(f"{OLD}-to-{NEW}-*/update.json"))
     rec = json.loads(recs[-1].read_text()) if recs else {}
     with zipfile.ZipFile(zip_path) as z:
@@ -372,7 +443,10 @@ def zip_gate(work: Path, home: Path, data: Path, zip_path: Path, rel_file: Path,
     extra = app_files(app) - new_names
     check(extra == left_from_1x(), f"left behind: exactly LEFT_FROM_1X ({len(extra)} files"
           + (f"; not in it: {sorted(extra - left_from_1x())}, missing: {sorted(left_from_1x() - extra)}" if extra != left_from_1x() else "") + ")")
-    check((app / "uv.lock").read_bytes() != lock_before, "uv.lock relocked for the shim")
+    if WIN:  # 2.0's .bat runs the binary: no uv sync after the update
+        check((app / "uv.lock").read_bytes() == lock_before, "uv.lock as 1.5 left it (Windows: no shim, no sync)")
+    else:
+        check((app / "uv.lock").read_bytes() != lock_before, "uv.lock relocked for the shim")
 
 
 # ---- the clone ----------------------------------------------------------------------------------------------------
@@ -382,9 +456,12 @@ def clone_gate(work: Path, home: Path, commit: str) -> None:
     bare, clone = work / "origin.git", work / "clone"
     git("clone", "--bare", "--quiet", str(REPO), str(bare))
     git("update-ref", "refs/heads/main", git("rev-parse", "refs/remotes/origin/main"), cwd=bare)
-    git("clone", "--quiet", str(bare), str(clone))
+    git("symbolic-ref", "HEAD", "refs/heads/main", cwd=bare)  # GitHub's default branch (a bare copy keeps this one's)
+    git("clone", "--quiet", "--branch", "main", str(bare), str(clone))
     app = clone / "track-analyzer"
     check((app / "pyproject.toml").exists(), "the 1.x clone has the app in track-analyzer/")
+    if failed:
+        raise SystemExit("The clone isn't a 1.x one: stopping")
     for rel, text in (("data/settings.json", "{}"), ("data/collection.db", "your scans"), ("logs/gate.txt", "a run"),
                       ("NOTES.local.md", "your notes")):
         (app / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -411,19 +488,20 @@ def main() -> None:
     ap.add_argument("--work", type=Path, help="work folder (default: logs/gate-1x-update/<time>)")
     ap.add_argument("--data", type=Path, default=Path.home() / "Documents/Github/puppi3s-track-analyzer-1.5.0/data",
                     help="a 1.5 data folder to copy")
+    ap.add_argument("--made-up-data", action="store_true", help="no copy of real data, no Traktor (CI's Linux and Windows)")
     ap.add_argument("--nml", type=Path, help="Traktor's collection.nml to copy (default: the newest Traktor's)")
     ap.add_argument("--no-build", action="store_true", help="use target/app-dist/ as it is")
     a = ap.parse_args()
 
     work = (a.work or REPO / "logs" / "gate-1x-update" / time.strftime("%Y%m%d-%H%M%S")).resolve()
-    nml = a.nml or max(Path.home().glob("Documents/Native Instruments/Traktor*/collection.nml"),
-                       key=lambda p: p.stat().st_mtime, default=None)
+    nml = None if a.made_up_data else a.nml or max(Path.home().glob("Documents/Native Instruments/Traktor*/collection.nml"),
+                                                   key=lambda p: p.stat().st_mtime, default=None)
     problems = [m for ok, m in [
         (port_free(), f"port {PORT} is in use: stop your own page first (the 1.5 launcher has it fixed)"),
         (bool(shutil.which("uv")), "uv isn't on PATH"),
         (bool(shutil.which("curl")), "curl isn't on PATH"),
-        (a.only == "clone" or (a.data / "collection.db").exists(), f"no collection.db in {a.data} (--data)"),
-        (nml is not None and nml.exists(), "no Traktor collection.nml found (--nml)"),
+        (a.only == "clone" or a.made_up_data or (a.data / "collection.db").exists(), f"no collection.db in {a.data} (--data)"),
+        (a.made_up_data or (nml is not None and nml.exists()), "no Traktor collection.nml found (--nml)"),
         (not work.exists() or not any(work.iterdir()), f"{work} isn't empty"),
     ] if not ok]
     if problems:
@@ -440,7 +518,7 @@ def main() -> None:
     home = gate_home(work, nml)
     try:
         if a.only in (None, "zip"):
-            zip_gate(work, home, a.data, zip_path, rel_file, rel_dir)
+            zip_gate(work, home, None if a.made_up_data else a.data, zip_path, rel_file, rel_dir)
         if a.only in (None, "clone"):
             clone_gate(work, home, commit)
     finally:

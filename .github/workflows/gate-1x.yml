@@ -1,0 +1,43 @@
+# Stage 15-10's gate on Linux and Windows (docs/RUST.md): v1.5.0's release zip and its real launcher update to this
+# commit's build through 1.5's own page (the update job, the restart into the new version: on Windows the 1.x .bat's
+# `goto :run` lands in 2.0's .bat), then a 1.x clone of main pulls it and the app moves to the top. Made-up data and
+# no Traktor here; the full gate (a copy of real data, the scans, the cue model) runs on a Mac:
+# python3 scripts/gate_1x_update.py. By hand only: gh workflow run gate-1x.yml --ref <branch>
+name: gate-1x
+
+on:
+  workflow_dispatch:
+
+jobs:
+  app:
+    uses: ./.github/workflows/app.yml
+
+  gate:
+    needs: app
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, name: linux-x86_64, py: python3 }
+          - { os: windows-latest, name: windows-x86_64, py: python }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the clone part starts from origin/main
+      - uses: astral-sh/setup-uv@v6  # 1.5's launcher and packages
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-${{ matrix.name }}
+          path: target/app-dist
+      - name: The gate
+        shell: bash
+        run: ${{ matrix.py }} -u scripts/gate_1x_update.py --made-up-data --no-build --work "$RUNNER_TEMP/gate"
+      - name: Its logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-1x-${{ matrix.name }}
+          path: ${{ runner.temp }}/gate/*.log
+          if-no-files-found: ignore
