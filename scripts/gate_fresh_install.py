@@ -32,7 +32,9 @@ import json
 import math
 import os
 import random
+import re
 import shutil
+import sqlite3
 import struct
 import subprocess
 import sys
@@ -215,7 +217,6 @@ def fresh(work: Path, zip_path: Path, rel_dir: Path, music: Path, no_curl_first:
         g.check(st.get("installed") == g.NEW, f"the page says {st.get('installed')} is installed")
         s = g.get("api/setup", timeout=120)
         g.check(not (s.get("models") or {}).get("ready"), "Setup says the models aren't there yet (a new user starts at Setup)")
-        g.log(f"the page's mode for a new install: {s.get('mode')!r}")
         if no_curl_first:
             g.check(shutil.which("curl") is None, "curl isn't installed (the plain container)")
             job = page.job("setup", {"no_maest": True}, work, 300, "a few seconds")
@@ -250,23 +251,58 @@ def reuse(work: Path, zip_path: Path, rel_dir: Path, data: Path, name: str, scan
     else:
         g.log(f"copying {data}")
         shutil.copytree(data, app / "data", symlinks=True)
-    rows = g.tracks(app / "data" / "collection.db")
+    rows, unchanged, changed, gone = on_disk(app / "data" / "collection.db")
+    g.log(f"the folder's collection.db: {len(rows)} tracks; on disk now {len(unchanged)} as scanned, {len(changed)} changed "
+          f"since (size or modification time: scanned again, as 1.x did), {len(gone)} gone")
+    has_tf = (app / "data" / "models" / "tensorflow-2.15.0").is_dir()
     home, stubs, called = home_for(work / f"{name}-home-parent", nml)
     page = Page(work, app, env_for(home, stubs, rel_dir), f"launcher-{name}")
     try:
         s = g.get("api/setup", timeout=120)
-        g.check((s.get("models") or {}).get("ready") is True, "Setup is ready at once (the models came with the folder)")
+        ready = (s.get("models") or {}).get("ready")
+        if has_tf:
+            g.check(ready is True, "Setup is ready at once (the models came with the folder)")
+        else:  # a 1.x folder (or a developer's): its models, but not 2.0's TensorFlow
+            g.check(ready is False, "Setup asks for TensorFlow (the folder has the models but no tensorflow-2.15.0): "
+                    "not downloaded here, so a track to analyse fails fast")
         idle = g.get("api/jobs").get("job")
         g.check(not idle, f"no job started by itself ({(idle or {}).get('action')!r})")
         job = page.job("scan", scan, work, 3600, "1-3 min")
-        n = g.to_analyze(job_text(job))
-        g.check(job.get("returncode") == 0 and n == 0, f"the scan finds nothing to analyse: exit {job.get('returncode')}, {n} to analyze")
+        m = re.search(r"(\d+) audio files found, (\d+) already scanned, (\d+) to analyze", job_text(job))
+        found, already, n = map(int, m.groups()) if m else (None, None, None)
+        g.check(job.get("returncode") == 0 and already == len(unchanged),
+                f"every track unchanged on disk is already scanned: {already} already scanned of {len(unchanged)} "
+                f"(exit {job.get('returncode')}; {found} found, {n} to analyze)")
+        if not changed:
+            g.check(n == 0, f"nothing to analyse ({n})")
+        else:
+            g.log(f"{n} to analyze: the {len(changed)} changed on disk since the folder's last scan"
+                  + (f", {n - len(changed)} new" if n is not None and n > len(changed) else "")
+                  + f" (e.g. {sorted(changed)[:2]})")
     finally:
         page.close()
     after = g.tracks(app / "data" / "collection.db")
-    g.check(rows <= after, f"every track the folder had is still in collection.db ({len(rows)} before, {len(after)} after"
-            + (f"; missing {sorted(rows - after)[:5]}" if not rows <= after else "") + ")")
+    kept = rows - gone
+    g.check(kept <= after, f"every track still on disk is still in collection.db ({len(kept)} of them, {len(after)} after"
+            + (f"; missing {sorted(kept - after)[:5]}" if not kept <= after else "")
+            + (f"; {len(gone)} gone from disk dropped" if gone else "") + ")")
     g.check(not called.exists(), "nothing called uv or Python")
+
+
+def on_disk(db: Path) -> tuple[set[str], set[str], set[str], set[str]]:
+    """collection.db's tracks against the files: all, unchanged (size and whole-second modification time as the scan
+    compares them), changed, gone. Only the rows a scan counts (no error, or a tags error)."""
+    with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as con:
+        rows = con.execute("SELECT path, size, mtime FROM tracks WHERE error IS NULL OR error LIKE 'tags:%'").fetchall()
+    unchanged, changed, gone = set(), set(), set()
+    for path, size, mtime in rows:
+        try:
+            st = os.stat(path)
+        except OSError:
+            gone.add(path)
+            continue
+        (unchanged if (st.st_size, int(st.st_mtime)) == (size, mtime) else changed).add(path)
+    return {r[0] for r in rows}, unchanged, changed, gone
 
 
 def main() -> None:
