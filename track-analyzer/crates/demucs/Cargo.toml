@@ -14,3 +14,4 @@ ort = { version = "=2.0.0-rc.11", default-features = false, features = ["std", "
 
 [target.'cfg(target_os = "macos")'.dependencies]
 ort = { version = "=2.0.0-rc.11", default-features = false, features = ["std", "download-binaries", "tls-native", "coreml"] }
+sha1_smol = "=1.0.1"
