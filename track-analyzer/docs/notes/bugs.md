@@ -349,6 +349,12 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
   label, could change between runs. One shift averages nothing, so it is `shifts=0` now, in one helper both callers
   use (`cues.demucs_stems`); the cached `parts` rows stay (they are within that run-to-run spread). Test:
   `tests/test_demucs.py::test_same_stems_every_run`; the Rust side (ONNX) has no random shift.
+- **Demucs' CoreML cache grew by 625 MB for every new data folder** (fixed 2026-12-03, Rust only): ONNX Runtime names
+  its compiled-model cache (`$TMPDIR/track-analyzer-demucs-coreml`) after the model file's path, so each temp data
+  folder (tests, probes, gate runs) compiled the same model again (~45 s instead of an 11 s load) and left a 625 MB
+  folder; 20 piled up in three days (12 GB). The folder is named by the model's SHA-1 now, the model is loaded from
+  memory so the path plays no part, and folders of any other model are removed on open (`demucs::coreml_session`).
+  Checked with `demucs-probe` from two paths: one compile, one folder, stems byte-identical to before.
 - Rust rewrite stage 14-3c-3c: `rekordbox.histories` set each play's length before leaving out the rows without a
   start time (`created_at`), so a play whose next row had none got 0 seconds (and the play before a last row without
   one never got its 420 s): `analyze --tracklist` with Rekordbox chosen never placed it. The plays without a start are

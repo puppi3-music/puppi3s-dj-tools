@@ -51,6 +51,37 @@ fn err<E: std::fmt::Display>(e: E) -> String {
     format!("demucs: {e}")
 }
 
+/// The session on CoreML, its compiled model cached in temp/track-analyzer-demucs-coreml/<model's SHA-1, 16 hex>.
+/// ONNX Runtime names its cache after the model file's path, so every other path (each temp data folder of a test,
+/// probe or gate run) compiled the same model again (~45 s) into a new 625 MB folder that nothing removed. Here the
+/// folder is named by the model's bytes and the model is loaded from memory (no path, so ONNX Runtime's own name is
+/// the same wherever the file is); folders of any other model are removed.
+#[cfg(target_os = "macos")]
+fn coreml_session(b: ort::session::builder::SessionBuilder, model: &Path) -> Result<Session, String> {
+    use ort::ep::coreml::{ComputeUnits, ModelFormat};
+    let bytes = std::fs::read(model).map_err(|e| err(format!("{}: {e}", model.display())))?;
+    let root = std::env::temp_dir().join("track-analyzer-demucs-coreml");
+    let key = &sha1_smol::Sha1::from(&bytes).digest().to_string()[..16];
+    for e in std::fs::read_dir(&root).into_iter().flatten().flatten() {
+        if e.file_name() != key {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+    let ep = ort::ep::CoreML::default()
+        .with_model_format(ModelFormat::MLProgram)
+        .with_compute_units(ComputeUnits::CPUAndGPU)
+        .with_static_input_shapes(true)
+        .with_model_cache_dir(root.join(key).display())
+        .build()
+        .error_on_failure();
+    b.with_execution_providers([ep]).map_err(err)?.commit_from_memory(&bytes).map_err(err)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn coreml_session(_: ort::session::builder::SessionBuilder, _: &Path) -> Result<Session, String> {
+    Err("demucs: CoreML is only on macOS".into())
+}
+
 impl Separator {
     pub fn open(model: &Path, device: Device) -> Result<Separator, String> {
         // one environment per process, no telemetry
@@ -62,26 +93,7 @@ impl Separator {
             Device::CoreMl => true,
             Device::Auto => cfg!(target_os = "macos"),
         };
-        #[cfg(target_os = "macos")]
-        let b = if coreml {
-            use ort::ep::coreml::{ComputeUnits, ModelFormat};
-            let cache = std::env::temp_dir().join("track-analyzer-demucs-coreml");
-            let ep = ort::ep::CoreML::default()
-                .with_model_format(ModelFormat::MLProgram)
-                .with_compute_units(ComputeUnits::CPUAndGPU)
-                .with_static_input_shapes(true)
-                .with_model_cache_dir(cache.display())
-                .build()
-                .error_on_failure();
-            b.with_execution_providers([ep]).map_err(err)?
-        } else {
-            b
-        };
-        #[cfg(not(target_os = "macos"))]
-        if coreml {
-            return Err("demucs: CoreML is only on macOS".into());
-        }
-        let session = b.commit_from_file(model).map_err(err)?;
+        let session = if coreml { coreml_session(b, model)? } else { b.commit_from_file(model).map_err(err)? };
         Ok(Separator { session: Mutex::new(session), device: if coreml { "coreml" } else { "cpu" } })
     }
 
