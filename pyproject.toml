@@ -4,7 +4,7 @@
 # and dev.yml read it).
 [project]
 name = "dj-track-analyzer"
-version = "1.4.3"
+version = "1.5.0"
 description = "Local music analysis for DJs: BPM, key/Camelot, genre, mood and Traktor colour, Traktor/Lexicon sync and a local web page"
 requires-python = ">=3.11"
 license = "AGPL-3.0-only"

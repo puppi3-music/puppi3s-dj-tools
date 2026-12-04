@@ -21,6 +21,16 @@ track)
   using 1.5 there.
 
 **Added**
+- `analyze --chapters`: the JSON also gets `soundcloud`, the same chapter lines counted from the audio's start (no
+  `--offset`), for an audio upload of the mix.
+
+**Fixed**
+- A model download that stalled (the server stops sending) hung the models step for good. It now stops after 30 s
+  with less than 1 KB/s and tries again.
+
+## 1.5.0 (2026-12-01)
+
+**Added**
 - Tracks tab: a file without artist or title tags (say, imported while Traktor's tag writing is off) shows your DJ
   app's name for it, marked as such, instead of its file name. **Write Traktor's names into N files…** (and the new
   `names` command) copies them into the files' empty tags, with a preview and an undo; Traktor's entries are marked up
@@ -28,8 +38,6 @@ track)
 - `clips describe` and the mix's **Your editor's clips** card: clips someone else cut from the finished video are
   found in the recording by their sound. Each gets its video time, the track playing, LUFS, rise and energy, plus its
   own genre, moods and BPM; **Copy for posts** copies them as text. A clip that isn't found can be placed by hand.
-- `analyze --chapters`: the JSON also gets `soundcloud`, the same chapter lines counted from the audio's start (no
-  `--offset`), for an audio upload of the mix.
 - Tracks tab: right-click the column headers to show, hide and (by dragging a header) reorder columns. The new optional columns are the DJ app's own fields (Traktor: release, label, remixer, producer, mix, catalog no., comment, comment 2, rating, plays, last played, date added, release date, bitrate, size; Rekordbox: the same core fields plus composer, original artist, lyricist and sample rate) and the file name, folder, file type and loudness range. Every column sorts.
 - Tracks tab: a tempo view scanned before you added tracks says how many of your normal library's tracks it's
   missing, with buttons to show the normal library or scan the new tracks on Setup.
@@ -46,8 +54,10 @@ track)
 - Tracks tab: the key filter is now called **Key unsure: ours and Traktor's don't agree**.
 
 **Fixed**
-- A model download that stalled (the server stops sending) hung the models step for good. It now stops after 30 s
-  with less than 1 KB/s and tries again.
+- Tracks you took out of Traktor or Rekordbox stayed in the analyzer as long as their files were still on disk. A
+  scan with your DJ apps (`scan --traktor`, the Setup tab's scan) now treats them as the source of truth: a track in
+  none of them goes, unless it's in a folder you scan. Tracks on a drive that isn't plugged in are kept, and if an app
+  that's set up can't be read, nothing is removed for this reason that time.
 - Writing Hype to Traktor skipped tracks whose file tags differ from Traktor's entry even when Traktor wrote the
   entry after the file last changed (a title renamed in Traktor, a key tagger's comment Traktor never took in).
   Those tags aren't waiting for Traktor to read them, so the entry is now marked up to date and gets its Hype.

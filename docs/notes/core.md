@@ -15,6 +15,11 @@ Detail moved out of CLAUDE.md so it loads only when needed. Code is the source o
   (crates/library collection.rs, docs/RUST.md stage 13-2); holds, hand values, feedback, colour guesses, tag/untag,
   summary, search and mix suggestions too (colledit.rs, stage 13-3); the scan loop too (scanloop.rs, stage 13-4: the
   worker pool, `analyze_file`, hype and the genre models are hooks back into Python until the Rust shell).
+  Scan forgets a row when its file is gone for good (`missing_for_good`: an unplugged drive's rows stay), when it's
+  under a scanned folder and not found, and (with `--traktor`, `ScanOpts::forget_unlisted`, 1.5.0's #89) when it's in
+  no DJ app and under no scanned folder, file still there: the apps are the source of truth. Skipped while an app
+  that's here can't be read (scanhost.rs `dj_tracks`' unread list) and by `colors apply`'s folderless scan
+  (colorapply.rs: folder-only tracks would go).
 - `traktor.py`: `traktor` command. `find_collection()`: `--nml`, else the Setup tab's choice (`data/settings.json` via
   `analysis.app_setting`; POST /api/traktor/collection: `web.pick_file` = the system's file dialog run by the server,
   osascript / PowerShell / zenity, or a pasted path, `check_collection`), else the newest in `documents_dirs()` (on
