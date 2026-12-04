@@ -23,6 +23,25 @@ const RESTART_NOTE: &str = "Updated. The page starts again with the new version 
 const RUBBERBAND_WINDOWS: (&str, &str) = ("https://breakfastquay.com/files/releases/rubberband-4.0.0-gpl-executable-windows.zip",
                                           "f2d47fc64dbb42f6cc62edf7933ac4fa89d8f0ef8b9cf97b6afc263a7fe05644");
 
+/// Every 1.x release's files outside src/ that 2.0 doesn't ship (its Python tests, lock files and DSP tools; the
+/// same 41 in every release from 1.0.0 to 1.5.0). 1.x's update removed only what it found missing under src/, so a
+/// zip install updated from 1.x still has them: 2.0's update removes them (docs/RUST.md 15-10), backed up and
+/// undone like any other file it removes, unless the new zip has one again.
+const LEFT_FROM_1X: [&str; 41] = [
+    "dsp/Cargo.lock", "dsp/check.py", "dsp/pyproject.toml", "dsp/tools/gen_bpm_tables.py",
+    "dsp/tools/gen_key_tables.py", "dsp/tools/gen_musicnn_tables.py", "dsp/uv.lock", "scripts/convert_keynet.py",
+    "scripts/make_starter.py", "tests/conftest.py", "tests/groove_genre/puppi3_sets.json",
+    "tests/groove_genre/test_groove_genre.py", "tests/groove_genre/test_integration.py", "tests/test_clipdesc.py",
+    "tests/test_collection_choice.py", "tests/test_colour_kept.py", "tests/test_dj_genres.py", "tests/test_doing.py",
+    "tests/test_history_find.py", "tests/test_jobs.py", "tests/test_model_switches.py", "tests/test_mygenres.py",
+    "tests/test_names.py", "tests/test_offset_cache.py", "tests/test_paths.py", "tests/test_ref_index.py",
+    "tests/test_rekordbox.py", "tests/test_rekordbox_cues.py", "tests/test_rekordbox_grids.py",
+    "tests/test_rekordbox_sets.py", "tests/test_rekordbox_write.py", "tests/test_stamp.py",
+    "tests/test_standalone.py", "tests/test_sync.py", "tests/test_sync_page.py", "tests/test_tools.py",
+    "tests/test_traktor_write.py", "tests/test_update.py", "tests/test_view_missing.py", "tests/test_warnings.py",
+    "uv.lock",
+];
+
 fn left_behind(n: &str) -> bool {
     CACHES.contains(&n) || n == ".venv"
 }
@@ -326,9 +345,11 @@ fn py_suffix(name: &str) -> &str {
 }
 
 /// The app's own files the new version doesn't have (update.plan's `removed`, without COMMIT): under src/, and under
-/// resources/ (stage 15-6: the page, the starters and dj_genres.json moved there from src/).
+/// resources/ (stage 15-6: the page, the starters and dj_genres.json moved there from src/); and 1.x's leftovers.
 fn gone(app: &Path, names: &HashSet<&str>) -> Vec<String> {
-    ["src", "resources"].iter().flat_map(|d| app_files(app, d)).filter(|r| !names.contains(r.as_str())).collect()
+    let mut out: Vec<String> = ["src", "resources"].iter().flat_map(|d| app_files(app, d)).filter(|r| !names.contains(r.as_str())).collect();
+    out.extend(LEFT_FROM_1X.iter().filter(|r| !names.contains(*r) && app.join(r).is_file()).map(|r| r.to_string()));
+    out
 }
 
 /// update._app_files(app, under): the app's own files under a folder (relative, '/'), without Python's caches.
@@ -603,6 +624,11 @@ fn install_zip_with(zip_path: &Path, app: &Path, backups: &Path, put: impl Fn(&P
         return tk::exit(format!("The update failed and nothing was changed: {err}"));
     }
     drop(stop);
+    for rel in &p.removed {
+        // the folders they leave empty (1.x's tests/): replace() makes them again for an undo
+        let mut d = app.join(rel);
+        while d.pop() && d.as_path() != app && std::fs::remove_dir(&d).is_ok() {}
+    }
     prune(backups);
     host::log(&format!("Updated {} → {}: {} new, {} changed, {} removed files. Backup: {}", p.from, p.to, p.added.len(),
                        p.changed.len(), p.removed.len(), ps(&bdir)));
@@ -1110,6 +1136,30 @@ mod tests {
         undo_at(false, &app, &backups).unwrap();
         assert_eq!(snapshot(&app), before);
         assert!(message(undo_at(false, &app, &backups)).contains("no update to undo"));
+    }
+
+    /// 1.x's files outside src/ that 2.0 doesn't have go with 2.0's update, and the folders they leave empty; an undo
+    /// puts them back; one the new zip has again stays.
+    #[test]
+    fn a_1x_installs_leftovers_go_and_undo_puts_them_back() {
+        let t = Tmp::new("leftovers");
+        let (app, backups) = (make_app(&t.0), t.0.join("backups"));
+        let left = [("uv.lock", "lock"), ("tests/conftest.py", "x"), ("tests/groove_genre/puppi3_sets.json", "{}"),
+                    ("dsp/tools/gen_bpm_tables.py", "x"), ("dsp/tools/mine.txt", "not 1.x's")];
+        write_all(&app, &left);
+        let before = snapshot(&app);
+        let mut with_lock = NEW.to_vec();
+        with_lock.push(("uv.lock", "lock"));
+        let mut removed = plan(&make_zip(&t.0, &with_lock), &app).unwrap().removed;
+        removed.sort();
+        assert_eq!(removed, ["dsp/tools/gen_bpm_tables.py", "src/dj_track_analyzer/gone.py", "tests/conftest.py",
+                             "tests/groove_genre/puppi3_sets.json"]); // uv.lock is the new zip's too
+        install_zip(&make_zip(&t.0, &NEW), &app, &backups).unwrap();
+        assert!(!app.join("uv.lock").exists() && !app.join("tests").exists() && !app.join("dsp/tools/gen_bpm_tables.py").exists());
+        assert_eq!(std::fs::read_to_string(app.join("dsp/tools/mine.txt")).unwrap(), "not 1.x's");
+        assert!(app.join("src/dj_track_analyzer").is_dir());
+        undo_at(false, &app, &backups).unwrap();
+        assert_eq!(snapshot(&app), before);
     }
 
     #[test]
