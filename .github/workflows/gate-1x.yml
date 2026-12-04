@@ -2,10 +2,15 @@
 # commit's build through 1.5's own page (the update job, the restart into the new version: on Windows the 1.x .bat's
 # `goto :run` lands in 2.0's .bat), then a 1.x clone of main pulls it and the app moves to the top. Made-up data and
 # no Traktor here; the full gate (a copy of real data, the scans, the cue model) runs on a Mac:
-# python3 scripts/gate_1x_update.py. By hand only: gh workflow run gate-1x.yml --ref <branch>
+# python3 scripts/gate_1x_update.py. Runs on a push to rust-rewrite that changes the gate itself, or by hand:
+# gh workflow run gate-1x.yml --ref <branch> (GitHub dispatches only a workflow it knows: one on the default branch
+# or one that has run once from a push).
 name: gate-1x
 
 on:
+  push:
+    branches: [rust-rewrite]
+    paths: [".github/workflows/gate-1x.yml", "scripts/gate_1x_update.py"]
   workflow_dispatch:
 
 jobs:
