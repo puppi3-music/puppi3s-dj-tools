@@ -1,6 +1,6 @@
 """Check the command reference (docs/commands/*.html) against the real CLI parser: every command and action has a
 section (id="<command>" or id="<command>-<action>") on its area's page, and every option appears there in <code>.
-Areas whose page isn't written yet are listed as such. Run from track-analyzer/, with the binary built (cli_spec.py):
+Areas whose page isn't written yet are listed as such. Run from the repo's root, with the binary built (cli_spec.py):
 python3 .claude/skills/update-docs/scripts/ref_coverage.py"""
 import html, re
 from pathlib import Path

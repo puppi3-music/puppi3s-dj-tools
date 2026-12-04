@@ -2,7 +2,7 @@
 
 `DJTA_DUMP_SPEC=1 dj-track-analyzer` prints {command: [[option strings], choices, default, help]} (a positional's
 "strings" are its dest); `DJTA_PARSE_ONLY=1 dj-track-analyzer …` parses a command line without running it (exit 2 and
-argparse's message on stderr when it's rejected). Run the scripts from track-analyzer/ after building the binary
+argparse's message on stderr when it's rejected). Run the scripts from the repo's root after building the binary
 (sh scripts/app-build.sh, or cargo build --release -p app --features tf).
 """
 import json
@@ -17,7 +17,7 @@ EXE = ROOT / "target/release" / ("dj-track-analyzer.exe" if sys.platform == "win
 
 def run(args: list[str], **env: str) -> subprocess.CompletedProcess:
     if not EXE.exists():
-        raise SystemExit(f"No binary at {EXE}: build it first (sh scripts/app-build.sh), from track-analyzer/.")
+        raise SystemExit(f"No binary at {EXE}: build it first (sh scripts/app-build.sh), from the repo's root.")
     # a plain cargo build keeps the FFmpeg wheel's install names: its dylibs are beside the binary
     lib = {"DYLD_LIBRARY_PATH": str(EXE.parent)} if sys.platform == "darwin" else {}
     return subprocess.run([str(EXE), *args], env={**os.environ, **lib, **env}, capture_output=True, text=True)

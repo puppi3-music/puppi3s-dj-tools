@@ -1,5 +1,5 @@
-# A release of the app: push a tag v<version> (matching `version` in track-analyzer/pyproject.toml and a
-# "## <version>" section in track-analyzer/CHANGELOG.md). The tests run first on Windows and Linux; then the release
+# A release of the app: push a tag v<version> (matching `version` in pyproject.toml and a
+# "## <version>" section in CHANGELOG.md). The tests run first on Windows and Linux; then the release
 # gets that changelog section as its notes and a zip of the analyzer (launchers and the Rust binaries in bin/<system>/ included), and becomes "Latest".
 # The macOS tests run alongside but don't hold the release up: GitHub's macOS runners can wait for a machine until
 # the job is cancelled. Their result shows on the release's run.
@@ -34,13 +34,13 @@ jobs:
       - name: Zip and notes
         run: |
           v="${GITHUB_REF_NAME#v}"
-          grep -qx "version = \"$v\"" track-analyzer/pyproject.toml \
-            || { echo "track-analyzer/pyproject.toml isn't version $v"; exit 1; }
-          awk -v h="## $v " 'index($0, h) == 1 {on = 1; next} on && /^## / {exit} on' track-analyzer/CHANGELOG.md > notes.md
-          [ -s notes.md ] || { echo "No \"## $v\" section in track-analyzer/CHANGELOG.md"; exit 1; }
-          # the track-analyzer folder as checked in (.bat with CRLF, launchers executable), plus the licence
-          git archive --format=zip --prefix="puppi3s-track-analyzer-$v/" --add-file=LICENSE \
-            -o "puppi3s-track-analyzer-$v.zip" "HEAD:track-analyzer"
+          grep -qx "version = \"$v\"" pyproject.toml \
+            || { echo "pyproject.toml isn't version $v"; exit 1; }
+          awk -v h="## $v " 'index($0, h) == 1 {on = 1; next} on && /^## / {exit} on' CHANGELOG.md > notes.md
+          [ -s notes.md ] || { echo "No \"## $v\" section in CHANGELOG.md"; exit 1; }
+          # the repo as checked in (.bat with CRLF, launchers executable; .gitattributes keeps .github out)
+          git archive --format=zip --prefix="puppi3s-track-analyzer-$v/" \
+            -o "puppi3s-track-analyzer-$v.zip" HEAD
           echo "V=$v" >> "$GITHUB_ENV"
       # the Rust binaries with FFmpeg's libraries beside them (app.yml) in bin/<system>/
       - uses: actions/download-artifact@v4

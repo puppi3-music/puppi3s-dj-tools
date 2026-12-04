@@ -176,12 +176,12 @@ li > figure.shot { margin: 12px 0 4px; }
 <!-- ───────────────────────────── -->
 <h2 id="start">Open the web page</h2>
 <ol>
-  <li><b>Get the app:</b> download the zip from the <a href="https://github.com/puppi3-music/puppi3s-dj-tools/releases/latest">latest release</a> (under <b>Assets</b>) and unzip it. That folder is the project folder.</li>
+  <li><b>Get the app:</b> download the zip from the <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/releases/latest">latest release</a> (under <b>Assets</b>) and unzip it. That folder is the project folder.</li>
   <li><b>Start it</b> from the project folder:
   <ul>
     <li><b>On a Mac:</b> double-click <code>Start Puppi3's Track Analyzer.command</code> in the project folder. If macOS won't open it the first time, go to <b>System Settings → Privacy &amp; Security</b>, scroll down and press <b>Open Anyway</b> (on macOS 14 or older: right-click it and choose <b>Open</b>). It installs whatever is missing, then opens the page in your browser.</li>
     <li><b>On Windows:</b> double-click <code>Start Puppi3's Track Analyzer.bat</code> in the project folder. If Windows warns that it's from the internet, choose <b>More info → Run anyway</b>.</li>
-    <li><b>On Linux:</b> run <code>./"Start Puppi3's Track Analyzer.command"</code> from a terminal in the project folder. Traktor and Rekordbox don't run on Linux, so the steps that read or write them don't apply: scan a folder instead (the full list is under Linux in <a href="https://github.com/puppi3-music/puppi3s-dj-tools/blob/main/track-analyzer/README.md#linux">README.md</a>).</li>
+    <li><b>On Linux:</b> run <code>./"Start Puppi3's Track Analyzer.command"</code> from a terminal in the project folder. Traktor and Rekordbox don't run on Linux, so the steps that read or write them don't apply: scan a folder instead (the full list is under Linux in <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/blob/main/README.md#linux">README.md</a>).</li>
   </ul></li>
   <li>The page lives at <code>http://127.0.0.1:8766/</code> and runs only on this computer; no audio leaves it. Close the Terminal (on Windows, Command Prompt) window, or press Ctrl-C in it, to stop it.</li>
 </ol>
@@ -514,7 +514,7 @@ li > figure.shot { margin: 12px 0 4px; }
 
 <!-- ───────────────────────────── -->
 <h2 id="how">How it works</h2>
-<p>Everything runs on your computer; no audio leaves it. The technical details are in <a href="https://github.com/puppi3-music/puppi3s-dj-tools/blob/main/track-analyzer/README.md#7-how-the-analysis-works">README.md</a>.</p>
+<p>Everything runs on your computer; no audio leaves it. The technical details are in <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/blob/main/README.md#7-how-the-analysis-works">README.md</a>.</p>
 
 <h3 id="how-listen">1. Listening to each track</h3>
 <p><code>scan</code> decodes every file once and measures it with the methods of <a href="https://essentia.upf.edu/">Essentia</a>, an open-source audio library (ported to Rust, so they run faster and on every platform):</p>
@@ -1062,7 +1062,7 @@ li > figure.shot { margin: 12px 0 4px; }
   <li><code>changed: false</code> means nothing needed doing. <code>backup</code> is where the copy of the old collection went.</li>
 </ul>
 
-<footer class="legal"><span class="logo" aria-hidden="true"></span>Puppi3's Track Analyzer © 2026 puppi3-music (DJ Puppi3), free software under the <a href="https://www.gnu.org/licenses/agpl-3.0.html">GNU AGPL v3</a>: <a href="https://github.com/puppi3-music/puppi3s-dj-tools">source code</a>. Built on <a href="https://essentia.upf.edu/">Essentia</a>; models by the Music Technology Group, Universitat Pompeu Fabra, <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>; key model <a href="https://github.com/a1ex90/MusicalKeyCNN">MusicalKeyCNN</a> © 2025 Alexander Sommer, MIT License; stems by <a href="https://github.com/facebookresearch/demucs">Demucs</a> © Meta Platforms, MIT License. <a href="https://github.com/puppi3-music/puppi3s-dj-tools/blob/main/track-analyzer/THIRD-PARTY.md">All third-party licences</a>.</footer>
+<footer class="legal"><span class="logo" aria-hidden="true"></span>Puppi3's Track Analyzer © 2026 puppi3-music (DJ Puppi3), free software under the <a href="https://www.gnu.org/licenses/agpl-3.0.html">GNU AGPL v3</a>: <a href="https://github.com/puppi3-music/puppi3s-track-analyzer">source code</a>. Built on <a href="https://essentia.upf.edu/">Essentia</a>; models by the Music Technology Group, Universitat Pompeu Fabra, <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>; key model <a href="https://github.com/a1ex90/MusicalKeyCNN">MusicalKeyCNN</a> © 2025 Alexander Sommer, MIT License; stems by <a href="https://github.com/facebookresearch/demucs">Demucs</a> © Meta Platforms, MIT License. <a href="https://github.com/puppi3-music/puppi3s-track-analyzer/blob/main/THIRD-PARTY.md">All third-party licences</a>.</footer>
 </main>
 </div>
 

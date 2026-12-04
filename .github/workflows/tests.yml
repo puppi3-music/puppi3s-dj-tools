@@ -1,4 +1,4 @@
-# The track analyzer's tests (cargo test: track-analyzer/crates/*) on Windows, Linux and macOS, and its launchers:
+# The track analyzer's tests (cargo test: crates/*) on Windows, Linux and macOS, and its launchers:
 # each one has to open the web page. The app's tests use a made-up library and Traktor collection; see
 # crates/app/tests/common/mod.rs.
 name: tests
@@ -6,7 +6,7 @@ name: tests
 on:
   push:
     branches: [main, windows-port]
-    paths: ["track-analyzer/**", ".github/workflows/tests.yml", "!track-analyzer/docs/**"]
+    paths: ["**", "!docs/**", "!.github/**", ".github/workflows/tests.yml"]
   pull_request:  # every pull request: main requires these checks before a merge
   workflow_dispatch:  # by hand, e.g. on one system: gh workflow run tests.yml --ref <branch> -f os='["windows-latest"]'
     inputs:
@@ -29,9 +29,6 @@ jobs:
         os: ${{ fromJSON(inputs.os || '["windows-latest", "ubuntu-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-    defaults:
-      run:
-        working-directory: track-analyzer
     steps:
       - uses: actions/checkout@v4
       # The runner is a throwaway VM that runs only this repo; Defender scanning every file the tests write made the
@@ -43,7 +40,7 @@ jobs:
       # the binary, built as app.yml does, with FFmpeg's libraries beside it (docs/RUST.md stage 15-5c)
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: track-analyzer
+          workspaces: .
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
       - name: Build the app
@@ -63,7 +60,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/tf-data/models/tensorflow-2.15.0
-          key: tf-2.15.0-${{ runner.os }}-${{ hashFiles('track-analyzer/crates/library/src/model_files.rs') }}
+          key: tf-2.15.0-${{ runner.os }}-${{ hashFiles('crates/library/src/model_files.rs') }}
       - name: TensorFlow for the tests
         shell: bash
         run: |

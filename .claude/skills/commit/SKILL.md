@@ -10,9 +10,7 @@ The user typing `/commit` (or asking to commit) is the go-ahead to commit. Don't
 if that comes up. Any text after `/commit` ($ARGUMENTS) is guidance (e.g. "only the docs", "one commit", "no docs")
 and wins over the rules below.
 
-The git root is `dj-tools/`, one level above `track-analyzer/`. Run git from the root and use paths like
-`track-analyzer/src/...`. Changes outside `track-analyzer/` belong to other tools: leave them alone unless the user
-says to include them (the exception is `site/index.html`, the Pages landing page, when a change here affects it).
+The repo is the app: run git from its root and use paths like `crates/app/src/...` or `resources/web/...`.
 
 ## 1. Look at everything
 
@@ -25,8 +23,8 @@ says to include them (the exception is `site/index.html`, the Pages landing page
 Every behaviour change updates the docs in the same change. Before grouping anything, make sure the docs describe
 what is about to be committed. Skip this only if $ARGUMENTS says so or the changes touch nothing a doc describes.
 
-The `update-docs` skill (`track-analyzer/.claude/skills/update-docs/SKILL.md`) owns the rules for the docs: read
-its doc table and style rules, and run its drift check from `track-analyzer/`:
+The `update-docs` skill (`.claude/skills/update-docs/SKILL.md`) owns the rules for the docs: read
+its doc table and style rules, and run its drift check from the repo's root:
 
 ```
 python3 .claude/skills/update-docs/scripts/doc_drift.py 2>/dev/null

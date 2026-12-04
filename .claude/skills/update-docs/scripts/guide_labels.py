@@ -1,6 +1,6 @@
 """Bold names in docs/GUIDE.html (<b>…</b>, split on → and ›) that don't appear in the page (web/index.html, web/js,
 crates/app/src/web*.rs). ${...} in the page counts as a wildcard, so "Load into Traktor…" matches `Load into ${DJ()}…`.
-Prints candidates; prose labels ("On a Mac:", "Tip:") are expected noise. Run from track-analyzer/:
+Prints candidates; prose labels ("On a Mac:", "Tip:") are expected noise. Run from the repo's root:
 python3 .claude/skills/update-docs/scripts/guide_labels.py [README.md]  (Markdown: **bold** names)"""
 import glob, html, re, sys
 

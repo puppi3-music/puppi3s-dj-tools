@@ -16,7 +16,7 @@ fn installed(lib: &Lib) -> (PathBuf, PathBuf) {
     std::fs::write(app.join("pyproject.toml"), "name = \"x\"\nversion = \"1.0.1\"\n").unwrap();
     let releases = lib.tmp.0.join("releases");
     std::fs::create_dir_all(&releases).unwrap();
-    std::fs::write(releases.join("puppi3-music__puppi3s-dj-tools.json"), r#"[{"tag_name": "v1.0.1", "assets": []}]"#).unwrap();
+    std::fs::write(releases.join("puppi3-music__puppi3s-track-analyzer.json"), r#"[{"tag_name": "v1.0.1", "assets": []}]"#).unwrap();
     (app, releases)
 }
 

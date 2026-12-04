@@ -4,8 +4,8 @@ __pycache__/
 *.pyc
 
 # Output you saved from runs (keep it in logs/)
-logs/*
-!logs/.gitkeep
+/logs/*
+!/logs/.gitkeep
 *.txt
 # Licence texts ship in the zip (licenses/ffmpeg/README.md lists them)
 !licenses/**/*.txt

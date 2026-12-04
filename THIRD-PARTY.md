@@ -1,6 +1,6 @@
 # Third-party software
 
-Puppi3's Track Analyzer is free software under the GNU AGPL, version 3 ([`LICENSE`](../LICENSE)). It builds on the
+Puppi3's Track Analyzer is free software under the GNU AGPL, version 3 ([`LICENSE`](LICENSE)). It builds on the
 open-source work below, used under each project's own licence. All of these licences can be combined with the AGPL v3.
 
 ## Code and data shipped with this project

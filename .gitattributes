@@ -3,3 +3,6 @@
 * text=auto eol=lf
 # Windows batch files need CRLF line endings (labels and goto can misfire with LF only)
 *.bat text eol=crlf
+# Left out of the release zip (git archive HEAD): the repo's CI and its search settings
+/.github export-ignore
+/.ignore export-ignore

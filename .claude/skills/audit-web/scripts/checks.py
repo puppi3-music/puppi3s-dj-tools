@@ -6,7 +6,7 @@ fill as they do in normal use (data/cue-corrections.json, the saved_sample list)
   python3 .claude/skills/audit-web/scripts/checks.py                 all but shots and export
   python3 .claude/skills/audit-web/scripts/checks.py shots [DIR]     screenshots (headless Chrome)
   python3 .claude/skills/audit-web/scripts/checks.py endpoints hosts only some
-Plain python3 (stdlib only), from track-analyzer/, with the binary built (sh scripts/app-build.sh).
+Plain python3 (stdlib only), from the repo's root, with the binary built (sh scripts/app-build.sh).
 
 Checks: endpoints, tracks, errors, hosts, static, overflow, shots, export.
 """

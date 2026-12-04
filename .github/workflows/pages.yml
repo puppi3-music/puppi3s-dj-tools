@@ -3,7 +3,7 @@ name: Deploy docs to GitHub Pages
 on:
   push:
     branches: [main]
-    paths: ["site/**", "track-analyzer/docs/**", ".github/workflows/pages.yml"]
+    paths: ["docs/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -25,12 +25,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Stage site
         run: |
-          mkdir -p _site/track-analyzer
-          cp site/index.html _site/index.html
-          cp track-analyzer/docs/GUIDE.html _site/track-analyzer/index.html
-          cp -R track-analyzer/docs/img _site/track-analyzer/img  # the guide's screenshots (img/… beside it, as in docs/)
-          cp track-analyzer/docs/GUIDE.html _site/track-analyzer/GUIDE.html  # the command reference links back to ../GUIDE.html
-          cp -R track-analyzer/docs/commands _site/track-analyzer/commands  # command reference, a page per area
+          mkdir -p _site
+          cp docs/GUIDE.html _site/index.html  # the guide is the site's home page
+          cp -R docs/img _site/img  # the guide's screenshots (img/… beside it, as in docs/)
+          cp docs/GUIDE.html _site/GUIDE.html  # the command reference links back to ../GUIDE.html
+          cp -R docs/commands _site/commands  # command reference, a page per area
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

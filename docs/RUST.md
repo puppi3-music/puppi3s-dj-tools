@@ -59,7 +59,7 @@ and the CLI commands and options stay the same, and results are as good as or be
 - **FFmpeg ships as PyAV's build, GPL-3.0 together with the app** (user confirmed 2026-12-03, 15-5d; see 15-5c and
   the Stage 15 Decisions): no LGPL-only build.
 ## Layout
-A Cargo workspace at `track-analyzer/Cargo.toml`. `dsp/` stays where it is, so its docs, tools and `check.py`
+A Cargo workspace at the repo's root (`Cargo.toml`; in `track-analyzer/` until 15-9b). `dsp/` stays where it is, so its docs, tools and `check.py`
 keep their paths. New crates go in `crates/`.
 - `dsp`: the DSP, a plain Rust library (no PyO3).
 - `crates/py`: the single PyO3 module, still named `track_analyzer_dsp`, so `dsp-wheels.yml` and the uv index

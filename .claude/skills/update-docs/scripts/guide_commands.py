@@ -1,6 +1,6 @@
 """Feed every command in docs/GUIDE.html (<code>/<pre>), or in a Markdown file given as argument (`code`, ``` blocks),
 through the real CLI parser (the binary's, DJTA_PARSE_ONLY=1: cli_spec.py); print the ones it rejects.
-Placeholders (X, a|b|c, shell pipes) show up as false rejections: read the reason. Run from track-analyzer/, with the
+Placeholders (X, a|b|c, shell pipes) show up as false rejections: read the reason. Run from the repo's root, with the
 binary built: python3 .claude/skills/update-docs/scripts/guide_commands.py [README.md]"""
 import re,html,shlex,sys
 from cli_spec import rejected, spec

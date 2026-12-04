@@ -1,4 +1,4 @@
-# The Docker test environment (track-analyzer/Dockerfile, target test): the binary built as on CI, real models on a
+# The Docker test environment (Dockerfile, target test): the binary built as on CI, real models on a
 # synthetic library, scripts/docker_smoke.py end to end, run as the last build step (target smoke). Builds only;
 # nothing is published.
 name: docker
@@ -6,9 +6,9 @@ name: docker
 on:
   push:
     branches: [main]
-    paths: ["track-analyzer/**", ".github/workflows/docker.yml", "!track-analyzer/docs/**"]
+    paths: ["**", "!docs/**", "!.github/**", ".github/workflows/docker.yml"]
   pull_request:
-    paths: ["track-analyzer/**", ".github/workflows/docker.yml", "!track-analyzer/docs/**"]
+    paths: ["**", "!docs/**", "!.github/**", ".github/workflows/docker.yml"]
   workflow_dispatch:
 
 # A new push to the same pull request (or branch) cancels the smoke run still going for the previous one
@@ -24,7 +24,7 @@ jobs:
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6
         with:
-          context: track-analyzer
+          context: .
           target: smoke  # the smoke test runs as the build's last step (Dockerfile); a failure fails the build
           outputs: type=cacheonly  # nothing to export or load: only the cache is kept
           cache-from: type=gha

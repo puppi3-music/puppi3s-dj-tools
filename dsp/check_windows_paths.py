@@ -3,7 +3,7 @@ Python 3.11 on a real folder tree: ntpath.splitdrive / normpath (the C nt._path_
 realpath / normcase (LCMapStringEx), str(PureWindowsPath(p)), .parent, .name and str(Path(p).resolve()), through a
 junction, a symbolic link (when this account may make one), a dangling link, other case, "..", "/" and missing parts.
 
-    python dsp/check_windows_paths.py      (Python 3.11, from track-analyzer/; builds and runs pathpy's nt_rules_dump)
+    python dsp/check_windows_paths.py      (Python 3.11, from the repo's root; builds and runs pathpy's nt_rules_dump)
 """
 
 import ntpath

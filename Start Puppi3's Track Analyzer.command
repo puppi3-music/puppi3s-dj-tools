@@ -28,7 +28,7 @@ fi
 
 # Intel Macs stay on 1.5 (docs/RUST.md Decisions): 2.0 has a binary for Apple silicon only (Rosetta's shell says 1 too)
 if [ "$(uname)" = Darwin ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" != 1 ]; then
-  fail "This version needs a Mac with Apple silicon (M1 or later). On an Intel Mac, keep using version 1.5: the newest 1.5 zip is on https://github.com/puppi3-music/puppi3s-dj-tools/releases"
+  fail "This version needs a Mac with Apple silicon (M1 or later). On an Intel Mac, keep using version 1.5: the newest 1.5 zip is on https://github.com/puppi3-music/puppi3s-track-analyzer/releases"
 fi
 if [ "$(uname)" = Linux ] && [ "$(uname -m)" != x86_64 ]; then
   fail "On Linux the analyzer needs an x86_64 (Intel/AMD) computer: its audio library has no build for $(uname -m)."

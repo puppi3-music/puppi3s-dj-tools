@@ -693,8 +693,8 @@ pub fn stop_on_exit() {
 
 // ---- update.py: is a newer release out ---------------------------------------------------------------------------------
 
-/// The repo is being renamed: asked in this order, the first that answers wins.
-const REPOS: [&str; 2] = ["puppi3-music/puppi3s-dj-tools", "puppi3-music/puppi3s-track-analyzer"];
+/// The repo, then its name before 2.0 (GitHub redirects that one): asked in this order, the first that answers wins.
+const REPOS: [&str; 2] = ["puppi3-music/puppi3s-track-analyzer", "puppi3-music/puppi3s-dj-tools"];
 const CHANNELS: [&str; 2] = ["stable", "dev"];
 const DEV_TAG: &str = "dev";
 const FIRST_SEEN: &str = "1.0.1";
@@ -1353,7 +1353,7 @@ mod tests {
         // an error message is an error
         let e = releases_with(false, |_| Ok(br#"{"message": "API rate limit exceeded"}"#.to_vec())).unwrap_err();
         assert!(format!("{e:?}").contains("rate limit"), "{e:?}");
-        // the old name first, then the renamed repo
+        // the repo first, then its old name
         let asked = std::cell::RefCell::new(vec![]);
         let got = releases_with(false, |repo| {
             asked.borrow_mut().push(repo.to_string());
@@ -1365,7 +1365,7 @@ mod tests {
         assert_eq!(got.iter().map(|r| jstr(r, "version")).collect::<Vec<_>>(), ["9.0.0"]);
         assert_eq!(*asked.borrow(), REPOS);
         assert_eq!(page(), format!("https://github.com/{}/releases", REPOS[1]));
-        // ... and stopping at the old name when it answers
+        // ... and stopping at the first when it answers
         asked.borrow_mut().clear();
         let got = releases_with(false, |repo| {
             asked.borrow_mut().push(repo.to_string());

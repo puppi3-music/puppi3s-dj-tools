@@ -1,9 +1,9 @@
 # Kept in git, but left out of code searches (ripgrep / Claude's Grep): generated or binary, huge, never read whole.
-track-analyzer/dsp/src/bpm_tables.rs
-track-analyzer/dsp/src/fftw_codelets.rs
-track-analyzer/dsp/src/mid_qual_coeffs.rs
-track-analyzer/dsp/src/fft4096.rs
+dsp/src/bpm_tables.rs
+dsp/src/fftw_codelets.rs
+dsp/src/mid_qual_coeffs.rs
+dsp/src/fft4096.rs
 *.lock
-track-analyzer/docs/img/
-track-analyzer/resources/starter/
-track-analyzer/docs/GUIDE.html
+docs/img/
+resources/starter/
+docs/GUIDE.html

@@ -1,8 +1,8 @@
-# <img src="../puppi3-icon.png" alt="" width="40" align="center"> Puppi3's Track Analyzer
+# <img src="puppi3-icon.png" alt="" width="40" align="center"> Puppi3's Track Analyzer
 
 Local music analysis for a DJ's Mac, Windows or Linux computer: BPM, key, subgenre, mood, your own Traktor colour scale and a hype score, synced into **Traktor Pro 4** (and optionally Lexicon). Fully offline, no length limit, free.
 
-> **Already installed?** Day-to-day use is in the **[guide](https://puppi3-music.github.io/puppi3s-dj-tools/track-analyzer/)** (also in the project as `docs/GUIDE.html`). It takes each task in the web page step by step, with how to read the result and how to undo it, and gives every command its own section. This README is the full reference. How much faster 2.0 is: [docs/SPEED.md](docs/SPEED.md).
+> **Already installed?** Day-to-day use is in the **[guide](https://puppi3-music.github.io/puppi3s-track-analyzer/)** (also in the project as `docs/GUIDE.html`). It takes each task in the web page step by step, with how to read the result and how to undo it, and gives every command its own section. This README is the full reference. How much faster 2.0 is: [docs/SPEED.md](docs/SPEED.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/cues-dark.png">
@@ -52,7 +52,7 @@ Every command runs from the project folder and starts with `uv run dj-track-anal
 
 On Windows, see [Windows](#windows) below: its launcher is a `.bat` you double-click. On Linux, see [Linux](#linux): the same launcher runs from a terminal.
 
-1. Download the zip from the [latest release](https://github.com/puppi3-music/puppi3s-dj-tools/releases/latest) (under **Assets**), unzip it, and open the folder in Finder. Or clone this project and open its `track-analyzer` folder.
+1. Download the zip from the [latest release](https://github.com/puppi3-music/puppi3s-track-analyzer/releases/latest) (under **Assets**), unzip it, and open the folder in Finder. Or clone this project and open its folder.
 2. Double-click **`Start Puppi3's Track Analyzer.command`**. If macOS won't open it the first time, go to **System Settings → Privacy & Security**, scroll down and press **Open Anyway** (on macOS 14 or older: right-click it and choose **Open**).
 3. A Terminal window opens and does the install for you. It installs **uv** (the Python manager, from astral.sh) if it's missing, then Python and the analyzer (about 400 MB, a few minutes the first time). Then the web page opens in your browser.
 4. The page starts on its **Setup** tab, a checklist that:
@@ -91,7 +91,7 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 #    then close and reopen Terminal
 
 # 2. Go to the project folder (wherever you cloned or unpacked it)
-cd ~/puppi3s-dj-tools/track-analyzer
+cd ~/puppi3s-track-analyzer
 
 # 3. Install everything: Python 3.11, TensorFlow and the rest, about 1 GB
 uv sync
@@ -142,7 +142,7 @@ Install the same way, from a terminal: `./"Start Puppi3's Track Analyzer.command
 
 Everything works on Windows 10 and 11 (x64), Traktor and Lexicon included, with the same results as on a Mac.
 
-1. Download the zip from the [latest release](https://github.com/puppi3-music/puppi3s-dj-tools/releases/latest) (under **Assets**), right-click it, choose **Extract All**, and open the folder. Or clone this project and open its `track-analyzer` folder.
+1. Download the zip from the [latest release](https://github.com/puppi3-music/puppi3s-track-analyzer/releases/latest) (under **Assets**), right-click it, choose **Extract All**, and open the folder. Or clone this project and open its folder.
 2. Double-click **`Start Puppi3's Track Analyzer.bat`**. Windows may warn that it's from the internet: choose **More info → Run anyway**.
 3. A Command Prompt window installs **uv**, Python and the analyzer the first time (a few minutes), then the web page opens in your browser. Keep the window open while you use the page; close it to stop.
 4. On the **Setup** tab, **Install with winget** installs ffmpeg, and **Install** under Rubber Band downloads Rubber Band's own Windows build (4.0.0) into the analyzer's `data` folder. Nothing else on your PC changes.
@@ -243,7 +243,7 @@ uv run dj-track-analyzer scan --traktor ~/Music/Incoming   # both
 | `--csv <file>` | Write the spreadsheet somewhere else | `data/collection.csv` |
 
 **Results:**
-- `data/collection.csv`, a spreadsheet for Numbers or Excel (column guide in [the guide](https://puppi3-music.github.io/puppi3s-dj-tools/track-analyzer/#results)). Write it again any time with `uv run dj-track-analyzer export [file]`.
+- `data/collection.csv`, a spreadsheet for Numbers or Excel (column guide in [the guide](https://puppi3-music.github.io/puppi3s-track-analyzer/#results)). Write it again any time with `uv run dj-track-analyzer export [file]`.
 - A database that the hype and colour tools read.
 - `uv run dj-track-analyzer stats`: tracks per genre with average BPM, common keys, a BPM histogram, tracks per colour.
 
@@ -1073,7 +1073,7 @@ Environment variables, set in your shell:
 ## Project layout
 
 ```text
-dj-track-analyzer/
+puppi3s-track-analyzer/
 ├── README.md               this reference
 ├── docs/
 │   ├── GUIDE.html          day-to-day guide, web page first (published on GitHub Pages)

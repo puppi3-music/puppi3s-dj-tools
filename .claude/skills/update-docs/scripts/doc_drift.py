@@ -1,6 +1,6 @@
 """Compare the CLI surface in the code with what README.md, docs/GUIDE.html and docs/IDEAS.md mention.
 
-Run from track-analyzer/, with the binary built:  python3 .claude/skills/update-docs/scripts/doc_drift.py
+Run from the repo's root, with the binary built:  python3 .claude/skills/update-docs/scripts/doc_drift.py
 Read-only. Prints the real CLI (commands, options, defaults; read from the binary, cli_spec.py), then what each doc is missing,
 broken in-page anchors/links in docs/GUIDE.html, and docs mentioning options that no longer exist.
 """

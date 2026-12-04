@@ -110,7 +110,7 @@ pub fn url_host(url: &str) -> &str {
 /// models folder, the release asset it comes from (a fixed tag) and its sha256.
 pub const DEMUCS_FILE: &str = "htdemucs.onnx";
 pub const DEMUCS_TAG: &str = "models-demucs-1";
-pub const DEMUCS_URL: &str = "https://github.com/puppi3-music/puppi3s-dj-tools/releases/download/models-demucs-1/htdemucs.onnx";
+pub const DEMUCS_URL: &str = "https://github.com/puppi3-music/puppi3s-track-analyzer/releases/download/models-demucs-1/htdemucs.onnx";
 pub const DEMUCS_SHA256: &str = "c5f0a93e5602ebe965d91a44d473d96f756cc08c1a2e72d4711c528d221c86ce";
 
 /// The file's sha256 as lowercase hex.

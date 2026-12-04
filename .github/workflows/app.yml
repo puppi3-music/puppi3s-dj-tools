@@ -1,4 +1,4 @@
-# The Rust app (track-analyzer/crates/app, the dj-track-analyzer binary) built with the decoder and the model graphs
+# The Rust app (crates/app, the dj-track-analyzer binary) built with the decoder and the model graphs
 # on macOS, Linux and Windows (docs/RUST.md stage 15-5d): scripts/app-build.sh downloads PyAV 18.1.0's
 # pinned wheel for FFmpeg's libraries; then its unit tests. The binary and the libraries copied beside it
 # (target/app-dist/: FFmpeg, and on Windows the VC++ runtime) are kept as an artifact, which release.yml puts in the
@@ -9,12 +9,12 @@ name: app
 on:
   push:
     branches: [main, rust-rewrite]
-    paths: ["track-analyzer/crates/**", "track-analyzer/dsp/**", "track-analyzer/Cargo.*",
-            "track-analyzer/scripts/app-build.sh", "track-analyzer/scripts/dsp-rust-mac.sh", "track-analyzer/scripts/tf-check.sh",
+    paths: ["crates/**", "dsp/**", "Cargo.*",
+            "scripts/app-build.sh", "scripts/dsp-rust-mac.sh", "scripts/tf-check.sh",
             ".github/workflows/app.yml"]
   pull_request:
-    paths: ["track-analyzer/crates/**", "track-analyzer/dsp/**", "track-analyzer/Cargo.*",
-            "track-analyzer/scripts/app-build.sh", "track-analyzer/scripts/dsp-rust-mac.sh", "track-analyzer/scripts/tf-check.sh",
+    paths: ["crates/**", "dsp/**", "Cargo.*",
+            "scripts/app-build.sh", "scripts/dsp-rust-mac.sh", "scripts/tf-check.sh",
             ".github/workflows/app.yml"]
   workflow_dispatch:
   workflow_call:  # release.yml
@@ -32,13 +32,12 @@ jobs:
     timeout-minutes: 60
     defaults:
       run:
-        working-directory: track-analyzer
         shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: track-analyzer
+          workspaces: .
       - uses: ilammy/msvc-dev-cmd@v1  # dumpbin and lib for the import libraries
         if: runner.os == 'Windows'
       - name: Build and unit tests
@@ -46,7 +45,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: app-${{ matrix.name }}
-          path: track-analyzer/target/app-dist/
+          path: target/app-dist/
           if-no-files-found: error
       - name: TensorFlow from its download
         run: sh scripts/tf-check.sh target/app-dist target/tf-check
