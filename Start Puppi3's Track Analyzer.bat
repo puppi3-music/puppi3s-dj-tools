@@ -13,11 +13,12 @@ if not errorlevel 1 (
   exit /b 0
 )
 set "OPEN="
+rem APP below :run: a 1.x launcher this file replaced goes on from :run
+:run
 set "APP=bin\windows-x86_64\dj-track-analyzer.exe"
 if not exist %APP% set "APP=target\release\dj-track-analyzer.exe"
 set "MSG=There's no dj-track-analyzer.exe here: use the release zip, or build it with scripts/app-build.sh."
 if not exist %APP% goto :fail
-:run
 echo Starting: the page opens in your browser. Close this window to stop it.
 rem One block, read whole (an update may replace this file); 75 = restart
 (

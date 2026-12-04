@@ -110,6 +110,27 @@ fn windows_launcher_stays_short() {
     assert!(String::from_utf8(win).unwrap().replace("\r\n", "\n").len() < 1800);
 }
 
+/// An update replaces a running 1.x .bat; once its page exits with 75, its `goto :run` finds this file's `:run`
+/// (cmd.exe looks a label up in the file as it is now) and goes on from there with only the variables 1.x set. So
+/// every variable the lines below `:run` use is set below it, but OPEN, which every 1.x launcher sets (otherwise
+/// `%APP% web` was just `web`, and the window closed).
+#[test]
+fn windows_launcher_runs_from_its_label() {
+    let win = String::from_utf8(launcher("bat")).unwrap().replace("\r\n", "\n");
+    let (_, after) = win.split_once("\n:run\n").unwrap();
+    let used: std::collections::BTreeSet<&str> = after.split('%').skip(1).step_by(2)
+        .filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).collect();
+    for v in used {
+        assert!(v == "OPEN" || after.contains(&format!("set \"{v}=")), "%{v}% isn't set below :run");
+    }
+    assert!(after.find("set \"APP=bin\\windows-x86_64\\").unwrap() < after.find("%APP% web").unwrap());
+    let old = String::from_utf8(std::process::Command::new("git").args(["show", "v1.5.0:track-analyzer/Start Puppi3's Track Analyzer.bat"])
+        .current_dir(env!("CARGO_MANIFEST_DIR")).output().map(|o| o.stdout).unwrap_or_default()).unwrap();
+    if !old.is_empty() {
+        assert!(old.contains("set \"OPEN=\"") && old.contains("goto :run")); // what the test leans on
+    }
+}
+
 // ---- the 1.x shim (src/dj_track_analyzer/cli.py: a 1.x launcher's `uv run dj-track-analyzer`) ----
 
 /// A Python to run the shim with, as a 1.x install's uv would (None: those tests are skipped).
