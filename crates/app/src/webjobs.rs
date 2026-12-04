@@ -698,8 +698,9 @@ const REPOS: [&str; 2] = ["puppi3-music/puppi3s-track-analyzer", "puppi3-music/p
 const CHANNELS: [&str; 2] = ["stable", "dev"];
 const DEV_TAG: &str = "dev";
 const FIRST_SEEN: &str = "1.0.1";
-/// update.AFTER: version → the steps a release needs after updating to it
-const AFTER: [(&str, &[&str]); 2] = [("1.3.0", &["regenre"]), ("1.4.1", &["regenre"])];
+/// update.AFTER: version → the steps a release needs after updating to it. 2.0.0: TensorFlow is the data folder's
+/// download now, where 1.x had it in .venv (docs/RUST.md 15-10).
+const AFTER: [(&str, &[&str]); 3] = [("1.3.0", &["regenre"]), ("1.4.1", &["regenre"]), ("2.0.0", &["models"])];
 pub(crate) const STEPS: [(&str, &str); 4] = [
     ("models", "Download the new analysis models"),
     ("regenre", "Work out the genres again (the genre list changed; seconds)"),
@@ -1276,6 +1277,8 @@ mod tests {
         assert_eq!(version_key("1.1"), version_key("1.1.0"));
         assert_eq!(steps_between("1.2.0", "1.4.1"), ["regenre"]);
         assert!(steps_between("1.4.1", "1.5.0").is_empty());
+        assert_eq!(steps_between("1.5.0", "2.0.0"), ["models"]); // 1.x's TensorFlow was in .venv
+        assert_eq!(steps_between("1.2.0", "2.0.0"), ["models", "regenre"]);
         assert_eq!(shlex_split("uv run x 'a b' 'it'\"'\"'s'"), ["uv", "run", "x", "a b", "it's"]);
     }
 
