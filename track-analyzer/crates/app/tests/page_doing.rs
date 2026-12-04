@@ -12,7 +12,9 @@ fn doing(web: &Web) -> Vec<String> {
     list(at(&web.get("/api/doing"), "doing")).iter().map(|x| str_of(x).to_string()).collect()
 }
 
-/// Every step /api/doing named while `path` was asked for, asked up to 50 times until `seen_enough` says so.
+/// Every step /api/doing named while `path` was asked for, asked again until `seen_enough` says so or for 30 s: a
+/// fast request (CI's macOS: /api/libraries) can end between two looks at /api/doing many times over (Python's test
+/// looked from inside the request, by monkeypatch).
 fn named_during(web: &Web, path: &str, seen_enough: impl Fn(&BTreeSet<String>) -> bool) -> BTreeSet<String> {
     let seen = Arc::new(Mutex::new(BTreeSet::new()));
     let done = Arc::new(AtomicBool::new(false));
@@ -23,7 +25,8 @@ fn named_during(web: &Web, path: &str, seen_enough: impl Fn(&BTreeSet<String>) -
                 seen2.lock().unwrap().extend(doing(web));
             }
         });
-        for _ in 0..50 {
+        let end = std::time::Instant::now() + Duration::from_secs(30);
+        while std::time::Instant::now() < end {
             web.get(path);
             if seen_enough(&seen.lock().unwrap()) {
                 break;
