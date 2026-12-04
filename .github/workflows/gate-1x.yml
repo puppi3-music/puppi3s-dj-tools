@@ -16,6 +16,8 @@ on:
 jobs:
   app:
     uses: ./.github/workflows/app.yml
+    with:  # not macOS: the gate runs on Linux and Windows, and macOS arm64 runners can queue for long
+      systems: '[{"os":"ubuntu-latest","name":"linux-x86_64"},{"os":"windows-latest","name":"windows-x86_64"}]'
 
   gate:
     needs: app

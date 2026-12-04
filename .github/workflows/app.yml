@@ -24,16 +24,18 @@ on:
         type: string
         required: false
         default: release-test
+      systems:
+        description: The matrix as JSON ([{"os", "name"}, ...]); empty, all three. gate-1x.yml asks for Linux and Windows only
+        type: string
+        required: false
+        default: ''
 
 jobs:
   app:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: macos-latest, name: macos-arm64 }
-          - { os: ubuntu-latest, name: linux-x86_64 }
-          - { os: windows-latest, name: windows-x86_64 }
+        include: ${{ fromJSON(inputs.systems || '[{"os":"macos-latest","name":"macos-arm64"},{"os":"ubuntu-latest","name":"linux-x86_64"},{"os":"windows-latest","name":"windows-x86_64"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     # Cargo.toml's release-test profile (release with incremental builds), except when release.yml asks for release
