@@ -150,18 +150,21 @@ class Page:
     def job(self, action: str, options: dict, work: Path, limit: float, estimate: str) -> dict:
         """A job started as the Setup tab's button starts it; its lines kept in <action>-N.log."""
         g.log(f"the page's {action} job, options {options} (about {estimate})")
+        before = (g.get("api/jobs").get("job") or {}).get("id") or 0
         g.post("api/jobs/start", {"action": action, "options": options, "dry_run": False})
         job: dict = {}
         shown = 0
 
-        def ended() -> bool:
+        def ended() -> bool:  # this job (a newer id) no longer running; the state's `ended` lists every ended job
             nonlocal job, shown
             job = g.get("api/jobs").get("job") or {}
+            if (job.get("id") or 0) <= before:
+                return False
             lines = job.get("lines") or []
             for ln in lines[shown:]:
                 print(f"         > {ln.rstrip()}", flush=True)
             shown = len(lines)
-            return bool(job.get("ended"))
+            return not job.get("running") and job.get("returncode") is not None
         g.wait_for(f"the {action} job", ended, limit, proc=self.proc)
         n = len(list(work.glob(f"{action}-*.log"))) + 1
         (work / f"{action}-{n}.log").write_text("".join(job.get("lines") or []), encoding="utf-8")
