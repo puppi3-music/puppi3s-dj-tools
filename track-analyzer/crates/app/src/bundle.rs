@@ -416,6 +416,9 @@ mod tests {
         std::fs::File::options().write(true).open(&old).unwrap().set_modified(later).unwrap();
         assert_eq!(load(&base).unwrap(), Some(want));
         std::fs::write(&old, b"BZh91AY").unwrap();
+        // newer than the JSON just exported: Windows' file times tick every ~15 ms, so a write right after can tie
+        let later = std::fs::metadata(&base).unwrap().modified().unwrap() + std::time::Duration::from_secs(1);
+        std::fs::File::options().write(true).open(&old).unwrap().set_modified(later).unwrap();
         let e = format!("{:?}", load(&base).unwrap_err());
         assert!(e.contains("my_colors.joblib is in a format this version can't read (it can't be read"), "{e}");
         std::fs::remove_file(&old).unwrap();

@@ -29,13 +29,14 @@ fn wait_for(seconds: u64, mut cond: impl FnMut() -> bool) -> bool {
 
 /// The Stop button: the running job gets Ctrl-C (Ctrl-Break on Windows) and stops by its own handling, well before
 /// the hard stop after 20 s, saying so (pytest's stood-in job exited 130 as an uncaught KeyboardInterrupt does; a
-/// real scan catches it).
+/// real scan catches it). Several workers are stopped with their tracks unsaved; one worker scans in the scan's own
+/// process and finishes the track it's on first (scanhost.rs next_row), so a 2-core machine (CI's macOS) saves one.
 #[test]
 fn stop_button_stops_a_job_cleanly() {
     let lib = library();
-    // each track 10 s: still on the first when Stop comes, even on a slow runner (3 s was too short on CI's macOS);
-    // the stop doesn't wait for it, so the test doesn't take longer
-    lib.stand_in(Some(10.0));
+    // each track 5 s: still on the first when Stop comes, even on a slow runner (3 s was too short on CI's macOS);
+    // several workers stop at once, one stops after it (well before 15 s)
+    lib.stand_in(Some(5.0));
     let web = lib.web();
     let music = Json::List(vec![Json::Str(lib.music.display().to_string())]);
     let (st, r) = web.post("/api/jobs/start", &body(vec![("action", Json::Str("scan".into())),
@@ -52,10 +53,11 @@ fn stop_button_stops_a_job_cleanly() {
     assert!(wait_for(15, || !at(&job(), "running").truthy()), "the job didn't stop");
     assert!(t0.elapsed() < Duration::from_secs(15)); // by its own Ctrl-C handling, not the hard stop after 20 s
     // a scan catches its Ctrl-C, saves what it has and ends as usual (collection.scan's `except KeyboardInterrupt`):
-    // exit 0, no error; its workers were stopped with their tracks unsaved
+    // exit 0, no error; several workers were stopped with their tracks unsaved, one worker saved the track it was on
     let j = job();
     assert_eq!(int(at(&j, "returncode")), 0, "{}", lines(&j));
-    assert!(lines(&j).contains("\nStopped. 0 tracks saved; run the same command to continue.\n"), "{}", lines(&j));
+    let saved = if lines(&j).contains("Using 1 worker.") { 1 } else { 0 };
+    assert!(lines(&j).contains(&format!("\nStopped. {saved} tracks saved; run the same command to continue.\n")), "{}", lines(&j));
     assert!(!at(&j, "error").truthy());
 }
 

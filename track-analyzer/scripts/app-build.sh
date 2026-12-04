@@ -62,9 +62,12 @@ dist() {
 # suite: the whole test suite, in this script's environment (FFmpeg's libraries found, the same RUSTFLAGS, so nothing
 # is rebuilt for it). The stand-in build replaces target/release's binary (it acts only while DJTA_STAND_IN is set);
 # target/app-dist/ keeps the plain one.
+# Every test file and both runs, even after a failure (so one CI run shows every failing test); fails if either did.
 suite() {
-  cargo test --release -p app --features tf,stand-in
-  cargo test --release --workspace --exclude app
+  rc=0
+  cargo test --release --no-fail-fast -p app --features tf,stand-in || rc=1
+  cargo test --release --no-fail-fast --workspace --exclude app || rc=1
+  return $rc
 }
 vcrt=
 if [ "$os" = macos ]; then

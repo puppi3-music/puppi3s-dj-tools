@@ -272,7 +272,9 @@ fn samples_and_copy_say_when_the_library_is_gone() {
     saved_samples(&lib, &lib.tmp.0.join("Samples"));
     std::fs::remove_file(&lib.nml).unwrap();
     let m = skipped(&sync(&lib, &["--dry-run", "--only", "samples"]), "samples");
-    assert!(!m.contains("already in") && m.contains("collection.nml"), "{m}");
+    // on Linux the Traktor steps are skipped before the collection is looked for
+    let said = if cfg!(target_os = "linux") { "Traktor doesn't run on Linux" } else { "collection.nml" };
+    assert!(!m.contains("already in") && m.contains(said), "{m}");
     let db = lib.master_db(&[], None, &[]);
     lib.choose_rekordbox(&db);
     std::fs::remove_dir_all(db.parent().unwrap()).unwrap();
