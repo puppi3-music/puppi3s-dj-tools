@@ -372,7 +372,7 @@ Decisions (2026-12-01):
 | 15-8 | Goldens: a last full run of every gate group with a fresh Python side (`NATIVE_FRESH=1`, a heavy run: ask first); the chosen groups' outputs on test data saved as golden files the Rust tests compare against (CLI help/parse/errors, NML writer lines, web JSON, tag bytes on synthetic files). The real-data ones go in a gitignored folder (done: log "Stage 15-8") |
 | 15-9 | Remove Python: `src/` (but the shim: `pyproject.toml` a stub that keeps the version, and `src/dj_track_analyzer/cli.py`, which runs the binary for a 1.x launcher; 15-10 tests it), `uv.lock`, `crates/py` (and `library/warnlog.rs`, which only it calls), `dsp/pyproject.toml`, `dsp-wheels.yml`, `tests/*.py`, the `dsp/check_*.py` gates and `*_side.py` (but `check_native.py` and the `check_rekordbox.py` and `check_traktor.py` it imports, kept for the real-data goldens' replay, `NATIVE_GOLDEN=1`, on the local .venv and the Python app frozen in `goldens-local/app/`: 15-8; and `check_windows_paths.py`, standard library only), the scripts above (but `dsp/demucs_export.py`, kept as `htdemucs.onnx`'s provenance; `readme_shots.py` starts the binary's `web`); in crates/app `hand_off`, `TRACK_ANALYZER_PYTHON`, `DJTA_WHY`, `DJTA_NATIVE` and the hand-off meaning of `Unsupported` (the variants stay, as worded errors); a build without TF or the decoder says so in one line; TensorFlow only from `TRACK_ANALYZER_TENSORFLOW` or the data folder's download (no .venv wheel, no wheel comparison); launchers without uv; the hints say `dj-track-analyzer …`; CI (tests.yml, app.yml, docker.yml; release.yml calls them) on cargo only (tests.yml also runs `ref_index.py --check`, which test_ref_index.py ran); the Docker test image on Rust; the skills' scripts on the binary or the Rust sources (`doc_drift.py` reads the binary's help) |
 | 15-9b | The repo becomes the app's own (`puppi3s-track-analyzer`). The rename on GitHub is the user's step, taken when this part starts: GitHub then redirects the old name's git, API and release-download URLs, but not its Pages site (the guide's address changes). `track-analyzer/*` moves to the root with `git mv` (the untracked `data/`, `logs/`, `target/` and `*.local.md` follow by hand; if the local `dj-tools` folder is renamed too, Claude Code's project memory, kept under a path made from the folder's, moves with it); the two `.claude/skills` merge (the root copy lacks `post-mix`); the root README and `site/index.html` give way to the app's; CI's path filters, `working-directory` lines and release.yml's `HEAD:track-analyzer` follow; the shim's stub `pyproject.toml` is committed at the root (15-10 needs it there). URLs to the new name: `REPOS` with it first (webjobs.rs), `DEMUCS_URL`, the page's source and "report it" links, README, GUIDE, RELEASING; the Demucs asset (`models-demucs-1`) is uploaded under it (TF has none: it comes from PyPI and Google). No repo may ever be created under the old name: that ends the redirect 1.x's update check and its uv index (`releases/expanded_assets/dsp-v0.5.0` in 1.x's pyproject.toml) rely on, checked with curl after the rename; the `dsp-v…` releases stay while 1.x is in use. Gate: every workflow green from the new paths, `cargo test`, the app running from a fresh clone (done: log "Stage 15-9b") |
-| 15-10 | The 1.x update path: the shim, and a check of what 1.x's `install_zip` does with files missing from the new zip. On an Intel Mac the shim stops with the launcher's message (Intel Macs stay on 1.5, Decisions) instead of failing to find a binary. Gate: a v1.5.0 zip install (temp folder, a copy of a data folder, its own HOME) updated from its page to the 2.0 candidate zip (release answer from a local fixture) ends with the binary serving the page, `scan` finding nothing new and the `.joblib` models converted (and kept); and a 1.x git clone updated from its page to the 2.0 candidate commit: its `data/`, `logs/` and own files follow the app to the root (`update._moved_to_root`, which looks for the root's `pyproject.toml`), and the page tells it to start from there: macOS here, the Linux container, Windows CI |
+| 15-10 | The 1.x update path: the shim, and a check of what 1.x's `install_zip` does with files missing from the new zip. On an Intel Mac the shim stops with the launcher's message (Intel Macs stay on 1.5, Decisions) instead of failing to find a binary. Gate: a v1.5.0 zip install (temp folder, a copy of a data folder, its own HOME) updated from its page to the 2.0 candidate zip (release answer from a local fixture) ends with the binary serving the page, `scan` finding nothing new and the `.joblib` models converted (and kept); and a 1.x git clone updated from its page to the 2.0 candidate commit: its `data/`, `logs/` and own files follow the app to the root (`update._moved_to_root`, which looks for the root's `pyproject.toml`), and the page tells it to start from there: macOS here on a copy of real data; Linux and Windows in CI on made-up data (gate-1x.yml) |
 | 15-11 | Docs (README's install without uv, the first-start download, GUIDE, docs/commands, CLAUDE.md's file table as crates, notes/*.md's `.py` references, THIRD-PARTY.md: TF Apache-2.0, FFmpeg's licence and source, ORT MIT, the Rust crates, WINDOWS.md, RELEASING.md, CHANGELOG, the update-docs skill), then the stage gate: a fresh install from the CI zip with no .venv and no uv on PATH on macOS arm64, Linux x86_64 (CI and the test container) and Windows (CI); an existing data folder opens with no rescan |
 
 15-1 to 15-4 come first, while Python can still be compared. 15-7 and 15-8 come before 15-9. 15-9b comes right after 15-9 (with `src/` gone there is less to move) and before 15-10, 15-11 and 15b, which would otherwise write the old paths and URLs into the update path, the docs and the installers. Uploading the release
@@ -3391,3 +3391,47 @@ Agreed 2026-12-01; details settled when the stage starts.
     Windows 31 with a cold cache) and docker green (47380204981, 47380209859); app at f4ee8dd green on all three
     (47383123980), after eef6f00's macOS app job got no runner (GitHub's arm64 capacity). Left: renaming the local
     folder (D9, by hand with every session closed); the Pages address serves the guide when 2.0 reaches main.
+- **Stage 15-10: the 1.x update path (December 2026).** Plan and decisions in docs/RUST-15-10-plan.md (untracked):
+  Q1 on an Intel Mac the shim only says so (no automatic way back to 1.5), Q2 main's 1.5.0 merged inside this
+  stage, Q3 2.0's update removes 1.x's leftovers, Q4 the full gate on macOS on a copy of real data and the
+  mechanics on Linux and Windows on made-up data, Q5 a copy of a 1.5 install's data folder, Q6 the candidate is the
+  working tree (stage 16's Simple / Full in it, to show which mode an updated 1.x user lands in).
+  - **1.5.0 merged (217b023, a15e628):** main (v1.5.0, #89 and #90) merged, so a 1.x clone on main fast-forwards to
+    2.0 and 2.0 can land on main; every Python file the branch deleted stays deleted, the shim's pyproject.toml says
+    1.5.0. #89 in Rust: a scan with the DJ apps forgets a track that's in none of them and under no scanned folder
+    (`ScanOpts::forget_unlisted`, off for colors apply's folderless scan), unless an app that's here couldn't be
+    read; a Rekordbox whose master.db can't be read is left out, as Python does (it failed the whole scan).
+  - **The shim (b3d28a9):** before starting anything it tells an Intel Mac (no `hw.optional.arm64`) to keep using
+    1.5 and Linux on ARM that there's no build, and exits 1, so a 1.x launcher's loop stops (it restarts only on
+    75). update.rs runs it with python3: a stand-in binary gets the same arguments and its exit code, 75 included,
+    passes through (cmd.exe on Windows); a fake sysctl without arm64 gets the Intel message.
+  - **The Windows launcher (44903b3):** an update replaces a running 1.x .bat; when its page exits with 75, cmd.exe
+    looks `:run` up in the file as it is now, so 1.x's loop went on in 2.0's .bat with only 1.x's variables and
+    `%APP% web` was just `web`. 2.0's .bat sets APP and its message below `:run` (update.rs'
+    windows_launcher_runs_from_its_label). The .command needs nothing: bash keeps reading the old file.
+  - **1.x's leftovers (fd45c4d):** 1.x's update removed only what it found missing under src/, so the same 41 files
+    of every release from 1.0.0 to 1.5.0 stayed (its Python tests, uv.lock, dsp's pyproject, locks, check.py and
+    tools, two scripts). `LEFT_FROM_1X` (appcmds.rs) joins 2.0's update plan's removals, backed up and undone like
+    any other file, kept when the new zip has it again; the folders they leave empty go too.
+  - **TensorFlow (528ed81):** 1.x's was in .venv; `AFTER` has 2.0.0 → models, so after the update the page lists
+    Download the new analysis models (else the first new track's scan stops with "TensorFlow 2.15.0 isn't
+    downloaded yet").
+  - **The gate (b07b910, 8bda597):** `scripts/gate_1x_update.py` (plain python3, output in logs/gate-1x-update/).
+    The candidate is the working tree as a commit on HEAD (`git stash create` + `commit-tree`: no ref) and a zip of
+    it as release.yml makes one (2.0.0, the binary from app-build.sh). zip: v1.5.0's real release zip, an APFS
+    clone of a 1.5 data folder (each .joblib's .json twin removed), its own HOME (Traktor's collection copied in,
+    `open` and BROWSER no-ops), GitHub's release list from a fixture (`DJTA_GATE_RELEASES` through a .pth hook for
+    1.5, `TRACK_ANALYZER_RELEASES` for 2.0); 1.5 scans, its real launcher starts the page, the update and restart
+    go through the page's API. clone: a bare copy with main at origin/main, a 1.x clone on main moved to the
+    candidate by 1.5's update. A scan stopped from outside ("Stopped.", exit 0) fails the gate: the first full run
+    was one, a SIGINT at ~13:55.
+  - **macOS (4 December):** candidate 528ed81 + the working tree. zip 12/12 in 33 min (most of it 1.5's scan): 1.5
+    analysed 412 tracks whose file dates had moved, the page came back from `dj-track-analyzer` at 2.0.0,
+    `my_cues.json` made beside the kept .joblib, 2.0's scan found 490 already scanned and 0 to analyze, every track
+    kept, 53 removed in 1.x's backup record, exactly the 41 left, uv.lock relocked, mode Full. clone 7/7 (106 s):
+    data/, logs/ and `*.local.md` followed the app to the top, track-analyzer/.venv left, the note says to start
+    from there. `--made-up-data` 8/8 (16 s, mode Simple).
+  - **Linux and Windows:** `.github/workflows/gate-1x.yml` (workflow_dispatch): app.yml's builds, then the gate with
+    `--made-up-data` on ubuntu-latest and windows-latest (no real data or Traktor, so no scans or cue model; on
+    Windows the .bat launch and taskkill, and 2.0's .bat runs the binary, so uv.lock stays). Not run yet: it needs
+    the branch pushed.
