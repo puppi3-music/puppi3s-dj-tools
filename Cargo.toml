@@ -11,3 +11,12 @@ resolver = "3"
 opt-level = 3
 codegen-units = 1
 lto = true
+
+# Test runs (tests.yml through scripts/app-build.sh's APP_PROFILE; locally cargo test --profile release-test):
+# release's optimisation without its one codegen unit and whole-program LTO, which compile the app crate and link
+# each test binary on one core. Ship from release (app.yml, release.yml).
+[profile.release-test]
+inherits = "release"
+codegen-units = 16
+lto = "off"
+incremental = true

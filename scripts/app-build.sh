@@ -11,14 +11,19 @@
 # Headers: Homebrew's ffmpeg@8 bottle on a Mac, else BtbN's FFmpeg 8.1 shared build (only include/), each checked
 # against PyAV's libavcodec major.minor.
 #   sh scripts/app-build.sh          build target/release/dj-track-analyzer[.exe]
-#   sh scripts/app-build.sh test     also cargo test --release -p app (app.yml: the tests that need no stand-in)
+#   sh scripts/app-build.sh test     also cargo test -p app (app.yml: the tests that need no stand-in)
 #   sh scripts/app-build.sh suite    also the whole suite (tests.yml): crates/app's with the `stand-in` feature, then
 #                                    every other crate's (crates/nets' need TRACK_ANALYZER_TENSORFLOW: setup's download)
 #   sh scripts/app-build.sh avlibs   only download and unpack PyAV's libraries; print their folder
+# APP_PROFILE=<Cargo profile> builds and tests with that profile, into target/<profile>/ (release when unset: what
+# app.yml and release.yml ship). tests.yml sets release-test (Cargo.toml: release's optimisation without its one
+# codegen unit and LTO, so the build uses every core); target/app-dist/ then holds that build.
 # macOS: hands over to scripts/dsp-rust-mac.sh app. Windows: run from Git Bash inside an MSVC developer environment
 # (dumpbin and lib make the import libraries the wheels don't ship; VCToolsRedistDir names the runtime's folder).
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
+profile=${APP_PROFILE:-release}
+out="$root/target/$profile"  # cargo's folder for the profile
 # PyAV 18.1.0's wheel per system: URL, sha256 (PyPI's)
 case "$(uname -s)" in
   Darwin) os=macos; whl=https://files.pythonhosted.org/packages/3f/c9/37a619297492256b77d5ed906e7d8166c10a26ed251dccf1ae03ab19bff6/av-18.1.0-cp311-abi3-macosx_14_0_arm64.whl
@@ -56,26 +61,26 @@ if [ "${1:-}" = avlibs ]; then echo "$avlibs"; exit; fi
 dist() {
   d="$root/target/app-dist"
   rm -rf "$d" && mkdir -p "$d"
-  for b in dj-track-analyzer dj-track-analyzer.exe; do [ -f "$root/target/release/$b" ] && cp -p "$root/target/release/$b" "$d/"; done
-  for f in "$avlibs"/$pat ${vcrt:+"$vcrt"/*.dll}; do cp -p "$root/target/release/$(basename "$f")" "$d/"; done
+  for b in dj-track-analyzer dj-track-analyzer.exe; do [ -f "$out/$b" ] && cp -p "$out/$b" "$d/"; done
+  for f in "$avlibs"/$pat ${vcrt:+"$vcrt"/*.dll}; do cp -p "$out/$(basename "$f")" "$d/"; done
 }
 # suite: the whole test suite, in this script's environment (FFmpeg's libraries found, the same RUSTFLAGS, so nothing
-# is rebuilt for it). The stand-in build replaces target/release's binary (it acts only while DJTA_STAND_IN is set);
+# is rebuilt for it). The stand-in build replaces target/<profile>/'s binary (it acts only while DJTA_STAND_IN is set);
 # target/app-dist/ keeps the plain one.
 # Every test file and both runs, even after a failure (so one CI run shows every failing test); fails if either did.
 suite() {
   rc=0
-  cargo test --release --no-fail-fast -p app --features tf,stand-in || rc=1
-  cargo test --release --no-fail-fast --workspace --exclude app || rc=1
+  cargo test --profile "$profile" --no-fail-fast -p app --features tf,stand-in || rc=1
+  cargo test --profile "$profile" --no-fail-fast --workspace --exclude app || rc=1
   return $rc
 }
 vcrt=
 if [ "$os" = macos ]; then
-  AV_DYLIBS="$avlibs" sh "$root/scripts/dsp-rust-mac.sh" app
+  AV_DYLIBS="$avlibs" APP_PROFILE="$profile" sh "$root/scripts/dsp-rust-mac.sh" app
   dist
   if [ "${1:-}" = test ]; then
     cd "$root" && FFMPEG_DIR="$root/target/ffmpeg-8.1" DYLD_LIBRARY_PATH="$avlibs" \
-      cargo test --release -p app --features tf
+      cargo test --profile "$profile" -p app --features tf
   fi
   if [ "${1:-}" = suite ]; then
     cd "$root" && export FFMPEG_DIR="$root/target/ffmpeg-8.1" DYLD_LIBRARY_PATH="$avlibs" && suite
@@ -161,12 +166,12 @@ fi
 
 cd "$root"
 export FFMPEG_DIR="$ff"
-cargo build --release -p app --features tf
+cargo build --profile "$profile" -p app --features tf
 # FFmpeg's libraries (and Windows' runtime) beside the binary; a changed one through a rename (a running binary keeps
 # its own copy, and on Windows a loaded DLL can be renamed but not overwritten). No old copy on a fresh checkout:
 # dash's set -e stops at a failing mv even inside `{ }`
 for f in "$avlibs"/$pat ${vcrt:+"$vcrt"/*.dll}; do
-  t="$root/target/release/$(basename "$f")"
+  t="$out/$(basename "$f")"
   if ! cmp -s "$f" "$t"; then
     cp -p "$f" "$t.part"
     if [ -e "$t" ]; then mv -f "$t" "$t.old"; fi
@@ -175,10 +180,10 @@ for f in "$avlibs"/$pat ${vcrt:+"$vcrt"/*.dll}; do
 done
 dist
 if [ "$os" = windows ]; then  # DirectML.dll only delay-loaded (crates/app/build.rs): the binary starts without it
-  deps=$(dumpbin -nologo -dependents "$(cygpath -w "$root/target/release/dj-track-analyzer.exe")" | tr -d '\r' |
+  deps=$(dumpbin -nologo -dependents "$(cygpath -w "$out/dj-track-analyzer.exe")" | tr -d '\r' |
          awk '/following dependencies/ {on=1; next} /delay load dependencies|Summary/ {on=0} on && NF == 1 {print}')
   if echo "$deps" | grep -qix 'directml.dll'; then echo "dj-track-analyzer.exe loads DirectML.dll at start" >&2; exit 1; fi
 fi
-[ "${1:-}" = test ] && cargo test --release -p app --features tf
+[ "${1:-}" = test ] && cargo test --profile "$profile" -p app --features tf
 [ "${1:-}" = suite ] && suite
 echo "dj-track-analyzer built with FFmpeg's libraries beside it (from $avlibs), in target/app-dist/ too"
