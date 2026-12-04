@@ -8,6 +8,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use store::pyjson::{loads, Json};
 
@@ -65,53 +66,87 @@ fn homes(tmp: &Path, user: &Path) -> Vec<(&'static str, String)> {
     out
 }
 
+/// What one case's binary may reach: 14-18 MB measured (macOS, `-h` to `tag`), with room to spare.
+const CASE_BYTES: u64 = 64 << 20;
+
+/// One worker's own temp folder, home folder and data folders, so no worker sees another's files.
+struct Folders {
+    tmp: PathBuf,
+    tmp_s: String,
+    user: PathBuf,
+    homes: Vec<(&'static str, String)>,
+}
+
+fn folders(worker: usize) -> Folders {
+    let tmp = std::env::temp_dir().join(format!("djta-goldens-cli-{}-{worker}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let user = tmp.join("user");
+    let homes = homes(&tmp, &user);
+    Folders { tmp_s: tmp.to_string_lossy().into_owned(), tmp, user, homes }
+}
+
+/// The case run through the binary in these folders: what differs from Python's answer, if anything.
+fn differs(case: &Json, f: &Folders, root: &Path) -> Option<String> {
+    let argv: Vec<&str> = match field(case, "argv") {
+        Json::List(v) => v.iter().map(text).collect(),
+        j => panic!("argv {j:?}"),
+    };
+    let home = &f.homes.iter().find(|h| h.0 == text(field(case, "home"))).expect("a data folder the test doesn't make").1;
+    let mut c = Command::new(env!("CARGO_BIN_EXE_dj-track-analyzer"));
+    c.args(&argv).current_dir(root).stdin(Stdio::null());
+    for (k, _) in std::env::vars() {
+        if k.starts_with("TRACK_ANALYZER_") || k.starts_with("DJTA_") || k == "PYTHONUTF8" {
+            c.env_remove(k);
+        }
+    }
+    let columns = match field(case, "columns") { Json::Int(n) => *n, j => panic!("columns {j:?}") };
+    c.env("COLUMNS", columns.to_string()).env("TRACK_ANALYZER_HOME", home).env("HOME", &f.user).env("USERPROFILE", &f.user);
+    if text(field(case, "mode")) == "parse" {
+        c.env("DJTA_PARSE_ONLY", "1");
+    }
+    let r = c.output().expect("the binary didn't start");
+    // Python's text=True: universal newlines; the folders back to the golden's names
+    let norm = |b: &[u8]| String::from_utf8_lossy(b).replace("\r\n", "\n").replace('\r', "\n")
+        .replace(&*f.user.to_string_lossy(), "{~}").replace(&f.tmp_s, "{tmp}");
+    let norm = |b: &[u8]| slashed(&norm(b));
+    let got = (r.status.code().unwrap_or(-1) as i64, norm(&r.stdout), norm(&r.stderr));
+    let want = (match field(case, "code") { Json::Int(n) => *n, j => panic!("code {j:?}") },
+                text(field(case, "out")).to_string(), text(field(case, "err")).to_string());
+    (got != want).then(|| format!("{argv:?} at {columns} columns, {}:\n  python {want:?}\n  rust   {got:?}", text(field(case, "home"))))
+}
+
 #[test]
 fn cli_answers_are_pythons() {
     let gz = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/goldens/cli.json.gz")).unwrap();
     let mut s = String::new();
     flate2::read::GzDecoder::new(&gz[..]).read_to_string(&mut s).unwrap();
     let Json::List(cases) = loads(&s).unwrap() else { panic!("cli.json.gz isn't a list") };
-    let tmp = std::env::temp_dir().join(format!("djta-goldens-cli-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&tmp);
-    let tmp_s = tmp.to_string_lossy().into_owned();
-    let user = tmp.join("user");
-    let homes = homes(&tmp, &user);
     let root: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let (mut bad, mut shown) = (0, 0);
-    for case in &cases {
-        let argv: Vec<&str> = match field(case, "argv") {
-            Json::List(v) => v.iter().map(text).collect(),
-            j => panic!("argv {j:?}"),
-        };
-        let home = &homes.iter().find(|h| h.0 == text(field(case, "home"))).expect("a data folder the test doesn't make").1;
-        let mut c = Command::new(env!("CARGO_BIN_EXE_dj-track-analyzer"));
-        c.args(&argv).current_dir(&root).stdin(Stdio::null());
-        for (k, _) in std::env::vars() {
-            if k.starts_with("TRACK_ANALYZER_") || k.starts_with("DJTA_") || k == "PYTHONUTF8" {
-                c.env_remove(k);
-            }
-        }
-        let columns = match field(case, "columns") { Json::Int(n) => *n, j => panic!("columns {j:?}") };
-        c.env("COLUMNS", columns.to_string()).env("TRACK_ANALYZER_HOME", home).env("HOME", &user).env("USERPROFILE", &user);
-        if text(field(case, "mode")) == "parse" {
-            c.env("DJTA_PARSE_ONLY", "1");
-        }
-        let r = c.output().expect("the binary didn't start");
-        // Python's text=True: universal newlines; the folders back to the golden's names
-        let norm = |b: &[u8]| String::from_utf8_lossy(b).replace("\r\n", "\n").replace('\r', "\n")
-            .replace(&*user.to_string_lossy(), "{~}").replace(&tmp_s, "{tmp}");
-        let norm = |b: &[u8]| slashed(&norm(b));
-        let got = (r.status.code().unwrap_or(-1) as i64, norm(&r.stdout), norm(&r.stderr));
-        let want = (match field(case, "code") { Json::Int(n) => *n, j => panic!("code {j:?}") },
-                    text(field(case, "out")).to_string(), text(field(case, "err")).to_string());
-        if got != want {
-            bad += 1;
-            if shown < 20 {
-                shown += 1;
-                eprintln!("{argv:?} at {columns} columns, {}:\n  python {want:?}\n  rust   {got:?}", text(field(case, "home")));
-            }
-        }
+    // ~4,300 starts of the binary, on a pool of one worker per core (no more than the memory holds, at CASE_BYTES
+    // each), each taking the next case when it's free. The cases that run a command (not DJTA_PARSE_ONLY) may write to
+    // their data folder, so worker 0 runs them first, in the golden's order; the parse-only ones write nothing and go
+    // to any worker.
+    let (run, parse): (Vec<&Json>, Vec<&Json>) = cases.iter().partition(|c| text(field(c, "mode")) != "parse");
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let workers = library::memory::fit_workers_of(cores, CASE_BYTES);
+    let next = AtomicUsize::new(0);
+    let bad: Vec<String> = std::thread::scope(|sc| {
+        let pool: Vec<_> = (0..workers).map(|w| {
+            let (run, parse, next, root) = (&run, &parse, &next, &root);
+            sc.spawn(move || {
+                let f = folders(w);
+                let mut bad: Vec<String> = if w == 0 { run.iter().filter_map(|c| differs(c, &f, root)).collect() } else { vec![] };
+                while let Some(c) = parse.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    bad.extend(differs(c, &f, root));
+                }
+                let _ = std::fs::remove_dir_all(&f.tmp);
+                bad
+            })
+        }).collect();
+        pool.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    for b in bad.iter().take(20) {
+        eprintln!("{b}");
     }
-    let _ = std::fs::remove_dir_all(&tmp);
-    assert_eq!(bad, 0, "{bad} of {} cases differ from Python's", cases.len());
+    assert_eq!(bad.len(), 0, "{} of {} cases differ from Python's", bad.len(), cases.len());
 }

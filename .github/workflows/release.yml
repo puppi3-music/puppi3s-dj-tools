@@ -25,6 +25,8 @@ jobs:
 
   app:
     uses: ./.github/workflows/app.yml
+    with:
+      profile: release  # the shipped binaries: one codegen unit and LTO
 
   release:
     needs: [tests, app]

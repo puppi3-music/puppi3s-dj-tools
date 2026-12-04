@@ -8,13 +8,23 @@ pub const WORKER_BYTES: u64 = 4 << 30;
 
 /// The CPU rule's `cpu_rule` workers, no more than the memory holds, and one at least.
 pub fn fit_workers(cpu_rule: usize) -> usize {
-    workers_for(cpu_rule, memory_for_workers())
+    fit_workers_of(cpu_rule, WORKER_BYTES)
+}
+
+/// fit_workers for workers that may each reach `each` bytes (smaller ones than the analysis workers: the CLI goldens'
+/// pool, whose binary peaks near 18 MB a case).
+pub fn fit_workers_of(cpu_rule: usize, each: u64) -> usize {
+    workers_of(cpu_rule, memory_for_workers(), each)
 }
 
 /// fit_workers with the memory given (None: not known, the CPU rule stands).
 pub fn workers_for(cpu_rule: usize, bytes: Option<u64>) -> usize {
+    workers_of(cpu_rule, bytes, WORKER_BYTES)
+}
+
+fn workers_of(cpu_rule: usize, bytes: Option<u64>, each: u64) -> usize {
     match bytes {
-        Some(b) => cpu_rule.min((b / WORKER_BYTES).try_into().unwrap_or(usize::MAX)).max(1),
+        Some(b) => cpu_rule.min((b / each.max(1)).try_into().unwrap_or(usize::MAX)).max(1),
         None => cpu_rule.max(1),
     }
 }
@@ -102,6 +112,10 @@ mod tests {
         assert_eq!(workers_for(5, Some(gb)), 1); // one at least
         assert_eq!(workers_for(3, None), 3);
         assert_eq!(workers_for(0, None), 1);
+        // smaller workers: as many as the memory holds of them
+        assert_eq!(workers_of(8, Some(gb), 64 << 20), 8);
+        assert_eq!(workers_of(8, Some(256 << 20), 64 << 20), 4);
+        assert_eq!(workers_of(8, Some(1), 64 << 20), 1);
     }
 
     #[test]

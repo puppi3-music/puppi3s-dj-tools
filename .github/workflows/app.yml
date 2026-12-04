@@ -17,7 +17,13 @@ on:
             "scripts/app-build.sh", "scripts/dsp-rust-mac.sh", "scripts/tf-check.sh",
             ".github/workflows/app.yml"]
   workflow_dispatch:
-  workflow_call:  # release.yml
+  workflow_call:  # release.yml, with profile: release for the zip's binaries
+    inputs:
+      profile:
+        description: The Cargo profile (scripts/app-build.sh's APP_PROFILE)
+        type: string
+        required: false
+        default: release-test
 
 jobs:
   app:
@@ -30,14 +36,20 @@ jobs:
           - { os: windows-latest, name: windows-x86_64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    # Cargo.toml's release-test profile (release's optimisation on every core, no LTO), except when release.yml asks
+    # for release: the binaries it ships
+    env:
+      APP_PROFILE: ${{ inputs.profile || 'release-test' }}
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+      # a cache per profile, so one profile's folders aren't carried along in the other's
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: .
+          key: ${{ inputs.profile || 'release-test' }}
       - uses: ilammy/msvc-dev-cmd@v1  # dumpbin and lib for the import libraries
         if: runner.os == 'Windows'
       - name: Build and unit tests
