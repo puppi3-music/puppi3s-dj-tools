@@ -109,3 +109,91 @@ fn windows_launcher_stays_short() {
     assert!(win.len() < 1800);
     assert!(String::from_utf8(win).unwrap().replace("\r\n", "\n").len() < 1800);
 }
+
+// ---- the 1.x shim (src/dj_track_analyzer/cli.py: a 1.x launcher's `uv run dj-track-analyzer`) ----
+
+/// A Python to run the shim with, as a 1.x install's uv would (None: those tests are skipped).
+fn python() -> Option<&'static str> {
+    ["python3", "python"].into_iter().find(|p| {
+        std::process::Command::new(p).arg("--version").output().is_ok_and(|o| o.status.success())
+    })
+}
+
+/// The shim in a made-up app folder (`tmp/app/src/dj_track_analyzer/`), with `bin/<system>/` made but empty.
+fn shim_app(lib: &Lib) -> (PathBuf, PathBuf) {
+    let app = lib.tmp.0.join("app");
+    let pkg = app.join("src").join("dj_track_analyzer");
+    std::fs::create_dir_all(&pkg).unwrap();
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/dj_track_analyzer");
+    for f in ["__init__.py", "cli.py"] {
+        std::fs::copy(src.join(f), pkg.join(f)).unwrap();
+    }
+    let system = if cfg!(windows) { "windows-x86_64" } else if cfg!(target_os = "macos") { "macos-arm64" } else { "linux-x86_64" };
+    let bin = app.join("bin").join(system);
+    std::fs::create_dir_all(&bin).unwrap();
+    (app, bin)
+}
+
+/// The shim's console script, as `uv run dj-track-analyzer <args>` runs it.
+fn shim(py: &str, app: &Path, args: &[&str]) -> std::process::Command {
+    let mut c = std::process::Command::new(py);
+    c.arg("-c").arg("import sys; sys.path.insert(0, sys.argv.pop(1)); sys.argv[0] = 'dj-track-analyzer'; \
+                     from dj_track_analyzer.cli import main; main()")
+        .arg(app.join("src")).args(args).stdin(std::process::Stdio::null());
+    c
+}
+
+#[test]
+fn the_shim_runs_the_binary_with_the_same_arguments_and_exit_code() {
+    let Some(py) = python() else { return eprintln!("skipped: no python3 here") };
+    let lib = library();
+    let (app, bin) = shim_app(&lib);
+    let out = shim(py, &app, &["web", "--no-open"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("No dj-track-analyzer binary in"));
+    if cfg!(windows) {
+        // a stand-in binary: cmd.exe, which ends with the code it's given
+        let cmd = Path::new(&std::env::var("SystemRoot").unwrap()).join("System32").join("cmd.exe");
+        std::fs::copy(cmd, bin.join("dj-track-analyzer.exe")).unwrap();
+        for code in ["75", "3"] {
+            let out = shim(py, &app, &["/c", &format!("exit {code}")]).output().unwrap();
+            assert_eq!(out.status.code().unwrap().to_string(), code);
+        }
+        return;
+    }
+    // a stand-in binary that says its arguments and ends with SHIM_CODE (75: the page asks to be started again)
+    let exe = bin.join("dj-track-analyzer");
+    std::fs::write(&exe, "#!/bin/sh\nprintf '%s\\n' \"$@\"\nexit \"${SHIM_CODE:-0}\"\n").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+    for code in [0, 75] {
+        let out = shim(py, &app, &["web", "--no-open", "two words"]).env("SHIM_CODE", code.to_string()).output().unwrap();
+        assert_eq!(out.status.code(), Some(code));
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "web\n--no-open\ntwo words\n");
+    }
+}
+
+/// An Intel Mac (no hw.optional.arm64) is told to stay on 1.5, and the arm64 binary isn't started: the 1.x
+/// launcher's loop stops on any code but 75.
+#[cfg(target_os = "macos")]
+#[test]
+fn the_shim_tells_an_intel_mac_to_stay_on_1_5() {
+    let Some(py) = python() else { return eprintln!("skipped: no python3 here") };
+    let lib = library();
+    let (app, bin) = shim_app(&lib);
+    let exe = bin.join("dj-track-analyzer");
+    std::fs::write(&exe, "#!/bin/sh\necho started\n").unwrap();
+    let fake = lib.tmp.0.join("intel");
+    std::fs::create_dir_all(&fake).unwrap();
+    std::fs::write(fake.join("sysctl"), "#!/bin/sh\necho 'sysctl: unknown oid' >&2\nexit 1\n").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    for f in [&exe, &fake.join("sysctl")] {
+        std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = format!("{}:{}", fake.display(), std::env::var("PATH").unwrap());
+    let out = shim(py, &app, &["web", "--no-open"]).env("PATH", path).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("Apple silicon") && err.contains("version 1.5") && err.contains("data/"), "{err}");
+}
