@@ -140,7 +140,12 @@ class Page:
         self.proc = g.launch(app, env, self.logf)
         self.stop = threading.Event()
         threading.Thread(target=g.tail, args=(self.log_path, self.stop), daemon=True).start()
-        g.wait_for("the page", g.answers, 180, proc=self.proc)
+        try:
+            g.wait_for("the page", g.answers, 180, proc=self.proc)
+        except SystemExit:
+            self.logf.flush()
+            print("".join(f"         | {ln}" for ln in self.log_path.read_text(encoding="utf-8", errors="replace").splitlines(True)[-20:]), flush=True)
+            raise
 
     def close(self) -> None:
         g.log("stopping the launcher and its page")
@@ -208,6 +213,8 @@ def fresh(work: Path, zip_path: Path, rel_dir: Path, music: Path, no_curl_first:
     g.log("== fresh install: the zip unpacked, no uv, no Python, the launcher, the Setup tab's jobs")
     want = zip_files(zip_path)
     app = unpack(zip_path, work / "fresh", quarantine=True)
+    if sys.platform.startswith("linux"):
+        glibc_floor(app)
     home, stubs, called = home_for(work / "fresh-home-parent", None)
     env = env_for(home, stubs, rel_dir)
     page = Page(work, app, env, "launcher-fresh")
@@ -303,6 +310,19 @@ def on_disk(db: Path) -> tuple[set[str], set[str], set[str], set[str]]:
             continue
         (unchanged if (st.st_size, int(st.st_mtime)) == (size, mtime) else changed).add(path)
     return {r[0] for r in rows}, unchanged, changed, gone
+
+
+def glibc_floor(app: Path) -> None:
+    """No file in bin/linux-x86_64/ asks for a newer glibc than README's Linux line promises (a binary built on a
+    newer system than that runs only on as new a one: CI's ubuntu-latest moved to 26.04's glibc 2.43)."""
+    promise = re.search(r"glibc (\d+)\.(\d+) or newer", (g.REPO / "README.md").read_text(encoding="utf-8"))
+    floor = (int(promise.group(1)), int(promise.group(2))) if promise else (2, 38)
+    need = {f.name: max(((int(a), int(b)) for a, b in re.findall(rb"GLIBC_(\d+)\.(\d+)", f.read_bytes())), default=(0, 0))
+            for f in (app / "bin" / g.SYSTEM).iterdir() if f.is_file()}
+    over = {k: f"{v[0]}.{v[1]}" for k, v in need.items() if v > floor}
+    top = max(need.values(), default=(0, 0))
+    g.check(not over, f"bin/{g.SYSTEM}/ needs glibc {top[0]}.{top[1]} at most; README promises {floor[0]}.{floor[1]}"
+            + (f" (newer: {over})" if over else ""))
 
 
 def main() -> None:

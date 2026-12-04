@@ -31,11 +31,14 @@ on:
         default: ''
 
 jobs:
+  # Linux on ubuntu-24.04, not -latest: the binary needs the glibc it was built against or newer, and README promises
+  # 2.38 (24.04 has 2.39; -latest became 26.04's 2.43, which Debian 13 and Ubuntu 24.04 can't run; gate-fresh.yml's
+  # container found it)
   app:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.systems || '[{"os":"macos-latest","name":"macos-arm64"},{"os":"ubuntu-latest","name":"linux-x86_64"},{"os":"windows-latest","name":"windows-x86_64"}]') }}
+        include: ${{ fromJSON(inputs.systems || '[{"os":"macos-latest","name":"macos-arm64"},{"os":"ubuntu-24.04","name":"linux-x86_64"},{"os":"windows-latest","name":"windows-x86_64"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     # Cargo.toml's release-test profile (release with incremental builds), except when release.yml asks for release

@@ -23,14 +23,14 @@ jobs:
   app:
     uses: ./.github/workflows/app.yml
     with:  # macOS only when asked (a push has no inputs: Linux and Windows)
-      systems: ${{ inputs.macos && '[{"os":"macos-latest","name":"macos-arm64"},{"os":"ubuntu-latest","name":"linux-x86_64"},{"os":"windows-latest","name":"windows-x86_64"}]' || '[{"os":"ubuntu-latest","name":"linux-x86_64"},{"os":"windows-latest","name":"windows-x86_64"}]' }}
+      systems: ${{ inputs.macos && '[{"os":"macos-latest","name":"macos-arm64"},{"os":"ubuntu-24.04","name":"linux-x86_64"},{"os":"windows-latest","name":"windows-x86_64"}]' || '[{"os":"ubuntu-24.04","name":"linux-x86_64"},{"os":"windows-latest","name":"windows-x86_64"}]' }}
 
   gate:
     needs: app
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.macos && '[{"os":"macos-latest","name":"macos-arm64","py":"python3"},{"os":"ubuntu-latest","name":"linux-x86_64","py":"python3"},{"os":"windows-latest","name":"windows-x86_64","py":"python"}]' || '[{"os":"ubuntu-latest","name":"linux-x86_64","py":"python3"},{"os":"windows-latest","name":"windows-x86_64","py":"python"}]') }}
+        include: ${{ fromJSON(inputs.macos && '[{"os":"macos-latest","name":"macos-arm64","py":"python3"},{"os":"ubuntu-24.04","name":"linux-x86_64","py":"python3"},{"os":"windows-latest","name":"windows-x86_64","py":"python"}]' || '[{"os":"ubuntu-24.04","name":"linux-x86_64","py":"python3"},{"os":"windows-latest","name":"windows-x86_64","py":"python"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
