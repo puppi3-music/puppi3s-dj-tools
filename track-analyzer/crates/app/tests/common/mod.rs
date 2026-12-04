@@ -117,7 +117,8 @@ fn build(guard: Guard) -> Lib {
     let music = tmp.0.join("music");
     let mut files = vec![];
     for (i, (folder, name, _, _)) in TRACKS.iter().enumerate() {
-        let f = music.join(folder).join(name);
+        // "Música/House" as two parts: one join would keep the "/" inside a Windows path, which no scan writes
+        let f = folder.split('/').fold(music.clone(), |p, part| p.join(part)).join(name);
         write_flac(&f, 220.0 * (i + 2) as f64, 3.0);
         files.push(f);
     }

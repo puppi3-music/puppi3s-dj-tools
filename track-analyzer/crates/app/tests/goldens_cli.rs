@@ -11,6 +11,27 @@ use std::process::{Command, Stdio};
 
 use store::pyjson::{loads, Json};
 
+/// On Windows the paths under {tmp} and {~} have "\" between parts where the Mac's golden has "/": put "/" back, up to
+/// the path's end (a space, quote, bracket or comma), so a Windows path reads as the Mac's did.
+fn slashed(s: &str) -> String {
+    if !cfg!(windows) {
+        return s.to_string();
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut in_path = false;
+    let mut rest = s;
+    while let Some(c) = rest.chars().next() {
+        if rest.starts_with("{tmp}") || rest.starts_with("{~}") {
+            in_path = true;
+        } else if c.is_whitespace() || "\"'(),".contains(c) {
+            in_path = false;
+        }
+        out.push(if in_path && c == '\\' { '/' } else { c });
+        rest = &rest[c.len_utf8()..];
+    }
+    out
+}
+
 fn field<'a>(o: &'a Json, k: &str) -> &'a Json {
     match o {
         Json::Object(v) => &v.iter().find(|e| e.0 == k).unwrap_or_else(|| panic!("no {k}")).1,
@@ -79,12 +100,13 @@ fn cli_answers_are_pythons() {
         // Python's text=True: universal newlines; the folders back to the golden's names
         let norm = |b: &[u8]| String::from_utf8_lossy(b).replace("\r\n", "\n").replace('\r', "\n")
             .replace(&*user.to_string_lossy(), "{~}").replace(&tmp_s, "{tmp}");
+        let norm = |b: &[u8]| slashed(&norm(b));
         let got = (r.status.code().unwrap_or(-1) as i64, norm(&r.stdout), norm(&r.stderr));
         let want = (match field(case, "code") { Json::Int(n) => *n, j => panic!("code {j:?}") },
                     text(field(case, "out")).to_string(), text(field(case, "err")).to_string());
         if got != want {
             bad += 1;
-            if shown < 8 {
+            if shown < 20 {
                 shown += 1;
                 eprintln!("{argv:?} at {columns} columns, {}:\n  python {want:?}\n  rust   {got:?}", text(field(case, "home")));
             }
