@@ -72,6 +72,17 @@ jobs:
           [ -f "$tf" ] || TRACK_ANALYZER_HOME="$RUNNER_TEMP/tf-data" target/app-dist/dj-track-analyzer setup --no-maest || true
           [ -f "$tf" ] || { echo "setup didn't download TensorFlow: no $tf"; exit 1; }
           echo "TRACK_ANALYZER_TENSORFLOW=$tf" >> "$GITHUB_ENV"
+      # Rubber Band 3+ for the tempo view's tests (`tempo scan` stretches for real): the package on Linux and macOS,
+      # the binary's own `install rubberband` on Windows (into the data folder's tools/, put on PATH)
+      - name: Rubber Band for the tests
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Linux) sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends rubberband-cli ;;
+            macOS) brew install rubberband ;;
+            *) TRACK_ANALYZER_HOME="$RUNNER_TEMP/tf-data" target/app-dist/dj-track-analyzer install rubberband
+               cygpath -w "$RUNNER_TEMP/tf-data/tools/rubberband" >> "$GITHUB_PATH" ;;
+          esac
       # the app's tests with the style analysis stood in for (crates/app/tests/common/mod.rs), then every other crate's,
       # in the build's environment (scripts/app-build.sh suite: nothing is rebuilt but the stand-in binary)
       - name: Tests

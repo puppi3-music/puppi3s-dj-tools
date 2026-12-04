@@ -33,14 +33,18 @@ fn wait_for(seconds: u64, mut cond: impl FnMut() -> bool) -> bool {
 #[test]
 fn stop_button_stops_a_job_cleanly() {
     let lib = library();
-    lib.stand_in(Some(3.0)); // each track 3 s: still scanning when Stop comes
+    // each track 10 s: still on the first when Stop comes, even on a slow runner (3 s was too short on CI's macOS);
+    // the stop doesn't wait for it, so the test doesn't take longer
+    lib.stand_in(Some(10.0));
     let web = lib.web();
     let music = Json::List(vec![Json::Str(lib.music.display().to_string())]);
     let (st, r) = web.post("/api/jobs/start", &body(vec![("action", Json::Str("scan".into())),
                                                          ("options", Json::Object(vec![("folders".into(), music)]))]));
     assert_eq!(st, 200, "{}", store::pyjson::dumps(&r));
     let job = || at(&jobs(&web), "job").clone();
-    assert!(wait_for(60, || !list(at(&job(), "lines")).is_empty()), "the scan said nothing");
+    // the workers have started ("Using N workers. Ctrl-C stops safely…", N by the machine's cores), not just the
+    // scan's first line, which comes before the files are counted
+    assert!(wait_for(60, || lines(&job()).contains("Ctrl-C stops safely")), "the scan didn't start: {}", lines(&job()));
     std::thread::sleep(Duration::from_millis(500));
     let t0 = Instant::now();
     let (st, _) = web.post("/api/jobs/stop", "{}");

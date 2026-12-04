@@ -89,8 +89,10 @@ if [ ! -f "$ff/include/libavcodec/version.h" ]; then
     curl -fsSL "$base/ffmpeg-n8.1-latest-linux64-gpl-shared-8.1.tar.xz" | tar xJ --strip-components=1 --wildcards '*/include/*'
   else
     curl -fsSL -o h.zip "$base/ffmpeg-n8.1-latest-win64-gpl-shared-8.1.zip"
-    # only include/ kept (Git Bash's unzip: its '*' stops at '/', so '*/include/*' would take only the empty folder)
-    rm -rf h && unzip -q h.zip -d h && mv h/*/include include && rm -rf h
+    # only include/ kept (Git Bash's unzip: its '*' stops at '/', so '*/include/*' would take only the empty folder);
+    # an include/ already there (rust-cache restores target/ffmpeg-8.1's folders without their headers) goes first,
+    # or mv would put the new one inside it
+    rm -rf h include && unzip -q h.zip -d h && mv h/*/include include && rm -rf h
     rm -f h.zip
   fi
   cd "$root"

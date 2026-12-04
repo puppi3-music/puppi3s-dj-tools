@@ -6,7 +6,9 @@
 #          TensorFlow (its `setup`) + a synthetic library (scripts/make_fixtures.py), for CI and development.
 #          Built locally, never published: the models' licence doesn't allow passing them on.
 # amd64 even when built on an arm64 machine (Apple Silicon: runs emulated)
-FROM --platform=linux/amd64 rust:1.99.1-slim-bookworm AS build
+# Debian 13 (glibc 2.41) for both: ort's prebuilt ONNX Runtime needs glibc 2.38's symbols (__isoc23_strtol), which
+# Debian 12's 2.36 lacks
+FROM --platform=linux/amd64 rust:1.99.1-slim-trixie AS build
 # app-build.sh's downloads (curl, unzip, xz for the FFmpeg headers); libclang for FFmpeg's bindings; the system's
 # libcrypto for SQLCipher
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip xz-utils libclang-dev \
@@ -24,8 +26,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,targe
 
 # base: what the binary runs beside (the fixtures stage builds on it too). Python only for the scripts
 # (docker_smoke.py: standard library; make_fixtures.py: numpy).
-FROM --platform=linux/amd64 python:3.11.13-slim-bookworm AS base
-# Debian 12's Rubber Band is 3.1 (the R3 engine the tempo view needs); ffmpeg/ffprobe for the page's cuts; curl for
+FROM --platform=linux/amd64 python:3.11.13-slim-trixie AS base
+# Debian 13's Rubber Band is 4.0 (the R3 engine the tempo view needs); ffmpeg/ffprobe for the page's cuts; curl for
 # setup's downloads
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg rubberband-cli curl \
     && rm -rf /var/lib/apt/lists/* && mkdir -p /home/dj
