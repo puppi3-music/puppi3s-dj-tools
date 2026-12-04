@@ -471,9 +471,11 @@ impl FakeTraktor {
             let exe = self.folder.join(self.name);
             if !exe.exists() {
                 // a link: a copied system binary is killed on macOS (its signature)
-                let sleep = ["/bin/sleep", "/usr/bin/sleep"].into_iter().find(|p| Path::new(p).exists()).unwrap();
                 #[cfg(unix)]
-                std::os::unix::fs::symlink(std::fs::canonicalize(sleep).unwrap(), &exe).unwrap();
+                {
+                    let sleep = ["/bin/sleep", "/usr/bin/sleep"].into_iter().find(|p| Path::new(p).exists()).unwrap();
+                    std::os::unix::fs::symlink(std::fs::canonicalize(sleep).unwrap(), &exe).unwrap();
+                }
             }
             let mut c = Command::new(exe);
             c.arg("300");

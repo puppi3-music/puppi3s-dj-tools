@@ -135,6 +135,9 @@ else
     implib "$avlibs/$(ls "$avlibs" | grep "^$l-" | head -1)" "$ff/lib/$l.lib"
   done
   export PATH="$avlibs:$PATH"  # the tests' binaries in deps/
+  # link.exe's notes, which rustc shows as warnings (thousands of lines): LNK4099, openssl's static library has no
+  # .pdb; LNK4199, the binaries that don't call DirectML or dxcore delay-load them anyway (crates/app/build.rs)
+  export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=/IGNORE:4099 -C link-arg=/IGNORE:4199"
   # the VC++ 2015-2022 runtime Google's tensorflow.dll imports (the binary itself only VCRUNTIME140), beside the binary:
   # crates/nets loads them from there before TensorFlow (docs/RUST.md stage 15-5d)
   crt=$(ls -d "$(cygpath -u "${VCToolsRedistDir:?run from an MSVC developer environment}")"x64/Microsoft.VC14*.CRT 2>/dev/null | tail -1)

@@ -4,8 +4,6 @@
 
 mod common;
 use common::*;
-use std::io::Read;
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 fn jobs(web: &Web) -> Json {
@@ -127,6 +125,8 @@ fn clips_describe_page_job_arguments() {
 #[cfg(unix)]
 #[test]
 fn scan_stops_on_ctrl_c() {
+    use std::io::Read;
+    use std::sync::{Arc, Mutex};
     let lib = library();
     lib.stand_in(Some(1.5));
     let mut child = lib.command(&["scan", lib.music.to_str().unwrap(), "--workers", "1", "--nml", lib.nml.to_str().unwrap()])

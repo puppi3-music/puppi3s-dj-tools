@@ -133,7 +133,7 @@ fn open(path: &Path) -> Result<libloading::Library, libloading::Error> {
     }
     for p in first {
         let name = p.file_name().unwrap_or_default();
-        if unsafe { Library::open_already_loaded(name) }.is_err() && p.is_file() {
+        if Library::open_already_loaded(name).is_err() && p.is_file() {
             if let Ok(l) = unsafe { Library::load_with_flags(&p, LOAD_WITH_ALTERED_SEARCH_PATH) } {
                 std::mem::forget(l);
             }
