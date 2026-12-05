@@ -29,6 +29,7 @@ usage: python3 scripts/gate_fresh_install.py [--work DIR] [--zip FILE | --no-bui
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import math
@@ -315,7 +316,9 @@ def reuse(work: Path, zip_path: Path, rel_dir: Path, data: Path, name: str, scan
 def on_disk(db: Path) -> tuple[set[str], set[str], set[str], set[str]]:
     """collection.db's tracks against the files: all, unchanged (size and whole-second modification time as the scan
     compares them), changed, gone. Only the rows a scan counts (no error, or a tags error)."""
-    with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as con:
+    # closing(): sqlite3's `with` only commits, and the connection (a cycle through its statement cache) stays open
+    # until a GC: on Windows that open file kept the app from moving data/ (gate-fresh run 47546934045)
+    with contextlib.closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as con:
         rows = con.execute("SELECT path, size, mtime FROM tracks WHERE error IS NULL OR error LIKE 'tags:%'").fetchall()
     unchanged, changed, gone = set(), set(), set()
     for path, size, mtime in rows:

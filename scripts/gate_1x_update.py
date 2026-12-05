@@ -31,6 +31,7 @@ usage: python3 scripts/gate_1x_update.py [--only zip|clone] [--work DIR] [--data
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -356,7 +357,9 @@ def to_analyze(text: str) -> int | None:
 
 
 def tracks(db: Path) -> set[str]:
-    with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as con:
+    # closing(): sqlite3's `with` only commits, and the connection (a cycle through its statement cache) stays open
+    # until a GC: on Windows that open file kept the app from moving data/ (gate-fresh run 47546934045)
+    with contextlib.closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as con:
         return {r[0] for r in con.execute("SELECT path FROM tracks")}
 
 
