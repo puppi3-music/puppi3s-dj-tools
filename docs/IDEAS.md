@@ -68,6 +68,11 @@ Step-by-step recipes are in [GUIDE.html](GUIDE.html#tasks) (`open docs/GUIDE.htm
   - ✅ **Stage A (done):** a `samples` sync step. It drops `saved_sample` rows whose WAV is gone. For Traktor, it adds the WAVs to the collection plus a "Track Analyzer loops" playlist. For Rekordbox, it copies them to `~/Music/rekordbox/Sampler/Track Analyzer loops/` and adds them as `djmdContent` rows. Preview, backup and one undo, as for the other steps.
   - **Check after A:** do the loops show in Rekordbox's sampler browser ("All Samples")?
   - **Stage B (only if not):** write the sampler tree. `djmdSampler` holds the tree (Root, "All Samples" Attribute 5, "Capture" 6, folders 3, kits 2 of 8 slots) and `djmdSongSampler` holds the slots (SamplerID, ContentID, TrackNo 1–8). Make one kit by hand in Rekordbox first and diff master.db so the rows (usn, UUIDs) match exactly what Rekordbox writes.
+- 💡 **Rescan only when a file's contents change.** A scan counts a track as changed when its size or modification
+  time differs from the last scan, so a sync tool or NAS that only touches the files (same bytes, new time) sends
+  them all through the analysis again. On a test collection of about 470 tracks, one such touch left 412 to analyse.
+  A file whose size is the same but whose time moved could be hashed (once, only those files) and compared with a
+  hash kept in `collection.db`; same hash, the row just takes the new time.
 - 💡 **Backup tidy-up.** Every write leaves a timestamped collection.nml backup. An optional clean-up that keeps the last N (and always the ones `--undo`, `set --remove` and `tempo native` still need) would stop them piling up.
 
 ### Cues and beat-grids

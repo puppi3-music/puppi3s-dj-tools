@@ -373,7 +373,7 @@ Decisions (2026-12-01):
 | 15-9 | Remove Python: `src/` (but the shim: `pyproject.toml` a stub that keeps the version, and `src/dj_track_analyzer/cli.py`, which runs the binary for a 1.x launcher; 15-10 tests it), `uv.lock`, `crates/py` (and `library/warnlog.rs`, which only it calls), `dsp/pyproject.toml`, `dsp-wheels.yml`, `tests/*.py`, the `dsp/check_*.py` gates and `*_side.py` (but `check_native.py` and the `check_rekordbox.py` and `check_traktor.py` it imports, kept for the real-data goldens' replay, `NATIVE_GOLDEN=1`, on the local .venv and the Python app frozen in `goldens-local/app/`: 15-8; and `check_windows_paths.py`, standard library only), the scripts above (but `dsp/demucs_export.py`, kept as `htdemucs.onnx`'s provenance; `readme_shots.py` starts the binary's `web`); in crates/app `hand_off`, `TRACK_ANALYZER_PYTHON`, `DJTA_WHY`, `DJTA_NATIVE` and the hand-off meaning of `Unsupported` (the variants stay, as worded errors); a build without TF or the decoder says so in one line; TensorFlow only from `TRACK_ANALYZER_TENSORFLOW` or the data folder's download (no .venv wheel, no wheel comparison); launchers without uv; the hints say `dj-track-analyzer …`; CI (tests.yml, app.yml, docker.yml; release.yml calls them) on cargo only (tests.yml also runs `ref_index.py --check`, which test_ref_index.py ran); the Docker test image on Rust; the skills' scripts on the binary or the Rust sources (`doc_drift.py` reads the binary's help) |
 | 15-9b | The repo becomes the app's own (`puppi3s-track-analyzer`). The rename on GitHub is the user's step, taken when this part starts: GitHub then redirects the old name's git, API and release-download URLs, but not its Pages site (the guide's address changes). `track-analyzer/*` moves to the root with `git mv` (the untracked `data/`, `logs/`, `target/` and `*.local.md` follow by hand; if the local `dj-tools` folder is renamed too, Claude Code's project memory, kept under a path made from the folder's, moves with it); the two `.claude/skills` merge (the root copy lacks `post-mix`); the root README and `site/index.html` give way to the app's; CI's path filters, `working-directory` lines and release.yml's `HEAD:track-analyzer` follow; the shim's stub `pyproject.toml` is committed at the root (15-10 needs it there). URLs to the new name: `REPOS` with it first (webjobs.rs), `DEMUCS_URL`, the page's source and "report it" links, README, GUIDE, RELEASING; the Demucs asset (`models-demucs-1`) is uploaded under it (TF has none: it comes from PyPI and Google). No repo may ever be created under the old name: that ends the redirect 1.x's update check and its uv index (`releases/expanded_assets/dsp-v0.5.0` in 1.x's pyproject.toml) rely on, checked with curl after the rename; the `dsp-v…` releases stay while 1.x is in use. Gate: every workflow green from the new paths, `cargo test`, the app running from a fresh clone (done: log "Stage 15-9b") |
 | 15-10 | The 1.x update path: the shim, and a check of what 1.x's `install_zip` does with files missing from the new zip. On an Intel Mac the shim stops with the launcher's message (Intel Macs stay on 1.5, Decisions) instead of failing to find a binary. Gate: a v1.5.0 zip install (temp folder, a copy of a data folder, its own HOME) updated from its page to the 2.0 candidate zip (release answer from a local fixture) ends with the binary serving the page, `scan` finding nothing new and the `.joblib` models converted (and kept); and a 1.x git clone updated from its page to the 2.0 candidate commit: its `data/`, `logs/` and own files follow the app to the root (`update._moved_to_root`, which looks for the root's `pyproject.toml`), and the page tells it to start from there: macOS here on a copy of real data; Linux and Windows in CI on made-up data (gate-1x.yml) (done: log "Stage 15-10") |
-| 15-11 | (split: a the docs, done: log "Stage 15-11a"; b the gate) Docs (README's install without uv, the first-start download, GUIDE, docs/commands, CLAUDE.md's file table as crates, notes/*.md's `.py` references, THIRD-PARTY.md: TF Apache-2.0, FFmpeg's licence and source, ORT MIT, the Rust crates, WINDOWS.md, RELEASING.md, CHANGELOG, the update-docs skill), then the stage gate: a fresh install from the CI zip with no .venv and no uv on PATH on macOS arm64, Linux x86_64 (CI and the test container) and Windows (CI); an existing data folder opens with no rescan |
+| 15-11 | (split: a the docs, done: log "Stage 15-11a"; b the gate, done: log "Stage 15-11b") Docs (README's install without uv, the first-start download, GUIDE, docs/commands, CLAUDE.md's file table as crates, notes/*.md's `.py` references, THIRD-PARTY.md: TF Apache-2.0, FFmpeg's licence and source, ORT MIT, the Rust crates, WINDOWS.md, RELEASING.md, CHANGELOG, the update-docs skill), then the stage gate: a fresh install from the CI zip with no .venv and no uv on PATH on macOS arm64, Linux x86_64 (CI and the test container) and Windows (CI); an existing data folder opens with no rescan |
 
 15-1 to 15-4 come first, while Python can still be compared. 15-7 and 15-8 come before 15-9. 15-9b comes right after 15-9 (with `src/` gone there is less to move) and before 15-10, 15-11 and 15b, which would otherwise write the old paths and URLs into the update path, the docs and the installers. Uploading the release
 assets (Demucs' `models-demucs-1`, still waiting; TF needs none, see Decisions) is a step the user takes or approves.
@@ -3468,3 +3468,61 @@ Agreed 2026-12-01; details settled when the stage starts.
     binary with the new resources/); `--standalone-separate`'s help still says "needs the stems extra" (spec.rs,
     and the CLI goldens); a bare `cargo build` leaves `target/release/dj-track-analyzer` on delocate's
     `/DLC/av/.dylibs/` install names, which the macOS launcher's fallback can't start (app-build.sh fixes them).
+- **Stage 15-11b: the fresh-install gate (4 December 2026).** `scripts/gate_fresh_install.py` (plain python3, on
+  gate_1x_update.py's helpers: the candidate is the working tree as an unreferenced commit on HEAD and a zip as
+  release.yml makes one, version 2.0.0; HOME is the work folder's, data folders are copies, GitHub's release list a
+  fixture). Stand-ins for uv, python and python3 go first on PATH and note any call.
+  - **fresh:** the zip unpacked as a user would (macOS: ditto with the quarantine flag a browser's download leaves,
+    which the launcher must clear from bin/), the real launcher started. The page answers from the binary at 2.0.0
+    and sends a new user to Setup; the Setup tab's own jobs work (`setup` without MAEST: the models and TensorFlow
+    into data/models/; `scan` of 3 synthetic tracks into collection.db); nothing called uv or Python, no .venv, the
+    install folder is the zip's files unchanged plus data/.
+  - **reuse:** a second fresh unzip with a copy of the first part's data folder (and on a Mac, with `--data`, a copy
+    of a real one and Traktor's collection in the gate's HOME). Setup is ready with no download, no job starts by
+    itself, a scan finds nothing to analyse, every track the folder had is still in collection.db. "No rescan" on
+    real data means every track unchanged on disk (size, whole-second mtime) is already scanned; the ones changed or
+    gone are listed with their reason (f9e68a0). A folder without `tensorflow-2.15.0` (1.x kept it in .venv) must
+    have Setup ask for it, so a track to analyse fails fast. The gate waits for its own job (47ffc87: api/jobs'
+    `ended` lists every ended job, so after Setup the scan read as ended at once).
+  - **--no-curl-first:** in a plain Debian container (python:3.11-slim-trixie, no curl, no build tools) Setup must
+    fail with an error that names curl; the gate then installs it (apt-get) and goes on.
+  - **Mac (local):** fresh and synthetic reuse PASS (266 s, 233 of them Setup's downloads). With a copy of the
+    repo's data/: PASS (13 s): 78 of 78 unchanged tracks already scanned; the 412 to analyse are files whose mtime
+    was bumped on 30 November, after data/'s last scan (1.x would rescan them too); 1 track gone from disk dropped.
+  - **CI:** `.github/workflows/gate-fresh.yml`: app.yml's builds, then the gate on Linux and Windows (macOS with
+    `-f macos=true`), and Linux's job again in the plain container. Run 47424749271 (47ffc87): Linux and Windows
+    PASS; the container failed: CI's Linux binary was built on ubuntu-latest, now Ubuntu 26.04, so it needed glibc
+    2.43 and wouldn't start on Debian 13 (2.41) or Ubuntu 24.04 (2.39), where README promises 2.38 or newer. Fixed
+    in e69236e: app.yml builds Linux on ubuntu-24.04 (glibc 2.39), and the gate checks that no file in
+    bin/linux-x86_64/ needs a newer glibc than README's line. Run 47434251393 (7ff4a21): Linux failed only that
+    check, wrongly: Rust's std links pidfd_spawnp and pidfd_getpid weakly, so the binary's GLIBC_2.39 need is
+    flagged weak (ld.so starts it on 2.38, where std falls back to posix_spawn) and its hard floor is 2.38
+    (`__isoc23_strtol`); the check reads each file's .gnu.version_r and skips weak needs (ccaf290). Run 47527909051
+    (ccaf290): the container stopped at "the page answers": it has no `ss`, so gate_1x_update.py's `listener()`
+    reads /proc (08ab557). Run 47529128486 (08ab557): all PASS but Setup's no-curl error, which said only "couldn't
+    download TensorFlow 2.15.0 from …": appcmds.rs's `no_curl` now words it for TensorFlow, the models and the
+    update ("curl isn't installed, and Setup downloads with it. Install it (Debian or Ubuntu: sudo apt install curl;
+    Fedora: sudo dnf install curl), then press Download on the Setup tab again."; cac55c2). gate-1x (runs
+    47426634148, 47529128974) found 2.0's update leaving dsp/licenses/THIRD-PARTY-RUST.md and
+    dsp/tools/gen_third_party.py: in every 1.x zip from 1.2.0 on and gone since 15-11a, so `LEFT_FROM_1X` has 43
+    files (cac55c2). **Run 47530392547 (cac55c2): PASS** on Linux (47 s), Windows (53 s) and the plain container
+    (45 s: Setup fails naming curl, then passes after apt-get); gate-1x 47530395337 PASS on Linux and Windows
+    (exactly the 43 left); app 47530392801 green on all three systems.
+  - **The models' mirror:** run 47426634170 (e69236e)'s Linux build failed twice in tf-check.sh's `setup`:
+    essentia.upf.edu couldn't be reached (timeouts here too: MAEST took 4 minutes, three small files failed). Agreed
+    with the user: every model file `setup` fetches is copied unchanged, with Essentia's LICENSE, to the prerelease
+    `models-essentia-1` (24 assets, 375 MB; each byte-identical to the copies in use since October), tried first,
+    essentia.upf.edu second; each download is checked against model_files.rs's `MODEL_SHA256` under
+    `<name>.download` and deleted when it doesn't match (files already there aren't hashed again). When neither host
+    answers, Setup names both and lists the GitHub addresses. app.yml keeps the model files between runs
+    (actions/cache keyed by model_files.rs, fed to tf-check.sh's TF_CHECK_MODELS), so its check downloads only
+    TensorFlow; the gates still download them. Hugging Face has no copy (MTG's MAEST there is the PyTorch one; no
+    EffNet heads), nor has Zenodo.
+  - **Fixed from 15-11a's "found":** `update` in a clone says to build again (appcmds.rs's BUILD_NOTE: `sh
+    scripts/app-build.sh`, then quit and start) instead of restarting into the old binary, and the 1.x clone's move
+    note says so too; the restart note lost 1.x's "installs new packages". `--standalone-separate`'s help says
+    Demucs's model is downloaded, not "the stems extra"; the 8 `analyze -h` goldens re-pinned (e7c5fc4, after run
+    47423817555's goldens_cli). A bare `cargo build` starts beside FFmpeg's libraries: dsp-rust-mac.sh links against
+    copies named `@rpath/<file>` and crates/app/build.rs adds the rpath on macOS and Linux (no longer app-build.sh's
+    RUSTFLAGS). The launchers check that target/release's fallback starts (the .bat checks either binary) and say
+    to run `sh scripts/app-build.sh` when it doesn't.
