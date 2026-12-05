@@ -48,7 +48,8 @@ pub(super) fn ensure(log: &dyn Fn(&str)) -> Result<bool, String> {
     log(&format!("  download  TensorFlow {TF_VERSION} (about {} MB, once)", src.mb));
     if !mf::sha256_file(&archive).is_ok_and(|h| h == src.sha256) {
         if !super::appcmds::fetch(src.url, &archive) {
-            return Err(format!("couldn't download TensorFlow {TF_VERSION} from {}", src.url));
+            return Err(super::appcmds::no_curl("Setup", "Download on the Setup tab")
+                .unwrap_or_else(|| format!("couldn't download TensorFlow {TF_VERSION} from {}", src.url)));
         }
         let h = mf::sha256_file(&archive).map_err(|e| format!("{}: {e}", archive.display()))?;
         if h != src.sha256 {

@@ -27,12 +27,14 @@ const RUBBERBAND_WINDOWS: (&str, &str) = ("https://breakfastquay.com/files/relea
                                           "f2d47fc64dbb42f6cc62edf7933ac4fa89d8f0ef8b9cf97b6afc263a7fe05644");
 
 /// Every 1.x release's files outside src/ that 2.0 doesn't ship (its Python tests, lock files and DSP tools; the
-/// same 41 in every release from 1.0.0 to 1.5.0). 1.x's update removed only what it found missing under src/, so a
+/// same 41 in every release from 1.0.0 to 1.5.0, and from 1.2.0 on dsp's Rust licence list and its generator, which
+/// 2.0's THIRD-PARTY.md replaced in 15-11a). 1.x's update removed only what it found missing under src/, so a
 /// zip install updated from 1.x still has them: 2.0's update removes them (docs/RUST.md 15-10), backed up and
 /// undone like any other file it removes, unless the new zip has one again.
-const LEFT_FROM_1X: [&str; 41] = [
-    "dsp/Cargo.lock", "dsp/check.py", "dsp/pyproject.toml", "dsp/tools/gen_bpm_tables.py",
-    "dsp/tools/gen_key_tables.py", "dsp/tools/gen_musicnn_tables.py", "dsp/uv.lock", "scripts/convert_keynet.py",
+const LEFT_FROM_1X: [&str; 43] = [
+    "dsp/Cargo.lock", "dsp/check.py", "dsp/licenses/THIRD-PARTY-RUST.md", "dsp/pyproject.toml",
+    "dsp/tools/gen_bpm_tables.py", "dsp/tools/gen_key_tables.py", "dsp/tools/gen_musicnn_tables.py",
+    "dsp/tools/gen_third_party.py", "dsp/uv.lock", "scripts/convert_keynet.py",
     "scripts/make_starter.py", "tests/conftest.py", "tests/groove_genre/puppi3_sets.json",
     "tests/groove_genre/test_groove_genre.py", "tests/groove_genre/test_integration.py", "tests/test_clipdesc.py",
     "tests/test_collection_choice.py", "tests/test_colour_kept.py", "tests/test_dj_genres.py", "tests/test_doing.py",
@@ -116,10 +118,21 @@ pub(super) enum Fetched {
     Unreachable,
 }
 
+const CURL: &str = if cfg!(windows) { "curl.exe" } else { "curl" };
+
+/// Every download goes through curl, which a plain Linux system may not have (gate-fresh's Debian container):
+/// then a failed download's error says to install it and what to press afterwards, not just "couldn't download".
+pub(super) fn no_curl(who: &str, button: &str) -> Option<String> {
+    wj::which(CURL).is_none().then(|| {
+        format!("curl isn't installed, and {who} downloads with it. Install it (Debian or Ubuntu: sudo apt install curl; \
+                 Fedora: sudo dnf install curl), then press {button} again.")
+    })
+}
+
 /// `fetch`, telling a host that can't be reached apart from other failures.
 pub(super) fn fetch_or_unreachable(url: &str, dest: &Path) -> Fetched {
     let tmp = dest.with_file_name(format!("{}.part", dest.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())));
-    let Some(curl) = wj::which(if cfg!(windows) { "curl.exe" } else { "curl" }) else { return Fetched::No };
+    let Some(curl) = wj::which(CURL) else { return Fetched::No };
     let part_len = || tmp.metadata().map_or(0, |m| m.len());
     let mut unreachable = true;
     for cmd in library::model_files::curl_attempts(&ps(&curl), &ps(&tmp), url) {
@@ -223,6 +236,10 @@ pub(super) fn setup(ns: &Namespace) -> R {
             }
         }
         if !missing.is_empty() {
+            if let Some(m) = no_curl("Setup", "Download on the Setup tab") {
+                host::log(&format!("\nCouldn't download the models: {m}"));
+                return Ok(Done::Code(ExitCode::from(1)));
+            }
             host::log("\nCouldn't download the models from GitHub or essentia.upf.edu. Check that this opens in a browser:");
             host::log(&format!("  https://github.com/puppi3-music/puppi3s-track-analyzer/releases/tag/{}",
                                library::model_files::MIRROR_TAG));
@@ -326,7 +343,8 @@ fn download(rel: &Json) -> Result<PathBuf, Error> {
     let _ = std::fs::remove_file(&dest);
     host::log(&format!("Downloading {url}"));
     if !fetch(&url, &dest) {
-        return tk::exit("Couldn't download the update. Check the internet connection and try again.");
+        return tk::exit(no_curl("the update", "Update now")
+            .map_or("Couldn't download the update. Check the internet connection and try again.".into(), |m| format!("Couldn't download the update: {m}")));
     }
     if let Some(w) = want {
         let got = sha256(&dest)?;
