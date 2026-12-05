@@ -132,8 +132,8 @@ def answers() -> bool:
 
 
 def listener() -> str:
-    """The name of the program listening on the port ('' when it can't tell): lsof on macOS, ss and /proc on
-    Linux, netstat and tasklist on Windows."""
+    """The name of the program listening on the port ('' when it can't tell): lsof on macOS, /proc on Linux (no
+    ss: a plain container hasn't got it), netstat and tasklist on Windows."""
     if WIN:
         out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True).stdout
         pid = next((ln.split()[-1] for ln in out.splitlines() if f"127.0.0.1:{PORT} " in ln + " " and "LISTENING" in ln), None)
@@ -145,13 +145,27 @@ def listener() -> str:
         out = subprocess.run(["lsof", "+c", "0", "-nP", f"-iTCP:{PORT}", "-sTCP:LISTEN", "-Fc"], capture_output=True, text=True).stdout
         return next((ln[1:] for ln in out.splitlines() if ln.startswith("c")), "")
     # Linux: the process's name is no use (a script started by its shebang is named after the script, so 1.5's
-    # Python page and 2.0's binary are both "dj-track-analyz", cut to 15 characters); its executable is
-    out = subprocess.run(["ss", "-ltnpH", f"sport = :{PORT}"], capture_output=True, text=True).stdout
-    m = re.search(r"pid=(\d+)", out)
-    try:
-        return Path(os.readlink(f"/proc/{m.group(1)}/exe")).name if m else ""
-    except OSError:
-        return ""
+    # Python page and 2.0's binary are both "dj-track-analyz", cut to 15 characters); its executable is. The
+    # listening socket's inode is in /proc/net/tcp{,6} (state 0A), the process is the one with an fd on it.
+    inodes = set()
+    for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            rows = Path(table).read_text().splitlines()[1:]
+        except OSError:
+            continue
+        for row in rows:
+            f = row.split()
+            if len(f) > 9 and f[3] == "0A" and int(f[1].rsplit(":", 1)[1], 16) == PORT:
+                inodes.add(f"socket:[{f[9]}]")
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdigit():
+            continue
+        try:
+            if any(os.readlink(fd) in inodes for fd in (proc / "fd").iterdir()):
+                return Path(os.readlink(proc / "exe")).name
+        except OSError:
+            continue
+    return ""
 
 
 def launch(app: Path, env: dict, logf) -> subprocess.Popen:
