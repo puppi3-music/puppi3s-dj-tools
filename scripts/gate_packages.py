@@ -53,12 +53,31 @@ KIND = "mac-app" if MAC else "win-installer" if WIN else "deb"
 APP_NAME = "Puppi3's Track Analyzer"
 STARTER = "puppi3s-track-analyzer" + (".exe" if WIN else "")
 DEB_LIB = Path("/usr/lib/puppi3s-track-analyzer")
-REAL_LOCALAPPDATA = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local")))
-WIN_APP = REAL_LOCALAPPDATA / "Programs" / APP_NAME
+WIN_APP_ID = "{AB952A54-FD8E-45AB-9E76-1BDCB2E6A6B6}"  # packaging/windows/setup.iss' AppId
 SUDO = [] if WIN or MAC or os.geteuid() == 0 else ["sudo"]
 # the app's processes by their path (the repo's own path has the name in it too)
 PROCS = r"\.app/Contents/MacOS/(puppi3s|dj)-track-analyzer" if MAC else r"/usr/(lib/puppi3s-track-analyzer/)?bin/(puppi3s|dj)-track-analyzer"
-WIN_MENU = Path(os.environ.get("APPDATA", str(Path.home() / "AppData" / "Roaming"))) / "Microsoft/Windows/Start Menu/Programs" / f"{APP_NAME}.lnk"
+
+
+def win_app() -> Path | None:
+    """Where setup.exe installed the app: its uninstall entry's InstallLocation (HKCU, a per-user install). Windows
+    builds the per-user folders ({userpf}, {userprograms}) from %USERPROFILE%, which env_for points at the work home,
+    so the install and its Start-menu entry land there, not in the real profile (gate-packages run 47542132489)."""
+    import winreg
+    key = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{WIN_APP_ID}_is1"
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as k:
+            return Path(winreg.QueryValueEx(k, "InstallLocation")[0])
+    except OSError:
+        return None
+
+
+def win_menu(env: dict) -> list[Path]:
+    """The Start-menu entry, in the work home's Start menu (see win_app) or, if Windows didn't follow %USERPROFILE%,
+    the real one's: those that exist."""
+    tail = Path("Microsoft/Windows/Start Menu/Programs") / f"{APP_NAME}.lnk"
+    roots = [Path(env["USERPROFILE"]) / "AppData" / "Roaming", Path(os.environ.get("APPDATA", str(Path.home() / "AppData" / "Roaming")))]
+    return [r / tail for r in roots if (r / tail).is_file()]
 
 
 # ---- the packages and the release list ----------------------------------------------------------------------------
@@ -133,8 +152,10 @@ def install(pkg: Path, work: Path, env: dict) -> None:
     else:
         # the card's line as a user types it, in the folder the .deb went to; going back is a downgrade, which apt
         # asks about ("Do you want to continue? [Y/n]"): answered y, as typed
-        g.run([*SUDO, "apt", "install", f"./{pkg.name}"], "30 s (the card's apt line, typed)", cwd=pkg.parent,
-              input="y\n", text=True)
+        # (GitHub's runners set APT::Get::Assume-Yes in /etc/apt/apt.conf.d, which turns a downgrade into "-y was used
+        # without --allow-downgrades": switched off here, so apt asks as on a user's machine; run 47542132489)
+        g.run([*SUDO, "apt", "-o", "APT::Get::Assume-Yes=false", "install", f"./{pkg.name}"],
+              "30 s (the card's apt line, typed)", cwd=pkg.parent, input="y\n", text=True)
 
 
 def start(env: dict, work: Path) -> subprocess.Popen | None:
@@ -153,9 +174,12 @@ def start(env: dict, work: Path) -> subprocess.Popen | None:
 
 def uninstall(work: Path, env: dict) -> None:
     if WIN:
-        unins = WIN_APP / "unins000.exe"
-        g.run([str(unins), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], "20 s (the uninstaller)", env=env)
-        g.wait_for("the uninstaller to finish", lambda: not (WIN_APP / "bin").exists(), 120, 1)
+        app = win_app()
+        if app is None:
+            g.check(False, "the app's uninstall entry is there (HKCU)")
+            return
+        g.run([str(app / "unins000.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], "20 s (the uninstaller)", env=env)
+        g.wait_for("the uninstaller to finish", lambda: not (app / "bin").exists(), 120, 1)
     elif MAC:
         shutil.rmtree(mac_app(work))  # moved to the Trash, as a user removes an app
     else:
@@ -277,7 +301,8 @@ def gate(work: Path, models: Path | None) -> None:
         g.log(f"== 1. fresh: {pkgs[OLD].name}")
         install(pkgs[OLD], work, env)
         if WIN:
-            g.check(WIN_MENU.is_file(), f"the Start-menu entry is there ({WIN_MENU})")
+            menu = win_menu(env)
+            g.check(bool(menu) and win_app() is not None, f"the Start-menu entry is there ({menu}), installed in {win_app()}")
         if not MAC and not WIN:
             g.check(Path("/usr/share/applications/puppi3s-track-analyzer.desktop").is_file(), "the .desktop entry is there")
         proc = start(env, work)
@@ -304,7 +329,7 @@ def gate(work: Path, models: Path | None) -> None:
             g.check((st.get("download") or {}).get("name") == pkgs[NEW].name,
                     f"the card links {(st.get('download') or {}).get('name')}")
             j = job("update", {}, work, 120, "a second")
-            text = "".join(j.get("lines") or [])
+            text = "".join(j.get("lines") or []) + (j.get("error") or "")  # the page shows the job's error
             g.check(j.get("returncode") != 0 and ".deb" in text, f"the Update job refuses for a .deb ({j.get('returncode')}): {text.strip()[-200:]!r}")
             install(pkgs[NEW], work, env)
             st = g.get("api/update", timeout=30)
@@ -339,11 +364,12 @@ def gate(work: Path, models: Path | None) -> None:
         quit_page(proc)
         proc = None
         before = data_files(data)
+        app_dir = win_app() if WIN else None
         uninstall(work, env)
-        gone = not (mac_app(work) if MAC else (WIN_APP if WIN else DEB_LIB) / "bin").exists()
+        gone = not (mac_app(work) if MAC else (app_dir if WIN else DEB_LIB) / "bin").exists() and not (WIN and win_app())
         g.check(gone, "the app is gone")
         if WIN:
-            g.check(not WIN_MENU.exists(), "the Start-menu entry is gone")
+            g.check(not win_menu(env), "the Start-menu entry is gone")
         after = data_files(data)
         g.check(before == after and len(after) > 10, f"the data folder is as it was ({len(after)} files)")
 
@@ -376,8 +402,8 @@ def main() -> None:
     a = ap.parse_args()
     if not g.port_free():
         raise SystemExit("Port 8766 is in use: quit the analyzer first.")
-    if WIN and WIN_APP.exists():
-        raise SystemExit(f"{WIN_APP} exists: uninstall the analyzer first (this gate installs there).")
+    if WIN and win_app():
+        raise SystemExit(f"The analyzer is installed in {win_app()}: uninstall it first (this gate installs it).")
     if not MAC and not WIN and DEB_LIB.exists():
         raise SystemExit(f"{DEB_LIB} exists: apt remove puppi3s-track-analyzer first (this gate installs there).")
     work = a.work.resolve()
