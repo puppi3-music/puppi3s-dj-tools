@@ -502,3 +502,10 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   release.yml adds app.yml's `bin/<system>/`. Once 2.0 was on main, a copy on the Dev channel would have updated the
   page's files and kept its old binary. dev.yml now calls app.yml and adds `bin/` as release.yml does. The restart
   dialog also still said 1.x's "installing its packages first". Found while settling 15b-4.
+- **A zip's data/ could stay half behind after 2.0's move to the per-user folder (Rust only, Windows)**: the launcher's
+  hidden `-h` check ran the move; its rename failed (a file just written held, most likely by Defender), so it copied,
+  and removing the old folder left part of it. The next start then said "data isn't used … move what you need by
+  hand", though all of it had moved. Now `-h` doesn't move; a rename or removal failing because a file is in use is
+  retried for about 5 s (`retry_in_use`); after a whole copy whose old folder can't go yet, `.moved-from` in the data
+  folder names it and the next start removes the rest. Found by gate-fresh run 47542157331. Test: host.rs
+  `a_data_folder_left_after_its_copy_goes_at_the_next_start`.

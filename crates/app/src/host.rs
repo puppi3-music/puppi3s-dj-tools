@@ -184,12 +184,25 @@ pub fn settle_home() {
 fn settle_at(app: &Path, user: &Path) -> Option<String> {
     let old = app.join("data");
     let mut notes = Vec::new();
-    if old.is_dir() {
+    // what an earlier move copied whole but couldn't remove (a file in use) goes now, quietly if it still can't
+    let marker = user.join(MOVED_FROM);
+    if old.is_dir() && std::fs::read_to_string(&marker).is_ok_and(|m| m.trim_end() == old.to_string_lossy()) {
+        if retry_in_use(|| std::fs::remove_dir_all(&old)).is_ok() {
+            let _ = std::fs::remove_file(&marker);
+            notes.push(format!("Removed what was left of {} (its data was moved to {} before).", old.display(), user.display()));
+        }
+    } else if old.is_dir() {
         if has_entries(user) {
             notes.push(format!("{} isn't used: the data folder is {} (move what you need from it by hand).",
                                old.display(), user.display()));
         } else {
             match move_dir(&old, user) {
+                Ok(()) if old.exists() => {
+                    // copied whole, but a file of the old folder is in use: the next start removes the rest
+                    let _ = std::fs::write(&marker, old.to_string_lossy().as_bytes());
+                    notes.push(format!("Moved the data folder from {} to {} (the app keeps its data per user now). Some \
+                                        files of the old one are in use: the next start removes them.", old.display(), user.display()));
+                }
                 Ok(()) => notes.push(format!("Moved the data folder from {} to {} (the app keeps its data per user now).",
                                              old.display(), user.display())),
                 Err(e) => notes.push(format!("Couldn't move the data folder from {} to {} ({e}): it stays where it is \
@@ -227,18 +240,39 @@ fn move_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     if to.is_dir() {
         std::fs::remove_dir(to)?; // empty (checked by the caller)
     }
-    if std::fs::rename(from, to).is_ok() {
+    if retry_in_use(|| std::fs::rename(from, to)).is_ok() {
         return Ok(());
     }
     let tmp = to.with_file_name(format!("{}.moving", to.file_name().unwrap_or_default().to_string_lossy()));
     let _ = std::fs::remove_dir_all(&tmp);
-    if let Err(e) = copy_tree(from, &tmp).and_then(|()| std::fs::rename(&tmp, to)) {
+    if let Err(e) = copy_tree(from, &tmp).and_then(|()| retry_in_use(|| std::fs::rename(&tmp, to))) {
         let _ = std::fs::remove_dir_all(&tmp);
         return Err(e);
     }
-    // the copy is whole: a file of the old folder that can't be removed (in use) only leaves it behind
-    let _ = std::fs::remove_dir_all(from);
+    // the copy is whole: a file of the old folder that can't be removed (in use) only leaves it behind (settle_at
+    // notes it, and the next start removes the rest)
+    let _ = retry_in_use(|| std::fs::remove_dir_all(from));
     Ok(())
+}
+
+/// The file in the per-user folder naming an app folder's `data/` that was copied there whole but couldn't be
+/// removed: the next start removes it (gate-fresh run 47542157331, Windows).
+const MOVED_FROM: &str = ".moved-from";
+
+/// `f` again while it fails because a file is in use, for up to about 5 s, on Windows: an antivirus scan or the
+/// search indexer holds a file it just saw for a moment, which fails a rename or removal (Access denied, sharing or
+/// lock violation). Elsewhere, or for another error (another drive), once.
+fn retry_in_use<T>(mut f: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    let mut tries = 0;
+    loop {
+        match f() {
+            Err(e) if cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33)) && tries < 25 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            r => return r,
+        }
+    }
 }
 
 /// A file or folder moved to `to` (missing): a rename, else a copy and removal.
@@ -445,6 +479,38 @@ mod tests {
         assert_eq!(settle_at(&app, &user), None);
         assert_eq!(std::fs::read_to_string(user.join("logs/mix.json")).unwrap(), "new");
         assert_eq!(std::fs::read_to_string(app.join("logs/mix.json")).unwrap(), "old");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A data/ copied whole whose removal failed (a file in use: gate-fresh run 47542157331 on Windows): the marker
+    /// names it, so a later start removes it instead of saying "isn't used", and says nothing while it still can't.
+    /// A marker naming another folder changes nothing.
+    #[test]
+    fn a_data_folder_left_after_its_copy_goes_at_the_next_start() {
+        let root = scratch("leftover");
+        let (app, user) = (root.join("app"), root.join("user"));
+        put(&app, &[("data/models/m.pb", "net"), ("logs/mix.json", "{}")]);
+        put(&user, &[("settings.json", "{}"), ("models/m.pb", "net")]);
+        std::fs::write(user.join(MOVED_FROM), root.join("elsewhere/data").to_string_lossy().as_bytes()).unwrap();
+        assert!(settle_at(&app, &user).unwrap().contains("isn't used"));
+        std::fs::write(user.join(MOVED_FROM), app.join("data").to_string_lossy().as_bytes()).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let ro = |m| std::fs::set_permissions(app.join("data/models"), std::fs::Permissions::from_mode(m)).unwrap();
+            ro(0o555);
+            let note = settle_at(&app, &user);
+            ro(0o755);
+            if unsafe { libc::geteuid() } != 0 {
+                assert_eq!(note, None);
+                assert!(user.join(MOVED_FROM).is_file() && app.join("data/models/m.pb").is_file());
+            }
+            put(&app, &[("data/models/m.pb", "net")]);
+        }
+        let note = settle_at(&app, &user).unwrap();
+        assert!(note.contains("Removed what was left of") && note.contains("Moved 1 saved run file"), "{note}");
+        assert!(!app.join("data").exists() && !user.join(MOVED_FROM).exists() && user.join("logs/mix.json").is_file());
+        assert_eq!(settle_at(&app, &user), None);
         std::fs::remove_dir_all(&root).unwrap();
     }
 

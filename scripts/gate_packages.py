@@ -179,7 +179,9 @@ def uninstall(work: Path, env: dict) -> None:
             g.check(False, "the app's uninstall entry is there (HKCU)")
             return
         g.run([str(app / "unins000.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], "20 s (the uninstaller)", env=env)
-        g.wait_for("the uninstaller to finish", lambda: not (app / "bin").exists(), 120, 1)
+        # its own unins000.exe goes last, a moment after the rest: a setup run before that loses its new one to it
+        # (run 47543245799's reinstall had no uninstaller)
+        g.wait_for("the uninstaller to finish", lambda: not (app / "bin").exists() and not (app / "unins000.exe").exists(), 120, 1)
     elif MAC:
         shutil.rmtree(mac_app(work))  # moved to the Trash, as a user removes an app
     else:
