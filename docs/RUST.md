@@ -108,7 +108,7 @@ Read `docs/notes/bugs.md` and the module's notes first.
 | 13 | Scan, jobs and the small modules | a full scan gives the same `collection.db` and CSV |
 | 14 | The Rust shell: CLI, web, update, launchers, CI, tests ported; the user Docker image dropped | `doc_drift.py` finds no lost option; every route's JSON matches the Python server on the same data; no MCP server (dropped 2026-12-01) |
 | 15 | Remove Python (plan below; `src/`, `pyproject.toml`, `uv.lock`, `crates/py`) and update the docs | fresh install on macOS arm64, Linux x86_64 (native binary; CI ubuntu and the test container) and Windows (CI); an existing data folder opens with no rescan |
-| 15b | Installers (plan below; split: 1 the per-user data folder, done: log "Stage 15b-1 and 15b-2"; 2 the starter and Quit, done: same; 3 the packages; 4 the update card per kind, done: log "Stage 15b-4"; 5 docs and the gate): the per-user data folder with a move of the old `data/`, CI builds `setup.exe`, `.dmg` and `.deb` next to the zip, the update card per install kind, the README/GUIDE install and "unsigned" instructions | a fresh install and an update from the previous release on each of the three (CI for the builds, a real run on macOS arm64, Windows and Linux); an old in-app `data/` is moved and opens with no rescan; uninstall leaves the data folder |
+| 15b | Installers (plan below; split: 1 the per-user data folder, done: log "Stage 15b-1 and 15b-2"; 2 the starter and Quit, done: same; 3 the packages; 4 the update card per kind, done: log "Stage 15b-4"; 5 the gate, done: log "Stage 15b-5a", and docs): the per-user data folder with a move of the old `data/`, CI builds `setup.exe`, `.dmg` and `.deb` next to the zip, the update card per install kind, the README/GUIDE install and "unsigned" instructions | a fresh install and an update from the previous release on each of the three (CI for the builds, a real run on macOS arm64, Windows and Linux); an old in-app `data/` is moved and opens with no rescan; uninstall leaves the data folder |
 | 16 | **2.0.0**: usability and visual pass (list below), then the version bump PR (docs/RELEASING.md) | each change shown as screenshots (light, dark, phone width) before it counts as done |
 
 ### 2.0.0: easier to use
@@ -426,7 +426,7 @@ Settled when the stage started (user, 2026-12-05):
 | 15b-2 | Starting without a launcher: `crates/starter` (`puppi3s-track-analyzer`, std only, beside the binary; the launchers' loop with no window, `<data>/logs/web.log`, a message box when the page stops with an error), `DJTA_PRINT_HOME`, POST /api/quit and the Setup tab's Quit button with a "stopped" card (done 2026-12-05) |
 | 15b-3 | The packages, built in CI and attached by release.yml next to the zip: Inno Setup `setup.exe` (per-user, Start-menu entry on the starter, uninstaller that leaves the data folder), the `.app` in a `.dmg` (the starter as `CFBundleExecutable`, `LSUIElement`, ad-hoc signed), the `.deb` (cargo-deb; the binaries and libraries in `/usr/lib/puppi3s-track-analyzer`, the starter linked from `/usr/bin`, a `.desktop` entry). `install_kind()` tells them apart |
 | 15b-4 | The update card per install kind (above), and the page's launcher wording ("close the analyzer's window", "double-click Start …") for installed copies (done 2026-12-05) |
-| 15b-5 | (split: a the gate, `scripts/gate_packages.py` and gate-packages.yml; b the docs) Docs (README/GUIDE install, the data folder's place, the "unsigned" steps, the way back to 1.x by hand, docs/commands' `data/…` paths) and the gate: a fresh install and an update from the previous release with each package (CI for the builds, a real run on macOS arm64, Windows and Linux); an old in-app `data/` moved, opening with no rescan; uninstall leaving the data folder |
+| 15b-5 | (split: a the gate, `scripts/gate_packages.py` and gate-packages.yml, done 2026-12-05: log "Stage 15b-5a"; b the docs) Docs (README/GUIDE install, the data folder's place, the "unsigned" steps, the way back to 1.x by hand, docs/commands' `data/…` paths) and the gate: a fresh install and an update from the previous release with each package (CI for the builds, a real run on macOS arm64, Windows and Linux); an old in-app `data/` moved, opening with no rescan; uninstall leaving the data folder |
 
 ## Risks
 - The Apple Silicon build of libtensorflow. Probe B showed that the `tensorflow-macos` 2.15.0 wheel's own
@@ -3644,3 +3644,26 @@ Settled when the stage started (user, 2026-12-05):
     `.dmg` update and undo through hdiutil); the `update` and `page_setup` end-to-end tests; the card as a `.deb` copy
     in Chrome at 1100 and 390 px (overflow check: none) before and after a stand-in install; `cargo check` for
     Windows. Not yet: a real setup.exe run on Windows and a real Linux install, 15b-5's gate.
+- **Stage 15b-5a: the package gate (5 December 2026).** `scripts/gate_packages.py` (gate-packages.yml: Linux and
+  Windows on a push that changes the gate, macOS by hand) builds two packages of one build with package.sh's
+  `PACKAGE_VERSION` (2.0.0 and 2.0.1, as no release has installers yet) and, on the system they're for: installs
+  2.0.0 as a user would and starts it as its menu entry does; runs Setup and a scan of 3 synthetic tracks; updates to
+  2.0.1 (Windows: the page's Update job and Restart, setup.exe `/SILENT`; macOS: the `.app` swap; Linux: the Update
+  job refuses, the card's `sudo apt install ./….deb` line, the card's "still runs 2.0.0" and Restart); goes back to
+  2.0.0 (Linux: the card's line again, a downgrade apt asks about, answered y); quits and uninstalls (the data folder
+  as it was); installs 2.0.1 again over that data folder (Setup ready, nothing to analyse).
+  - Green: the Mac locally (logs/gate-packages-mac.log, 28 checks); CI gate-packages 47546911543 on Linux and
+    Windows, with app 47546911419 on all three, gate-1x 47547823744 and gate-fresh 47547823756 on the same code.
+  - Fixed on the way: Windows unit tests that built POSIX paths (host.rs's XDG check now `has_root`; webjobs'
+    AppTranslocation check by path component). The zip's data move on Windows (bugs.md): the launcher's hidden `-h`
+    ran it, and a failed rename left half the old `data/` behind with an "isn't used" line; now `-h` doesn't move, a
+    file in use is retried for about 5 s, and a leftover after a whole copy is removed at the next start
+    (`.moved-from`). What held the files in gate-fresh was the gate itself: Python's `with sqlite3.connect()` doesn't
+    close, so gate_fresh_install.py and gate_1x_update.py now use `contextlib.closing`. The gate's own mistakes:
+    GitHub's runners set `APT::Get::Assume-Yes`, which turns the typed line's downgrade into "-y was used without
+    --allow-downgrades" (the gate switches it off: a user's apt asks); setup.exe follows `%USERPROFILE%`, which the
+    gate points at its work home, so the install is found by its uninstall entry (HKCU `InstallLocation`); the
+    uninstaller removes its own `unins000.exe` a moment after the rest, so the gate waits for that before
+    installing again; the Update job's refusal is in the job's `error`, not its lines.
+  - Not covered: a real user's Gatekeeper and SmartScreen prompts (the gate's downloads carry no quarantine flag or
+    Mark-of-the-Web, as the app's own downloads don't); a 1.x zip's data met by a package (15b-5b's docs).
