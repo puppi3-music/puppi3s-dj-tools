@@ -68,7 +68,9 @@ git tag v1.2.0 && git push origin v1.2.0
 The **release** workflow (repository › **Actions**) runs the tests again, checks that the tag matches
 `pyproject.toml` and that `CHANGELOG.md` has a `## 1.2.0` section, builds the program for macOS (Apple silicon), Linux and Windows
 (`app.yml`), then publishes the release as **Latest**, with that section as its notes and a zip of the analyzer: the
-launchers, `resources/`, and each system's program with its FFmpeg libraries in `bin/<system>/`. A macOS build can
+launchers, `resources/`, and each system's program with its FFmpeg libraries in `bin/<system>/`. Beside the zip go
+the three installers `app.yml` makes from the same programs (`scripts/package.sh`): `…-setup.exe`,
+`…-macos-arm64.dmg` and `…_amd64.deb`; the release stops if one is missing. A macOS build can
 wait a while for one of GitHub's Apple silicon runners. The Setup tab of existing installs asks
 GitHub at most every 6 hours, so they see the update within that time.
 

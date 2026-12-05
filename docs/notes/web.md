@@ -69,6 +69,16 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   (`webjobs::start_again`: exec on Mac/Linux, a child it waits for on Windows). The .bat must stay under 1800 bytes: cmd.exe
   re-reads a running batch file by byte offset, and 1.0.1's launcher reads on at byte 1817 after an update replaced
   it (past the end it just stops; `tests/test_update.py`); its own loop is one parenthesized block, parsed whole.
+- Starter and Quit (stage 15b): `crates/starter` builds `puppi3s-track-analyzer` (std only, ~0.5 MB, beside the
+  binary in `bin/<system>/` and app-build.sh's `target/app-dist/`; Windows subsystem "windows", so no console). It is
+  what the installers start: page answers on 8766 → open it, exit; else it asks the binary for the data folder
+  (`DJTA_PRINT_HOME=1`, after `host::settle_home`'s move, whose note starts the log), runs `web` with
+  `TRACK_ANALYZER_LAUNCHER=1` and CREATE_NO_WINDOW (its jobs share that hidden console), output to
+  `<data>/logs/web.log` (the last run's as web-previous.log), loops on 75 with --no-open, exits on 0/signal/Windows'
+  0xC000013A; another code → if the page answers now (two starts at once) open it, else a message box (MessageBoxW,
+  osascript, zenity/kdialog/notify-send) with the log's last 12 lines. POST /api/quit (`webjobs::quit`, refused while
+  a job runs) stops the server with 0; the Setup tab's footer has its button (`quitApp`, jobs-update.js), and the page
+  then shows a "stopped" card with the tabs hidden.
 - "Loading…" line: `web.doing(text)` names a step while it runs (the yielded `say` renames it for progress), and
   `respond()` names the requests in `ASKED` as "Getting …". `/api/doing` is a plain async route (not the thread
   pool), so it answers while the pool's threads are busy; `core.js` asks it every 700 ms only while a `.loading`

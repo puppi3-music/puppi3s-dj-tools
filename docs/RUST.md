@@ -108,7 +108,7 @@ Read `docs/notes/bugs.md` and the module's notes first.
 | 13 | Scan, jobs and the small modules | a full scan gives the same `collection.db` and CSV |
 | 14 | The Rust shell: CLI, web, update, launchers, CI, tests ported; the user Docker image dropped | `doc_drift.py` finds no lost option; every route's JSON matches the Python server on the same data; no MCP server (dropped 2026-12-01) |
 | 15 | Remove Python (plan below; `src/`, `pyproject.toml`, `uv.lock`, `crates/py`) and update the docs | fresh install on macOS arm64, Linux x86_64 (native binary; CI ubuntu and the test container) and Windows (CI); an existing data folder opens with no rescan |
-| 15b | Installers (plan below): the per-user data folder with a move of the old `data/`, CI builds `setup.exe`, `.dmg` and `.deb` next to the zip, the update card per install kind, the README/GUIDE install and "unsigned" instructions | a fresh install and an update from the previous release on each of the three (CI for the builds, a real run on macOS arm64, Windows and Linux); an old in-app `data/` is moved and opens with no rescan; uninstall leaves the data folder |
+| 15b | Installers (plan below; split: 1 the per-user data folder, done: log "Stage 15b-1 and 15b-2"; 2 the starter and Quit, done: same; 3 the packages; 4 the update card per kind; 5 docs and the gate): the per-user data folder with a move of the old `data/`, CI builds `setup.exe`, `.dmg` and `.deb` next to the zip, the update card per install kind, the README/GUIDE install and "unsigned" instructions | a fresh install and an update from the previous release on each of the three (CI for the builds, a real run on macOS arm64, Windows and Linux); an old in-app `data/` is moved and opens with no rescan; uninstall leaves the data folder |
 | 16 | **2.0.0**: usability and visual pass (list below), then the version bump PR (docs/RELEASING.md) | each change shown as screenshots (light, dark, phone width) before it counts as done |
 
 ### 2.0.0: easier to use
@@ -403,6 +403,24 @@ Agreed 2026-12-01; details settled when the stage starts.
 - **Unsigned:** downloads carry the quarantine flag on macOS and Mark-of-the-Web on Windows. The swap and the
   silent setup must still work with them (to check early in the stage); the first-install instructions go in
   the README, GUIDE and the release notes.
+
+Settled when the stage started (user, 2026-12-05):
+- **No window, Quit on the page:** an installed copy runs `web` in the background (no console, no Dock icon:
+  `LSUIElement`); starting it again while it runs only opens the page; the page's Quit button stops it.
+- **`logs/` goes into the data folder** (zip and installers; moved with `data/`). A git checkout keeps its own `data/`
+  and `logs/`.
+- **15b-3 (user, 2026-12-05):** a package names itself in a one-line `INSTALL_KIND` file in its app folder; the
+  packages are built by app.yml on every push (artifact `package-<system>`), release.yml attaches them; the icon is the
+  puppi3 puppy with an equalizer badge in the colour scale (`packaging/icon/`); Linux gets the `.deb` (a Flatpak is in
+  IDEAS.md with its costs), with the starter and `dj-track-analyzer` both linked from `/usr/bin`.
+
+| Part | What |
+|---|---|
+| 15b-1 | The per-user data folder: `host::user_home` (the three places above; `TRACK_ANALYZER_HOME` still wins), `default_home` (a checkout's `data/`; else the per-user folder, or the app folder's `data/` while it hasn't moved, so a failed move never shows an empty app), `settle_home` at every start but jobs' (a zip's `data/` renamed, or copied and removed across drives, into a missing or empty per-user folder; `logs/` files but `.gitkeep` into its `logs/`; a line on stderr; an already used per-user folder is never written over), `host::logs()` as the `--logs` default. The gates (gate_fresh_install.py, gate_1x_update.py) look for the data in the per-user folder under their own HOME and LOCALAPPDATA (done 2026-12-05) |
+| 15b-2 | Starting without a launcher: `crates/starter` (`puppi3s-track-analyzer`, std only, beside the binary; the launchers' loop with no window, `<data>/logs/web.log`, a message box when the page stops with an error), `DJTA_PRINT_HOME`, POST /api/quit and the Setup tab's Quit button with a "stopped" card (done 2026-12-05) |
+| 15b-3 | The packages, built in CI and attached by release.yml next to the zip: Inno Setup `setup.exe` (per-user, Start-menu entry on the starter, uninstaller that leaves the data folder), the `.app` in a `.dmg` (the starter as `CFBundleExecutable`, `LSUIElement`, ad-hoc signed), the `.deb` (cargo-deb; the binaries and libraries in `/usr/lib/puppi3s-track-analyzer`, the starter linked from `/usr/bin`, a `.desktop` entry). `install_kind()` tells them apart |
+| 15b-4 | The update card per install kind (above), and the page's launcher wording ("close the analyzer's window", "double-click Start …") for installed copies |
+| 15b-5 | Docs (README/GUIDE install, the data folder's place, the "unsigned" steps, the way back to 1.x by hand, docs/commands' `data/…` paths) and the gate: a fresh install and an update from the previous release with each package (CI for the builds, a real run on macOS arm64, Windows and Linux); an old in-app `data/` moved, opening with no rescan; uninstall leaving the data folder |
 
 ## Risks
 - The Apple Silicon build of libtensorflow. Probe B showed that the `tensorflow-macos` 2.15.0 wheel's own
@@ -3526,3 +3544,64 @@ Agreed 2026-12-01; details settled when the stage starts.
     copies named `@rpath/<file>` and crates/app/build.rs adds the rpath on macOS and Linux (no longer app-build.sh's
     RUSTFLAGS). The launchers check that target/release's fallback starts (the .bat checks either binary) and say
     to run `sh scripts/app-build.sh` when it doesn't.
+- **Stage 15b-1 and 15b-2: the per-user data folder, the starter and Quit (5 December 2026).** Settled first with
+  the user: installed copies run with no window and stop from the page's Quit button; `logs/` goes into the data
+  folder; 15b is split in five parts (plan "Stage 15b").
+  - **15b-1:** `host::user_home` (`%LOCALAPPDATA%\Puppi3's Track Analyzer`, else `%USERPROFILE%\AppData\Local\…`;
+    `~/Library/Application Support/Puppi3's Track Analyzer`; an absolute `$XDG_DATA_HOME`, else
+    `~/.local/share`, `/puppi3s-track-analyzer`). `main::home()`: `TRACK_ANALYZER_HOME`, else `host::default_home`: a
+    checkout's (`.git` in the app folder or its parent) `data/`, else the per-user folder, but the app folder's
+    `data/` while it hasn't moved (a failed move never shows an empty app). `host::settle_home` runs at each start but
+    jobs' and the workers': a zip's `data/` goes to a missing or empty per-user folder (a rename, else a copy into
+    `<folder>.moving` renamed when whole, then the old one removed), then each `logs/` entry but `.gitkeep` into its
+    `logs/` unless one of that name is there; a line on stderr says what moved, or that the app folder's `data/`
+    isn't used when the per-user folder already has files (never written over). `host::logs()` (a checkout's
+    `logs/`, else the data folder's) is `web`'s and `mixes`' `--logs` default. Unit tests: each system's folder from
+    its variables, a move into a missing and an empty folder (data, nested files, app-backups, logs without
+    .gitkeep), a used folder left alone, the cross-drive copy (links kept). A made-up zip folder here: the first
+    `-h` moved both and said so, the second had nothing to do, `stats` read the new folder. gate_fresh_install.py
+    and gate_1x_update.py set LOCALAPPDATA under their HOME, drop XDG_DATA_HOME and look for the data there; the
+    reuse part puts the copy in the zip's `data/` (1.x's place), so it now also checks the move.
+  - **15b-2:** `crates/starter` builds `puppi3s-track-analyzer` (std only, 0.5 MB; app-build.sh's `dist` builds it
+    into `target/app-dist/`, so app.yml's artifact and release.yml's `bin/<system>/` carry it). The page answering on
+    8766 → it opens it and exits; else it asks the binary for the data folder (`DJTA_PRINT_HOME=1`, after the move,
+    whose note starts the log), runs `web` with `TRACK_ANALYZER_LAUNCHER=1` (and CREATE_NO_WINDOW on Windows; it is
+    built for the "windows" subsystem) into `<data>/logs/web.log` (the last run's kept as web-previous.log), loops on
+    75 with `--no-open`, and ends quietly on 0, a signal or Windows' 0xC000013A. Another code: the page answering now
+    (two starts at once) → opened; else a message box (MessageBoxW, osascript, zenity/kdialog/notify-send) with the
+    log's last 12 lines. POST /api/quit (`webjobs::quit`, refused while a job runs) stops the server with 0. The
+    Setup tab's footer has "Quit the analyzer" after the data folder (`quitApp` in jobs-update.js); then the page shows
+    "The analyzer has stopped" with the tabs hidden (screenshots light, dark and at 400 px). Run here on the made-up
+    zip with a stand-in `open`: the first start opened the page once, a second start opened it in 18 ms and exited,
+    /api/restart came back as `web --no-open`, /api/quit ended the starter with 0, web.log had every line. Not run
+    here: the message box (it would show on this screen) and Windows (15b-3's CI).
+- **Stage 15b-3: the packages (5 December 2026).** Settled with the user first (plan "Stage 15b").
+  `scripts/package.sh` makes this system's installer from `target/app-dist/` into `target/packages/`; each holds the
+  binaries and an app folder of the checked-in files the binary reads (`resources/`, `pyproject.toml` for the version,
+  LICENSE, THIRD-PARTY.md, `licenses/`) plus `INSTALL_KIND`. Nothing writes into an installed app folder (checked:
+  `host::resources()` is only read), so `/usr/lib` and a sealed `.app` are fine.
+  - **macOS:** `Puppi3's Track Analyzer.app` (`party.puppi3.track-analyzer`, `LSUIElement`, minimum macOS 14: FFmpeg's
+    libraries are built for 14.0): the binaries and libraries in `Contents/MacOS/`, the app folder in
+    `Contents/Resources/` (`host::app_of` now looks there from a `Contents/MacOS` binary), each Mach-O then the bundle
+    signed ad-hoc, in a UDZO `.dmg` with an Applications link. Found here: while the program an `.app` started still
+    runs, a second double-click only activates it (LaunchServices starts no second copy; checked with an LSUIElement
+    test bundle), so the starter could never open the page. On macOS it now hands its loop to a copy of itself in its
+    own process group and ends (`DJTA_STARTER_DETACHED`); then each double-click starts it again. Run here with a
+    temporary HOME and a stand-in `open`: the first start returned and the page answered, `/api/update` said
+    `mac-app` 1.5.0, a second start opened the page, Quit left nothing running, `web.log` was in the per-user folder.
+    Gatekeeper rejects it (`spctl`), as an unsigned app: 15b-5's "Open Anyway" steps.
+  - **Windows:** `packaging/windows/setup.iss` (Inno Setup 6; app.yml installs it with Chocolatey when the runner lacks
+    it): per user into `%LOCALAPPDATA%\Programs\Puppi3's Track Analyzer` with no admin prompt, `bin\` (binaries, FFmpeg,
+    the VC++ runtime) and the app folder, a Start-menu entry on the starter (a desktop one optional), a fixed AppId,
+    an older version's `bin`, `resources` and `licenses` removed first, `CloseApplications=force` (no window to ask),
+    the starter run after install, silent ones too (15b-4's update). The data folder isn't touched by the uninstaller.
+  - **Linux:** `puppi3s-track-analyzer_<version>_amd64.deb` (a PEP 440 pre-release as `~rc1`), built with `dpkg-deb`
+    rather than cargo-deb: the files are built and placed by app-build.sh already, so cargo-deb would only add an install
+    step and asset paths fixed in a Cargo.toml. `/usr/lib/puppi3s-track-analyzer/` (`bin/` and the app folder), both
+    programs linked from `/usr/bin`, a `.desktop` entry and a 256 px icon; depends on `libc6 (>= 2.38)`, `curl`
+    (Setup's downloads) and `xdg-utils` (the page).
+  - `webjobs::install_kind` reads `INSTALL_KIND` (`win-installer`, `mac-app`, `deb`; anything else is a zip's).
+    Until 15b-4 the update check refuses those with "This copy was installed from …: download release …'s and install
+    it over this one", so nothing unpacks a zip over a package. Unit tests: the kinds, the `.app`'s app folder, that
+    refusal. The icon: `packaging/icon/make.py` (rsvg-convert, iconutil) writes the checked-in `.ico`, `.icns` and
+    PNGs; `packaging/` is export-ignored from the zip. IDEAS.md: Flatpak with its costs.

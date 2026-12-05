@@ -416,6 +416,7 @@ pub fn routes() -> Vec<Route> {
         r("/api/update", false, G(wj::update_route)),
         r("/api/update/settings", true, S(wj::update_settings)),
         r("/api/restart", true, S(wj::restart)),
+        r("/api/quit", true, S(wj::quit)),
         r("/api/jobs", false, G(wj::jobs_state)),
         r("/api/jobs/start", true, S(wj::start_job)),
         r("/api/jobs/stop", true, S(wj::stop_job)),
@@ -682,7 +683,7 @@ pub fn local_now() -> String {
 
 // ---- the command ---------------------------------------------------------------------------------------------------
 
-/// The `--logs` folders as web.py resolves them (expanded, absolute), else logs/ in the project.
+/// The `--logs` folders as web.py resolves them (expanded, absolute), else host::logs() (stage 15b).
 fn log_dirs(ns: &Namespace) -> Vec<PathBuf> {
     match get(ns, "logs") {
         Json::List(l) if !l.is_empty() => l.iter().filter_map(|d| match d {
@@ -693,7 +694,7 @@ fn log_dirs(ns: &Namespace) -> Vec<PathBuf> {
             }
             _ => None,
         }).collect(),
-        _ => vec![crate::host::project().join("logs")],
+        _ => vec![crate::host::logs()],
     }
 }
 

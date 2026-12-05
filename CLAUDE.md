@@ -3,7 +3,8 @@
 Local music-analysis tool for DJs: BPM, key/Camelot, subgenre, mood, a learned Traktor colour scale and a hype
 score, synced into Traktor Pro 4 or Rekordbox 7 (optionally Lexicon), with a local web page.
 macOS (Apple silicon), Windows and Linux x86_64 (Linux has no Traktor: those steps say so). One Rust binary,
-`dj-track-analyzer`, since 2.0 (no Python, no uv). Data dir: `data/` (`TRACK_ANALYZER_HOME`).
+`dj-track-analyzer`, since 2.0 (no Python, no uv). Data dir: `TRACK_ANALYZER_HOME`, else a
+checkout's `data/`, else the per-user folder (`host::user_home`; a zip's `data/` moves there once).
 
 Docs: README.md (install + full reference), docs/GUIDE.html (task-first guide, self-contained, opened in a browser), docs/commands/ (command reference, a page per area;
 `ref_coverage.py` checks it; `ref_index.py` rebuilds its search index after a page changes),

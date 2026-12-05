@@ -97,10 +97,13 @@ pub fn project() -> PathBuf {
 }
 
 /// The app folder of a binary at `exe` (its links followed): the nearest of its 3 parent folders with
-/// resources/dj_genres.json.
+/// resources/dj_genres.json, or in the macOS app (stage 15b-3: the binaries in `Contents/MacOS/`) `Contents/Resources/`.
 fn app_of(exe: &Path) -> Option<PathBuf> {
     let exe = library::pathpy::canonical(exe)?;
-    exe.ancestors().skip(1).take(3).find(|d| d.join("resources").join("dj_genres.json").is_file()).map(Path::to_path_buf)
+    let has = |d: &Path| d.join("resources").join("dj_genres.json").is_file();
+    let bundle = exe.parent().filter(|d| d.file_name().is_some_and(|n| n == "MacOS"))
+        .and_then(Path::parent).map(|c| c.join("Resources")).filter(|r| has(r));
+    bundle.or_else(|| exe.ancestors().skip(1).take(3).find(|d| has(d)).map(Path::to_path_buf))
 }
 
 /// The app's shipped files: the page (web/), dj_genres.json, the starter models and the key model's weights (starter/).
@@ -111,6 +114,162 @@ pub fn resources() -> PathBuf {
 /// analysis.HOME as Python spells it.
 pub fn home() -> PathBuf {
     PathBuf::from(crate::home())
+}
+
+/// A git checkout (`.git` in the app folder or its parent): it keeps its own `data/` and `logs/` for development
+/// (docs/RUST.md stage 15b). A zip or an installed copy keeps them in the per-user folder.
+pub fn checkout() -> bool {
+    let app = project();
+    [Some(app.as_path()), app.parent()].into_iter().flatten().any(|d| d.join(".git").exists())
+}
+
+/// The per-user data folder (docs/RUST.md stage 15b): `%LOCALAPPDATA%\Puppi3's Track Analyzer` on Windows,
+/// `~/Library/Application Support/Puppi3's Track Analyzer` on macOS, `$XDG_DATA_HOME/puppi3s-track-analyzer` (else
+/// `~/.local/share/…`) on Linux. None without the variables that place it.
+pub fn user_home() -> Option<PathBuf> {
+    user_home_from(std::env::consts::OS, |k| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from))
+}
+
+fn user_home_from(os: &str, var: impl Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
+    match os {
+        "windows" => var("LOCALAPPDATA").or_else(|| var("USERPROFILE").map(|h| h.join("AppData").join("Local")))
+            .map(|d| d.join("Puppi3's Track Analyzer")),
+        "macos" => var("HOME").map(|h| h.join("Library").join("Application Support").join("Puppi3's Track Analyzer")),
+        _ => var("XDG_DATA_HOME").filter(|d| d.is_absolute()).or_else(|| var("HOME").map(|h| h.join(".local").join("share")))
+            .map(|d| d.join("puppi3s-track-analyzer")),
+    }
+}
+
+/// The data folder when TRACK_ANALYZER_HOME isn't set: a checkout's `data/`; else the per-user folder, but the app
+/// folder's `data/` while that hasn't moved yet (`settle_home` couldn't move it: a file in use, a full disk), so a
+/// failed move never shows an empty app.
+pub fn default_home() -> PathBuf {
+    let old = project().join("data");
+    if checkout() {
+        return old;
+    }
+    match user_home() {
+        Some(user) if !(old.is_dir() && !has_entries(&user)) => user,
+        _ => old,
+    }
+}
+
+/// Saved run output (the `--logs` default): a checkout's own `logs/`, else `logs/` in the data folder.
+pub fn logs() -> PathBuf {
+    if checkout() { project().join("logs") } else { home().join("logs") }
+}
+
+fn has_entries(dir: &Path) -> bool {
+    std::fs::read_dir(dir).is_ok_and(|mut r| r.next().is_some())
+}
+
+/// The one-time move (docs/RUST.md stage 15b): a zip's `data/` (1.x kept it in the app folder) goes to the per-user
+/// folder, and the zip's `logs/` into its `logs/`, with a line on stderr. Not for a checkout, nor with
+/// TRACK_ANALYZER_HOME set.
+pub fn settle_home() {
+    if std::env::var_os("TRACK_ANALYZER_HOME").is_some() || checkout() {
+        return;
+    }
+    if let Some(user) = user_home()
+        && let Some(note) = settle_at(&project(), &user)
+    {
+        eprintln!("{note}");
+    }
+}
+
+/// `settle_home` for the app folder `app` and the per-user folder `user`: what it did, or None when there was nothing
+/// to do. `data/` moves only into a missing or empty `user`; otherwise both are left as they are (the note says
+/// which one is used). Each file of `logs/` (but `.gitkeep`) moves into `user/logs` unless one of that name is there.
+fn settle_at(app: &Path, user: &Path) -> Option<String> {
+    let old = app.join("data");
+    let mut notes = Vec::new();
+    if old.is_dir() {
+        if has_entries(user) {
+            notes.push(format!("{} isn't used: the data folder is {} (move what you need from it by hand).",
+                               old.display(), user.display()));
+        } else {
+            match move_dir(&old, user) {
+                Ok(()) => notes.push(format!("Moved the data folder from {} to {} (the app keeps its data per user now).",
+                                             old.display(), user.display())),
+                Err(e) => notes.push(format!("Couldn't move the data folder from {} to {} ({e}): it stays where it is \
+                                              for now, and the next start tries again.", old.display(), user.display())),
+            }
+        }
+    }
+    let logs = app.join("logs");
+    if user.is_dir() && !old.is_dir() && logs.is_dir() {
+        let to = user.join("logs");
+        let mut moved = 0;
+        for e in std::fs::read_dir(&logs).into_iter().flatten().flatten() {
+            let name = e.file_name();
+            if name == ".gitkeep" || to.join(&name).exists() {
+                continue;
+            }
+            if std::fs::create_dir_all(&to).is_ok() && move_any(&e.path(), &to.join(&name)).is_ok() {
+                moved += 1;
+            }
+        }
+        if moved > 0 {
+            notes.push(format!("Moved {moved} saved run file{} from {} to {}.", if moved == 1 { "" } else { "s" },
+                               logs.display(), to.display()));
+        }
+    }
+    (!notes.is_empty()).then(|| notes.join("\n"))
+}
+
+/// Moves the folder `from` to `to` (missing or empty): a rename, else (another drive) a copy into `to`'s
+/// `.moving` sibling, renamed to `to` when whole, then `from` removed. A failed copy leaves `from` as it was.
+fn move_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    if let Some(p) = to.parent() {
+        std::fs::create_dir_all(p)?;
+    }
+    if to.is_dir() {
+        std::fs::remove_dir(to)?; // empty (checked by the caller)
+    }
+    if std::fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    let tmp = to.with_file_name(format!("{}.moving", to.file_name().unwrap_or_default().to_string_lossy()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    if let Err(e) = copy_tree(from, &tmp).and_then(|()| std::fs::rename(&tmp, to)) {
+        let _ = std::fs::remove_dir_all(&tmp);
+        return Err(e);
+    }
+    // the copy is whole: a file of the old folder that can't be removed (in use) only leaves it behind
+    let _ = std::fs::remove_dir_all(from);
+    Ok(())
+}
+
+/// A file or folder moved to `to` (missing): a rename, else a copy and removal.
+fn move_any(from: &Path, to: &Path) -> std::io::Result<()> {
+    if std::fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    if from.is_dir() {
+        return move_dir(from, to);
+    }
+    std::fs::copy(from, to)?;
+    std::fs::remove_file(from)
+}
+
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        let (src, dst) = (e.path(), to.join(e.file_name()));
+        let t = e.file_type()?;
+        if t.is_dir() {
+            copy_tree(&src, &dst)?;
+        } else if t.is_symlink() {
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(std::fs::read_link(&src)?, &dst)?;
+            #[cfg(not(unix))]
+            std::fs::copy(&src, &dst).map(|_| ())?;
+        } else {
+            std::fs::copy(&src, &dst)?;
+        }
+    }
+    Ok(())
 }
 
 /// analysis.log: a line on stderr.
@@ -207,6 +366,101 @@ pub fn job_signals() {
 mod tests {
     use super::*;
 
+    /// The per-user folder on each system (stage 15b), from the variables that place it.
+    #[test]
+    fn the_per_user_folder_follows_each_system() {
+        let vars = |pairs: &'static [(&'static str, &'static str)]| {
+            move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| PathBuf::from(v))
+        };
+        const WIN: &[(&str, &str)] = &[("LOCALAPPDATA", r"C:\Users\dj\AppData\Local"), ("USERPROFILE", r"C:\Users\dj")];
+        assert_eq!(user_home_from("windows", vars(WIN)), Some(PathBuf::from(r"C:\Users\dj\AppData\Local").join("Puppi3's Track Analyzer")));
+        assert_eq!(user_home_from("windows", vars(&[("USERPROFILE", r"C:\Users\dj")])),
+                   Some(PathBuf::from(r"C:\Users\dj").join("AppData").join("Local").join("Puppi3's Track Analyzer")));
+        assert_eq!(user_home_from("macos", vars(&[("HOME", "/Users/dj")])),
+                   Some(PathBuf::from("/Users/dj/Library/Application Support/Puppi3's Track Analyzer")));
+        assert_eq!(user_home_from("linux", vars(&[("HOME", "/home/dj")])), Some(PathBuf::from("/home/dj/.local/share/puppi3s-track-analyzer")));
+        assert_eq!(user_home_from("linux", vars(&[("HOME", "/home/dj"), ("XDG_DATA_HOME", "/data/xdg")])),
+                   Some(PathBuf::from("/data/xdg/puppi3s-track-analyzer")));
+        // a relative XDG_DATA_HOME is ignored, as the spec says
+        assert_eq!(user_home_from("linux", vars(&[("HOME", "/home/dj"), ("XDG_DATA_HOME", "xdg")])),
+                   Some(PathBuf::from("/home/dj/.local/share/puppi3s-track-analyzer")));
+        assert_eq!(user_home_from("linux", vars(&[])), None);
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("djta-settle-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn put(root: &Path, files: &[(&str, &str)]) {
+        for (rel, text) in files {
+            let p = root.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        }
+    }
+
+    /// A zip's data/ moves to the missing (or empty) per-user folder whole, and its logs/ files follow into logs/
+    /// (but .gitkeep); a second start has nothing to do (stage 15b).
+    #[test]
+    fn a_zips_data_folder_moves_to_the_per_user_folder_once() {
+        for empty_user in [false, true] {
+            let root = scratch(if empty_user { "empty" } else { "missing" });
+            let (app, user) = (root.join("app"), root.join("Support").join("Puppi3's Track Analyzer"));
+            put(&app, &[("data/settings.json", "{}"), ("data/models/m.pb", "net"), ("data/app-backups/1.5.0/update.json", "{}"),
+                        ("logs/.gitkeep", ""), ("logs/mix.json", "{}"), ("logs/sets/a.json", "[]")]);
+            if empty_user {
+                std::fs::create_dir_all(&user).unwrap();
+            }
+            let note = settle_at(&app, &user).unwrap();
+            assert!(note.contains("Moved the data folder from") && note.contains("Moved 2 saved run files"), "{note}");
+            assert!(!app.join("data").exists() && app.join("logs/.gitkeep").exists());
+            for rel in ["settings.json", "models/m.pb", "app-backups/1.5.0/update.json", "logs/mix.json", "logs/sets/a.json"] {
+                assert!(user.join(rel).is_file(), "{rel}");
+            }
+            assert!(!user.join("logs/.gitkeep").exists());
+            assert_eq!(settle_at(&app, &user), None);
+            std::fs::remove_dir_all(&root).unwrap();
+        }
+    }
+
+    /// A per-user folder already in use is never overwritten: the app folder's data/ stays and the note says which
+    /// one is used; a logs/ file of a name already there stays too.
+    #[test]
+    fn a_used_per_user_folder_is_left_alone() {
+        let root = scratch("used");
+        let (app, user) = (root.join("app"), root.join("user"));
+        put(&app, &[("data/settings.json", "old"), ("logs/mix.json", "old")]);
+        put(&user, &[("settings.json", "new")]);
+        let note = settle_at(&app, &user).unwrap();
+        assert!(note.contains("isn't used: the data folder is"), "{note}");
+        assert_eq!(std::fs::read_to_string(user.join("settings.json")).unwrap(), "new");
+        assert_eq!(std::fs::read_to_string(app.join("data/settings.json")).unwrap(), "old");
+        assert!(!user.join("logs").exists(), "logs/ waits while data/ hasn't moved");
+        std::fs::remove_dir_all(app.join("data")).unwrap();
+        put(&user, &[("logs/mix.json", "new")]);
+        assert_eq!(settle_at(&app, &user), None);
+        assert_eq!(std::fs::read_to_string(user.join("logs/mix.json")).unwrap(), "new");
+        assert_eq!(std::fs::read_to_string(app.join("logs/mix.json")).unwrap(), "old");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The copy a move to another drive falls back to: the whole tree, links kept as links.
+    #[test]
+    fn the_cross_drive_copy_takes_the_whole_tree() {
+        let root = scratch("copy");
+        put(&root.join("from"), &[("a.txt", "a"), ("sub/deeper/b.db", "b")]);
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("a.txt", root.join("from/link")).unwrap();
+        copy_tree(&root.join("from"), &root.join("to")).unwrap();
+        assert_eq!(std::fs::read_to_string(root.join("to/sub/deeper/b.db")).unwrap(), "b");
+        #[cfg(unix)]
+        assert_eq!(std::fs::read_link(root.join("to/link")).unwrap(), PathBuf::from("a.txt"));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     /// The app folder of a binary: the zip's bin/<system>/ and a checkout's target/<profile>/, not a folder without
     /// resources/ (stage 15-6).
     #[test]
@@ -222,6 +476,14 @@ mod tests {
             std::fs::write(a.join(exe), b"").unwrap();
             assert_eq!(app_of(&a.join(exe)), Some(a.clone()), "{exe}");
         }
+        // the macOS app (15b-3): the binaries in Contents/MacOS/, the app folder in Contents/Resources/
+        let res = root.join("X.app/Contents/Resources");
+        std::fs::create_dir_all(res.join("resources")).unwrap();
+        std::fs::write(res.join("resources/dj_genres.json"), b"{}").unwrap();
+        let mac = root.join("X.app/Contents/MacOS/dj-track-analyzer");
+        std::fs::create_dir_all(mac.parent().unwrap()).unwrap();
+        std::fs::write(&mac, b"").unwrap();
+        assert_eq!(app_of(&mac), Some(res));
         let lone = root.join("elsewhere/bin/x/dj-track-analyzer");
         std::fs::create_dir_all(lone.parent().unwrap()).unwrap();
         std::fs::write(&lone, b"").unwrap();

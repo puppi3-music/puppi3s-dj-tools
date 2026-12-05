@@ -1,6 +1,7 @@
 # A release of the app: push a tag v<version> (matching `version` in pyproject.toml and a
 # "## <version>" section in CHANGELOG.md). The tests run first on Windows and Linux; then the release
-# gets that changelog section as its notes and a zip of the analyzer (launchers and the Rust binaries in bin/<system>/ included), and becomes "Latest".
+# gets that changelog section as its notes, a zip of the analyzer (launchers and the Rust binaries in bin/<system>/ included)
+# and the installers app.yml built (setup.exe, the macOS .dmg, the .deb), and becomes "Latest".
 # The macOS tests run alongside but don't hold the release up: GitHub's macOS runners can wait for a machine until
 # the job is cancelled. Their result shows on the release's run.
 name: release
@@ -55,9 +56,21 @@ jobs:
           for d in bin-in/app-*; do mv "$d" "stage/puppi3s-track-analyzer-$V/bin/${d#bin-in/app-}"; done
           chmod +x stage/*/bin/*/dj-track-analyzer 2>/dev/null || true
           (cd stage && zip -qr "../puppi3s-track-analyzer-$V.zip" .)
+      # the installers app.yml made from the same binaries (stage 15b-3): setup.exe, the .dmg and the .deb
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          path: packages
+          merge-multiple: true
+      - name: Three installers
+        run: |
+          ls -l packages
+          [ "$(ls packages | wc -l)" -eq 3 ] || { echo "expected setup.exe, .dmg and .deb"; exit 1; }
       - uses: softprops/action-gh-release@v2
         with:
           name: v${{ env.V }} · Puppi3's Track Analyzer  # version first: GitHub's sidebar cuts long titles off
           body_path: notes.md
-          files: puppi3s-track-analyzer-${{ env.V }}.zip
+          files: |
+            puppi3s-track-analyzer-${{ env.V }}.zip
+            packages/*
           make_latest: true

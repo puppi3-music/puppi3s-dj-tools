@@ -1,0 +1,12 @@
+[package]
+name = "starter"
+version = "0.5.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+# The installed app's starter (docs/RUST.md stage 15b): what the Start menu, the Dock and the desktop's app menu run.
+# Standard library only, so it stays small and starts without FFmpeg or TensorFlow beside it.
+[[bin]]
+name = "puppi3s-track-analyzer"
+path = "src/main.rs"

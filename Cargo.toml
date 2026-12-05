@@ -1,10 +1,10 @@
 # The track analyzer's Rust code (docs/RUST.md). `dsp/` is the DSP library; `crates/app` is the dj-track-analyzer
 # binary, built on the other crates.
 [workspace]
-members = ["dsp", "crates/audio", "crates/nets", "crates/features", "crates/store", "crates/analysis", "crates/tags", "crates/ml", "crates/library", "crates/demucs", "crates/app"]
+members = ["dsp", "crates/audio", "crates/nets", "crates/features", "crates/store", "crates/analysis", "crates/tags", "crates/ml", "crates/library", "crates/demucs", "crates/app", "crates/starter"]
 # crates/audio links FFmpeg (FFMPEG_DIR); crates/nets builds anywhere but its tests open libtensorflow (TRACK_ANALYZER_TENSORFLOW):
 # built only when asked for (-p audio / -p nets, or crates/app's ffmpeg / tf features)
-default-members = ["dsp", "crates/features", "crates/store", "crates/analysis", "crates/tags", "crates/ml", "crates/library", "crates/demucs", "crates/app"]
+default-members = ["dsp", "crates/features", "crates/store", "crates/analysis", "crates/tags", "crates/ml", "crates/library", "crates/demucs", "crates/app", "crates/starter"]
 resolver = "3"
 
 # The shipped build, on every core: 16 codegen units and no LTO. One unit with whole-program LTO compiled the app

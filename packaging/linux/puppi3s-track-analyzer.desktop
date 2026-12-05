@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Puppi3's Track Analyzer
+GenericName=DJ track analyzer
+Comment=BPM, key, genre, mood and colours for your DJ library, on a page in your browser
+Exec=puppi3s-track-analyzer
+Icon=puppi3s-track-analyzer
+Terminal=false
+Categories=AudioVideo;Audio;
+Keywords=DJ;BPM;key;Camelot;Traktor;Rekordbox;
+StartupNotify=false

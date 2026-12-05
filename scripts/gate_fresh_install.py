@@ -7,11 +7,13 @@ fresh: the zip unpacked as a user would (macOS: ditto, as Archive Utility does, 
        first on PATH that note any call, the real launcher started. Checked: the page answers from the binary at
        2.0.0 and sends a new user to Setup; the Setup tab's own jobs (`setup` without MAEST: the models and
        TensorFlow downloaded; `scan` of 3 synthetic tracks) work; nothing called uv or Python, no .venv, the install
-       folder holds the zip's files unchanged plus data/.
-reuse: a second fresh unzip with a copy of an existing data folder (the first part's, and on a Mac with --data a
-       real one, with Traktor's collection copied into the gate's HOME). Checked: Setup is ready with no download,
-       no job starts by itself, a scan (the folder, or every track Traktor has) finds nothing to analyse, every
-       track the folder had is still in collection.db.
+       folder holds the zip's files unchanged, and the data is in the per-user folder (stage 15b) under the gate's
+       HOME.
+reuse: a second fresh unzip with a copy of an existing data folder in its data/, where 1.x kept it (the first
+       part's, and on a Mac with --data a real one, with Traktor's collection copied into the gate's HOME). Checked:
+       the first start moves it to the per-user folder (stage 15b), Setup is ready with no download, no job starts by
+       itself, a scan (the folder, or every track Traktor has) finds nothing to analyse, every track the folder had
+       is still in collection.db.
 --no-curl-first (the plain Debian container, .github/workflows/gate-fresh.yml): curl isn't installed, so Setup
        must fail with an error that names it; the gate then installs it (apt-get) and goes on.
 
@@ -103,10 +105,19 @@ def home_for(work: Path, nml: Path | None) -> tuple[Path, Path, Path]:
 def env_for(home: Path, stubs: Path, rel_dir: Path) -> dict[str, str]:
     """No setting of the developer's: no TRACK_ANALYZER_* (TensorFlow, home), no uv or Python variables."""
     env = {k: v for k, v in os.environ.items()
-           if not k.startswith(("TRACK_ANALYZER_", "DJTA_", "UV_", "VIRTUAL_ENV", "PYTHON", "CONDA"))}
-    env.update(HOME=str(home), USERPROFILE=str(home), PATH=f"{stubs}{os.pathsep}{env['PATH']}",
-               TRACK_ANALYZER_RELEASES=str(rel_dir))
+           if not k.startswith(("TRACK_ANALYZER_", "DJTA_", "UV_", "VIRTUAL_ENV", "PYTHON", "CONDA", "XDG_DATA_HOME"))}
+    env.update(HOME=str(home), USERPROFILE=str(home), LOCALAPPDATA=str(home / "AppData" / "Local"),
+               PATH=f"{stubs}{os.pathsep}{env['PATH']}", TRACK_ANALYZER_RELEASES=str(rel_dir))
     return env
+
+
+def user_data(home: Path) -> Path:
+    """The per-user data folder (host::user_home, stage 15b) under the gate's HOME (env_for's variables)."""
+    if sys.platform == "win32":
+        return home / "AppData" / "Local" / "Puppi3's Track Analyzer"
+    if sys.platform == "darwin":
+        return home / "Library" / "Application Support" / "Puppi3's Track Analyzer"
+    return home / ".local" / "share" / "puppi3s-track-analyzer"
 
 
 def zip_files(zip_path: Path) -> dict[str, str]:
@@ -121,10 +132,10 @@ def check_install(app: Path, want: dict[str, str], called: Path) -> None:
             + (f": {called.read_text(encoding='utf-8').strip()!r}" if called.exists() else ""))
     venvs = [p for p in app.rglob(".venv")]
     g.check(not venvs, f"no .venv in the install ({[str(p) for p in venvs]})")
-    have = {p.relative_to(app).as_posix() for p in app.rglob("*") if p.is_file() and p.relative_to(app).parts[0] != "data"}
+    have = {p.relative_to(app).as_posix() for p in app.rglob("*") if p.is_file()}
     extra, gone = sorted(have - set(want)), sorted(set(want) - have)
     changed = sorted(n for n in set(want) & have if hashlib.sha256((app / n).read_bytes()).hexdigest() != want[n])
-    g.check(not (extra or gone or changed), "the install folder is the zip's files unchanged, plus data/"
+    g.check(not (extra or gone or changed), "the install folder is the zip's files unchanged (the data is per user)"
             + (f" (added {extra[:10]}, gone {gone[:10]}, changed {changed[:10]})" if extra or gone or changed else ""))
 
 
@@ -235,18 +246,20 @@ def fresh(work: Path, zip_path: Path, rel_dir: Path, music: Path, no_curl_first:
         g.check(job.get("returncode") == 0, f"Setup's downloads: exit {job.get('returncode')}")
         s = g.get("api/setup", timeout=120)
         g.check((s.get("models") or {}).get("ready") is True, "Setup now says the models are ready")
-        g.check((app / "data" / "models" / "tensorflow-2.15.0").is_dir(), "TensorFlow is in data/models/tensorflow-2.15.0")
+        data = user_data(home)
+        g.check((data / "models" / "tensorflow-2.15.0").is_dir(), f"TensorFlow is in {data / 'models' / 'tensorflow-2.15.0'}")
         job = page.job("scan", {"folders": [str(music)]}, work, 1800, "1-3 min (3 tracks analysed)")
         n = g.to_analyze(job_text(job))
         g.check(job.get("returncode") == 0 and n == MUSIC_N, f"the scan: exit {job.get('returncode')}, {n} to analyze")
-        got = g.tracks(app / "data" / "collection.db")
+        got = g.tracks(data / "collection.db")
         g.check(len(got) == MUSIC_N, f"collection.db has the {MUSIC_N} tracks ({len(got)})")
     finally:
         page.close()
     check_install(app, want, called)
-    made = sorted(p.relative_to(home).as_posix() for p in home.rglob("*") if p.is_file() and stubs not in p.parents)
-    g.log(f"files the app made in HOME: {made or 'none'}")
-    return app / "data"
+    made = sorted(p.relative_to(home).as_posix() for p in home.rglob("*")
+                  if p.is_file() and stubs not in p.parents and data not in p.parents)
+    g.log(f"files the app made in HOME outside its data folder: {made or 'none'}")
+    return data
 
 
 def reuse(work: Path, zip_path: Path, rel_dir: Path, data: Path, name: str, scan: dict, nml: Path | None) -> None:
@@ -263,8 +276,11 @@ def reuse(work: Path, zip_path: Path, rel_dir: Path, data: Path, name: str, scan
           f"since (size or modification time: scanned again, as 1.x did), {len(gone)} gone")
     has_tf = (app / "data" / "models" / "tensorflow-2.15.0").is_dir()
     home, stubs, called = home_for(work / f"{name}-home-parent", nml)
+    moved = user_data(home)
     page = Page(work, app, env_for(home, stubs, rel_dir), f"launcher-{name}")
     try:
+        g.check(not (app / "data").exists() and (moved / "collection.db").is_file(),
+                f"the first start moved data/ to the per-user folder {moved}")
         s = g.get("api/setup", timeout=120)
         ready = (s.get("models") or {}).get("ready")
         if has_tf:
@@ -288,7 +304,7 @@ def reuse(work: Path, zip_path: Path, rel_dir: Path, data: Path, name: str, scan
                   + f" (e.g. {sorted(changed)[:2]})")
     finally:
         page.close()
-    after = g.tracks(app / "data" / "collection.db")
+    after = g.tracks(moved / "collection.db")
     kept = rows - gone
     g.check(kept <= after, f"every track still on disk is still in collection.db ({len(kept)} of them, {len(after)} after"
             + (f"; missing {sorted(kept - after)[:5]}" if not kept <= after else "")

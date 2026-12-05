@@ -1689,7 +1689,7 @@ fn mixes(ns: &Namespace) -> R {
         dirs.push(d.to_string_lossy().into_owned());
     }
     if dirs.is_empty() {
-        dirs.push(host::project().join("logs").to_string_lossy().into_owned());
+        dirs.push(host::logs().to_string_lossy().into_owned());
     }
     let db = db_path();
     let rows = if db.exists() {

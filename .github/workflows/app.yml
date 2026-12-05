@@ -2,7 +2,8 @@
 # on macOS, Linux and Windows (docs/RUST.md stage 15-5d): scripts/app-build.sh downloads PyAV 18.1.0's
 # pinned wheel for FFmpeg's libraries; then its unit tests. The binary and the libraries copied beside it
 # (target/app-dist/: FFmpeg, and on Windows the VC++ runtime) are kept as an artifact, which release.yml puts in the
-# release zip's bin/<system>/. Then scripts/tf-check.sh runs that folder as an install would: `setup` downloads the
+# release zip's bin/<system>/; scripts/package.sh makes this system's installer from it (artifact package-<system>,
+# attached by release.yml). Then scripts/tf-check.sh runs that folder as an install would: `setup` downloads the
 # models and TensorFlow, and `analyze` runs on synthetic tracks.
 name: app
 
@@ -11,11 +12,11 @@ on:
     branches: [main, rust-rewrite]
     paths: ["crates/**", "dsp/**", "Cargo.*",
             "scripts/app-build.sh", "scripts/dsp-rust-mac.sh", "scripts/tf-check.sh",
-            ".github/workflows/app.yml"]
+            "scripts/package.sh", "packaging/**", ".github/workflows/app.yml"]
   pull_request:
     paths: ["crates/**", "dsp/**", "Cargo.*",
             "scripts/app-build.sh", "scripts/dsp-rust-mac.sh", "scripts/tf-check.sh",
-            ".github/workflows/app.yml"]
+            "scripts/package.sh", "packaging/**", ".github/workflows/app.yml"]
   workflow_dispatch:
   workflow_call:  # release.yml, with profile: release for the zip's binaries
     inputs:
@@ -63,6 +64,20 @@ jobs:
         with:
           name: app-${{ matrix.name }}
           path: target/app-dist/
+          if-no-files-found: error
+      # this system's installer from that folder (scripts/package.sh, docs/RUST.md stage 15b-3): setup.exe, the .dmg
+      # or the .deb, which release.yml attaches next to the zip
+      - name: Inno Setup
+        if: runner.os == 'Windows'
+        run: |
+          command -v iscc >/dev/null || [ -f "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ] \
+            || choco install innosetup -y --no-progress
+      - name: Package
+        run: sh scripts/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.name }}
+          path: target/packages/
           if-no-files-found: error
       # Essentia's model files that `setup --no-maest` fetches, kept between runs (keyed by model_files.rs, whose pins
       # change with the files): tf-check.sh copies them in (TF_CHECK_MODELS), so only TensorFlow is downloaded. The

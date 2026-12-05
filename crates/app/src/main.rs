@@ -79,11 +79,18 @@ pub(crate) fn pure_path(p: &str) -> String {
     if body.is_empty() && lead.is_empty() { ".".into() } else { format!("{lead}{body}") }
 }
 
-/// analysis.HOME: TRACK_ANALYZER_HOME, else the app folder's data/ (host::project: the zip's or the checkout's)
+/// analysis.HOME: TRACK_ANALYZER_HOME, else a checkout's data/, else the per-user folder (host::default_home,
+/// docs/RUST.md stage 15b)
 pub(crate) fn home() -> String {
     match std::env::var("TRACK_ANALYZER_HOME") {
         Ok(h) => py_path(&h),
-        Err(_) => sub_path(&host::project().display().to_string(), "data"),
+        Err(_) => {
+            let h = host::default_home();
+            match (h.parent(), h.file_name()) {
+                (Some(p), Some(n)) => sub_path(&p.display().to_string(), &n.to_string_lossy()),
+                _ => h.display().to_string(),
+            }
+        }
     }
 }
 
@@ -291,6 +298,15 @@ fn main() -> ExitCode {
         return workers::serve(&kind);
     }
     host::job_signals();
+    // a zip's data/ (1.x's place) moves to the per-user folder once, before anything reads it (stage 15b)
+    if std::env::var(host::JOB_ENV).as_deref() != Ok("1") {
+        host::settle_home();
+    }
+    // the starter (crates/starter) asks where the data folder is, for its web.log
+    if std::env::var("DJTA_PRINT_HOME").is_ok_and(|v| v == "1") {
+        println!("{}", home());
+        return ExitCode::SUCCESS;
+    }
     let argv0 = std::env::args_os().next().map(|a| a.to_string_lossy().into_owned()).unwrap_or_default();
     let mut prog = Path::new(&argv0).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or(argv0.clone());
     // Windows: "dj-track-analyzer", as 1.x's launcher gave it (pip's console-script wrapper drops ".exe" from argv[0])

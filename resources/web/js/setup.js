@@ -242,8 +242,9 @@ async function pageSetup(main) {
       ${st.copy_undo ? `<div class="step"><div class="ic">↶</div><div><div class="st">Undo the last copy from ${OTHER}</div><div class="small muted">Puts back every step of it at once.</div></div><div class="act"><button id="wr-copy-undo">Undo copy…</button></div></div>` : ""}
       ${st.traktor_backup ? `<div class="step"><div class="ic">↶</div><div><div class="st">Undo the last change to ${APP}</div><div class="small muted">Last backup: <span class="mono">${esc(st.traktor_backup)}</span></div></div><div class="act"><button id="wr-undo">Undo…</button></div></div>` : ""}
       </div></div>
-    <div class="note">Data folder: <span class="mono">${esc(st.home)}</span></div>`;
+    <div class="note">Data folder: <span class="mono">${esc(st.home)}</span> <button class="mini" id="su-quit" title="Stops the analyzer: the page stops answering until you start it again">Quit the analyzer</button></div>`;
   const on = (id, fn) => { const el = $("#" + id); if (el) el.onclick = fn; };
+  on("su-quit", quitApp);
   const go = (action, opts) => startJob(action, opts).catch(e => { $("#jobpanel").innerHTML = `<div class="err" style="margin-bottom:16px">${esc(e.message)}</div>`; });
   const bindVal = (id, key, prop = "value") => { const el = $("#" + id); if (el) el.addEventListener("input", () => { SF[key] = el[prop]; }); };
   bindVal("su-folder", "folder"); bindVal("su-bpm", "bpm"); bindVal("su-nomaest", "noMaest", "checked"); bindVal("wr-multi", "multi", "checked");

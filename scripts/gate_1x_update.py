@@ -4,8 +4,8 @@
 zip:   v1.5.0's release zip unpacked in the work folder, with a copy of a 1.5 data folder and the real 1.5 launcher.
        1.5 scans first (so its database is current); then its page installs the candidate zip through its own update
        job and restarts, the launcher's loop syncs the shim and runs it, and the shim runs the binary. Checked: the
-       page answers from the binary at 2.0.0, a scan finds nothing to analyse, a 1.x cue model (.joblib) gets its
-       .json, 1.x's backup record, the files left are exactly appcmds.rs's LEFT_FROM_1X, uv.lock relocked, the
+       page answers from the binary at 2.0.0, data/ moved to the per-user folder (stage 15b), a scan finds nothing
+       to analyse, a 1.x cue model (.joblib) gets its .json, 1.x's backup record, the files left are exactly appcmds.rs's LEFT_FROM_1X, uv.lock relocked, the
        database's rows all there.
 clone: a bare copy of this repo with main where origin/main is (1.5.0), a 1.x clone of it with your data in
        track-analyzer/; main moved to the candidate; 1.5's update pulls it. Checked: HEAD is the candidate, data/,
@@ -211,14 +211,23 @@ def app_files(app: Path) -> set[str]:
 
 def clean_env(home: Path, extra: dict[str, str]) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items()
-           if not k.startswith(("TRACK_ANALYZER_", "DJTA_", "UV_", "VIRTUAL_ENV", "PYTHON", "CONDA"))}
+           if not k.startswith(("TRACK_ANALYZER_", "DJTA_", "UV_", "VIRTUAL_ENV", "PYTHON", "CONDA", "XDG_DATA_HOME"))}
     uv = shutil.which("uv")
-    env.update(HOME=str(home), USERPROFILE=str(home), PATH=f"{home / '.local' / 'bin'}{os.pathsep}{env['PATH']}",
+    env.update(HOME=str(home), USERPROFILE=str(home), LOCALAPPDATA=str(home / "AppData" / "Local"), PATH=f"{home / '.local' / 'bin'}{os.pathsep}{env['PATH']}",
                UV_CACHE_DIR=subprocess.run([uv, "cache", "dir"], capture_output=True, text=True).stdout.strip(),
                UV_PYTHON_INSTALL_DIR=subprocess.run([uv, "python", "dir"], capture_output=True, text=True).stdout.strip(),
                BROWSER="true")  # 1.x's page opens the browser through Python's webbrowser: a no-op here
     env.update(extra)
     return env
+
+
+def user_data(home: Path) -> Path:
+    """2.0's per-user data folder (host::user_home, stage 15b) under the gate's HOME (clean_env's variables)."""
+    if WIN:
+        return home / "AppData" / "Local" / "Puppi3's Track Analyzer"
+    if sys.platform == "darwin":
+        return home / "Library" / "Application Support" / "Puppi3's Track Analyzer"
+    return home / ".local" / "share" / "puppi3s-track-analyzer"
 
 
 # ---- the candidate ------------------------------------------------------------------------------------------------
@@ -434,7 +443,9 @@ def zip_update(work: Path, app: Path, env: dict, old_names: set[str], zip_path: 
         st = get("api/update")
         check(st.get("installed") == NEW, f"the page says {st.get('installed')} is installed")
         get("api/setup", timeout=120)  # the Setup tab: loads the cue model (a 1.x .joblib gets its .json)
-        d = app / "data"
+        d = user_data(Path(env["HOME"]))
+        check(not (app / "data").exists() and (d / "settings.json").is_file(),
+              f"2.0's first start moved data/ to the per-user folder {d}")
         mode = json.loads((d / "settings.json").read_text(encoding="utf-8")).get("mode")
         log(f"the page's mode for this updated install: {mode!r} (stage 16: full where a cache.db is, else simple)")
         if (d / "my_cues.joblib").exists():
@@ -449,10 +460,10 @@ def zip_update(work: Path, app: Path, env: dict, old_names: set[str], zip_path: 
         p = live([app / "bin" / SYSTEM / EXE, "scan", "--traktor"], app, env, work / "scan-2.0.log")
         check(p.returncode == 0 and to_analyze(p.stdout) == 0,
               f"2.0's scan: exit {p.returncode}, {to_analyze(p.stdout)} to analyze (log: scan-2.0.log)")
-        check(tracks(app / "data" / "collection.db") == rows_before, "every track 1.5 had is still in collection.db")
+        check(tracks(d / "collection.db") == rows_before, "every track 1.5 had is still in collection.db")
     else:
-        check((app / "data" / "gate-made-up.txt").read_text(encoding="utf-8") == "yours", "data/ left as it was")
-    recs = sorted((app / "data" / "app-backups").glob(f"{OLD}-to-{NEW}-*/update.json"))
+        check((d / "gate-made-up.txt").read_text(encoding="utf-8") == "yours", "data/'s files moved as they were")
+    recs = sorted((d / "app-backups").glob(f"{OLD}-to-{NEW}-*/update.json"))
     rec = json.loads(recs[-1].read_text()) if recs else {}
     with zipfile.ZipFile(zip_path) as z:
         new_names = {n.split("/", 1)[1] for n in z.namelist() if not n.endswith("/")}

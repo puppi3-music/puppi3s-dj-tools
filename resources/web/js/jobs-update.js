@@ -256,6 +256,15 @@ async function restartApp(show, r = {}) {
   }
   manual(`It's taking a while. Look at the analyzer's window for what it's doing; if it stopped, double-click ${LAUNCHER} again.`);
 }
+// The Setup tab's Quit (stage 15b): an installed copy has no window to close. The server refuses while a job runs.
+async function quitApp() {
+  const btn = $("#su-quit"); if (btn) btn.disabled = true;
+  try { await postJSON("/api/quit", {}); }
+  catch (e) { if (btn) btn.disabled = false; $("#jobpanel").innerHTML = `<div class="err" style="margin-bottom:16px">${esc(e.message)}</div>`; return; }
+  document.querySelector("main").innerHTML = `<div class="card" style="max-width:560px;margin:40px auto"><h3>The analyzer has stopped</h3>
+    <div class="muted">Your data is saved. To start it again, open Puppi3's Track Analyzer from the Start menu, the Dock or your apps menu (or double-click ${esc(LAUNCHER)} in its folder): the page opens by itself.</div></div>`;
+  const nav = $("#nav"); if (nav) nav.style.display = "none";  // the tabs lead nowhere now (CSS display beats [hidden])
+}
 // What each step after an update runs (update.STEPS' keys)
 const AFTER_JOBS = { models: ["setup", {}], regenre: ["regenre", {}], rescan: ["scan", { traktor: true, rescan: true }], train: ["colors_train", { views: true }] };
 async function updateCard(force = false) {

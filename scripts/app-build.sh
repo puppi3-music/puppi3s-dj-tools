@@ -59,9 +59,11 @@ if [ "${1:-}" = avlibs ]; then echo "$avlibs"; exit; fi
 # dist: target/app-dist/ = the binary, FFmpeg's libraries (and Windows' runtime) beside it (app.yml's artifact,
 # release.yml's bin/<system>/)
 dist() {
+  # the installed app's starter (crates/starter, stage 15b): standard library only, beside the binary
+  (cd "$root" && cargo build --profile "$profile" -p starter)
   d="$root/target/app-dist"
   rm -rf "$d" && mkdir -p "$d"
-  for b in dj-track-analyzer dj-track-analyzer.exe; do [ -f "$out/$b" ] && cp -p "$out/$b" "$d/"; done
+  for b in dj-track-analyzer dj-track-analyzer.exe puppi3s-track-analyzer puppi3s-track-analyzer.exe; do [ -f "$out/$b" ] && cp -p "$out/$b" "$d/"; done
   for f in "$avlibs"/$pat ${vcrt:+"$vcrt"/*.dll}; do cp -p "$out/$(basename "$f")" "$d/"; done
 }
 # suite: the whole test suite, in this script's environment (FFmpeg's libraries found, the same RUSTFLAGS, so nothing

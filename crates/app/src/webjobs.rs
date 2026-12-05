@@ -782,12 +782,22 @@ pub(crate) fn which(name: &str) -> Option<PathBuf> {
     })
 }
 
-/// update.install_kind(): 'git' (a clone) or 'zip' (a release zip, unpacked).
+/// update.install_kind(): 'git' (a clone) or 'zip' (a release zip, unpacked), or the package it came from
+/// (docs/RUST.md stage 15b-3): 'win-installer' (setup.exe), 'mac-app' (the .app from the .dmg) or 'deb', as the
+/// package's one-line INSTALL_KIND file in the app folder says.
 pub(crate) fn install_kind() -> &'static str {
     install_kind_at(&app_dir())
 }
 
+/// The kinds a package names in its INSTALL_KIND file.
+const PACKAGE_KINDS: [&str; 3] = ["win-installer", "mac-app", "deb"];
+
 fn install_kind_at(app: &Path) -> &'static str {
+    if let Ok(t) = std::fs::read_to_string(app.join("INSTALL_KIND"))
+        && let Some(k) = PACKAGE_KINDS.iter().find(|k| **k == t.trim())
+    {
+        return k;
+    }
     if [Some(app), app.parent()].into_iter().flatten().any(|d| d.join(".git").exists()) && which("git").is_some() {
         return "git";
     }
@@ -1010,6 +1020,10 @@ fn check_at(app: &Path, chan: impl FnOnce() -> Result<String, Error>, rel: impl 
                    ("notes", field(r, "notes").cloned().unwrap_or(Json::Null)), ("url", field(r, "url").cloned().unwrap_or(Json::Null))])).collect()))]);
     let why: Option<String> = match kind {
         "git" => git_blocker_at(app),
+        // 15b-4 gives each package its own update; until then the page doesn't unpack a zip over one
+        "win-installer" | "mac-app" | "deb" => target.as_ref().map(|t| format!(
+            "This copy was installed from {}: download release {}'s and install it over this one.",
+            match kind { "win-installer" => "the Windows setup", "mac-app" => "the .dmg", _ => "the .deb" }, jstr(t, "tag"))),
         _ => target.as_ref().filter(|t| !field(t, "zip").is_some_and(Json::truthy))
             .map(|t| format!("Release {} has no zip to install.", jstr(t, "tag"))),
     };
@@ -1177,6 +1191,20 @@ pub fn restart(_: &Ctx, _: &Body) -> J {
     Ok(obj(vec![("restarting", Json::Bool(true))]))
 }
 
+/// POST /api/quit (stage 15b): the page's Quit button. An installed copy runs with no window, so this is how it stops;
+/// under a launcher its window closes too. Refused while a job runs, as a restart is.
+pub fn quit(_: &Ctx, _: &Body) -> J {
+    if busy() {
+        return tk::exit("Wait for the job that's running to finish (or stop it), then quit.");
+    }
+    host::log("Quit from the page.");
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_millis(300)); // after this answer is sent
+        crate::web::SHUTDOWN.notify_one();
+    });
+    Ok(obj(vec![("quitting", Json::Bool(true))]))
+}
+
 /// web._start_again(argv): after the server stopped for a restart, the launcher starts it again; without one, this
 /// process is replaced with the new version's page.
 pub fn start_again() -> std::process::ExitCode {
@@ -1299,6 +1327,19 @@ mod tests {
     #[test]
     fn a_container_updates_like_any_other_install() {
         let d = tmp("kind");
+        assert_eq!(install_kind_at(&d), "zip");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A package's INSTALL_KIND file names its kind (15b-3); anything else in it is a zip's.
+    #[test]
+    fn a_package_names_its_kind() {
+        let d = tmp("pkgkind");
+        for k in PACKAGE_KINDS {
+            std::fs::write(d.join("INSTALL_KIND"), format!("{k}\n")).unwrap();
+            assert_eq!(install_kind_at(&d), k);
+        }
+        std::fs::write(d.join("INSTALL_KIND"), "snap\n").unwrap();
         assert_eq!(install_kind_at(&d), "zip");
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -1429,6 +1470,19 @@ mod tests {
         assert_eq!((jstr(&st, "latest"), jstr(&st, "channel"), jstr(&st, "kind")), ("dev aaaaaaa".into(), "dev".into(), "zip".into()));
         let st = check_at(&app, || Ok("stable".into()), |dev| { assert!(!dev); Ok(rels.clone()) }).unwrap();
         assert!(!field(&st, "newer").unwrap().truthy());
+        let _ = std::fs::remove_dir_all(&app);
+    }
+
+    /// Until 15b-4, a packaged copy sees the newer release but doesn't unpack its zip over itself.
+    #[test]
+    fn a_package_isnt_updated_from_the_zip_yet() {
+        let app = tmp("check-pkg");
+        std::fs::write(app.join("pyproject.toml"), "name = \"x\"\nversion = \"1.0.0\"\n").unwrap();
+        std::fs::write(app.join("INSTALL_KIND"), "deb\n").unwrap();
+        let rels = vec![rel("1.0.1", false, "")];
+        let st = check_at(&app, || Ok("stable".into()), |_| Ok(rels.clone())).unwrap();
+        assert!(field(&st, "newer").unwrap().truthy() && !field(&st, "can_update").unwrap().truthy());
+        assert!(jstr(&st, "why_not").starts_with("This copy was installed from the .deb"), "{}", jstr(&st, "why_not"));
         let _ = std::fs::remove_dir_all(&app);
     }
 }

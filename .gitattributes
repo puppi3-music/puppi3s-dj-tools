@@ -6,3 +6,5 @@
 # Left out of the release zip (git archive HEAD): the repo's CI and its search settings
 /.github export-ignore
 /.ignore export-ignore
+# Left out of the release zip too: the installers' files (scripts/package.sh, CI only)
+/packaging export-ignore

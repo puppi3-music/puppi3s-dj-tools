@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The macOS app (docs/RUST.md stage 15b-3); scripts/package.sh fills in @VERSION@. The starter is the executable;
+     LSUIElement: no Dock icon or menu bar (the page is the window, its Quit button stops it). Minimum macOS 14: FFmpeg's
+     libraries are built for it. -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Puppi3's Track Analyzer</string>
+  <key>CFBundleDisplayName</key><string>Puppi3's Track Analyzer</string>
+  <key>CFBundleIdentifier</key><string>party.puppi3.track-analyzer</string>
+  <key>CFBundleExecutable</key><string>puppi3s-track-analyzer</string>
+  <key>CFBundleIconFile</key><string>icon</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleShortVersionString</key><string>@VERSION@</string>
+  <key>CFBundleVersion</key><string>@VERSION@</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSUIElement</key><true/>
+  <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
