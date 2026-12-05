@@ -108,7 +108,7 @@ Read `docs/notes/bugs.md` and the module's notes first.
 | 13 | Scan, jobs and the small modules | a full scan gives the same `collection.db` and CSV |
 | 14 | The Rust shell: CLI, web, update, launchers, CI, tests ported; the user Docker image dropped | `doc_drift.py` finds no lost option; every route's JSON matches the Python server on the same data; no MCP server (dropped 2026-12-01) |
 | 15 | Remove Python (plan below; `src/`, `pyproject.toml`, `uv.lock`, `crates/py`) and update the docs | fresh install on macOS arm64, Linux x86_64 (native binary; CI ubuntu and the test container) and Windows (CI); an existing data folder opens with no rescan |
-| 15b | Installers (plan below; split: 1 the per-user data folder, done: log "Stage 15b-1 and 15b-2"; 2 the starter and Quit, done: same; 3 the packages; 4 the update card per kind; 5 docs and the gate): the per-user data folder with a move of the old `data/`, CI builds `setup.exe`, `.dmg` and `.deb` next to the zip, the update card per install kind, the README/GUIDE install and "unsigned" instructions | a fresh install and an update from the previous release on each of the three (CI for the builds, a real run on macOS arm64, Windows and Linux); an old in-app `data/` is moved and opens with no rescan; uninstall leaves the data folder |
+| 15b | Installers (plan below; split: 1 the per-user data folder, done: log "Stage 15b-1 and 15b-2"; 2 the starter and Quit, done: same; 3 the packages; 4 the update card per kind, done: log "Stage 15b-4"; 5 docs and the gate): the per-user data folder with a move of the old `data/`, CI builds `setup.exe`, `.dmg` and `.deb` next to the zip, the update card per install kind, the README/GUIDE install and "unsigned" instructions | a fresh install and an update from the previous release on each of the three (CI for the builds, a real run on macOS arm64, Windows and Linux); an old in-app `data/` is moved and opens with no rescan; uninstall leaves the data folder |
 | 16 | **2.0.0**: usability and visual pass (list below), then the version bump PR (docs/RELEASING.md) | each change shown as screenshots (light, dark, phone width) before it counts as done |
 
 ### 2.0.0: easier to use
@@ -413,14 +413,20 @@ Settled when the stage started (user, 2026-12-05):
   packages are built by app.yml on every push (artifact `package-<system>`), release.yml attaches them; the icon is the
   puppi3 puppy with an equalizer badge in the colour scale (`packaging/icon/`); Linux gets the `.deb` (a Flatpak is in
   IDEAS.md with its costs), with the starter and `dj-track-analyzer` both linked from `/usr/bin`.
+- **15b-5 (user, 2026-12-05):** split in a (the gate, first) and b (the docs, written with what the gate found).
+  The package gate updates between two packages of one build (2.0.0 and 2.0.1, `PACKAGE_VERSION`), since no
+  earlier release has installers. A 1.x zip user who installs a package directly gets an empty app: docs only
+  (update 1.x through its card first, whose 2.0 start moves `data/`, or copy it by hand), no new code. docs/commands
+  defines "the data folder" once (the three places, and the Setup tab's footer) and the pages say "… in the data
+  folder" instead of `data/…`.
 
 | Part | What |
 |---|---|
 | 15b-1 | The per-user data folder: `host::user_home` (the three places above; `TRACK_ANALYZER_HOME` still wins), `default_home` (a checkout's `data/`; else the per-user folder, or the app folder's `data/` while it hasn't moved, so a failed move never shows an empty app), `settle_home` at every start but jobs' (a zip's `data/` renamed, or copied and removed across drives, into a missing or empty per-user folder; `logs/` files but `.gitkeep` into its `logs/`; a line on stderr; an already used per-user folder is never written over), `host::logs()` as the `--logs` default. The gates (gate_fresh_install.py, gate_1x_update.py) look for the data in the per-user folder under their own HOME and LOCALAPPDATA (done 2026-12-05) |
 | 15b-2 | Starting without a launcher: `crates/starter` (`puppi3s-track-analyzer`, std only, beside the binary; the launchers' loop with no window, `<data>/logs/web.log`, a message box when the page stops with an error), `DJTA_PRINT_HOME`, POST /api/quit and the Setup tab's Quit button with a "stopped" card (done 2026-12-05) |
 | 15b-3 | The packages, built in CI and attached by release.yml next to the zip: Inno Setup `setup.exe` (per-user, Start-menu entry on the starter, uninstaller that leaves the data folder), the `.app` in a `.dmg` (the starter as `CFBundleExecutable`, `LSUIElement`, ad-hoc signed), the `.deb` (cargo-deb; the binaries and libraries in `/usr/lib/puppi3s-track-analyzer`, the starter linked from `/usr/bin`, a `.desktop` entry). `install_kind()` tells them apart |
-| 15b-4 | The update card per install kind (above), and the page's launcher wording ("close the analyzer's window", "double-click Start …") for installed copies |
-| 15b-5 | Docs (README/GUIDE install, the data folder's place, the "unsigned" steps, the way back to 1.x by hand, docs/commands' `data/…` paths) and the gate: a fresh install and an update from the previous release with each package (CI for the builds, a real run on macOS arm64, Windows and Linux); an old in-app `data/` moved, opening with no rescan; uninstall leaving the data folder |
+| 15b-4 | The update card per install kind (above), and the page's launcher wording ("close the analyzer's window", "double-click Start …") for installed copies (done 2026-12-05) |
+| 15b-5 | (split: a the gate, `scripts/gate_packages.py` and gate-packages.yml; b the docs) Docs (README/GUIDE install, the data folder's place, the "unsigned" steps, the way back to 1.x by hand, docs/commands' `data/…` paths) and the gate: a fresh install and an update from the previous release with each package (CI for the builds, a real run on macOS arm64, Windows and Linux); an old in-app `data/` moved, opening with no rescan; uninstall leaving the data folder |
 
 ## Risks
 - The Apple Silicon build of libtensorflow. Probe B showed that the `tensorflow-macos` 2.15.0 wheel's own
@@ -3605,3 +3611,36 @@ Settled when the stage started (user, 2026-12-05):
     it over this one", so nothing unpacks a zip over a package. Unit tests: the kinds, the `.app`'s app folder, that
     refusal. The icon: `packaging/icon/make.py` (rsvg-convert, iconutil) writes the checked-in `.ico`, `.icns` and
     PNGs; `packaging/` is export-ignored from the zip. IDEAS.md: Flatpak with its costs.
+- **Stage 15b-4: the update card per install kind (5 December 2026).** Settled with the user first: the .deb is
+  linked with its apt line (installing a package may need the terminal; the app's own commands may not), "Go back to …"
+  on all three, an installed copy stays on Stable (the dev build has no installers: IDEAS.md), `/SILENT`, and the dev
+  zip gets its binaries.
+  - A release lists each kind's asset (`webjobs::ASSETS`: `zip`, `setup` = `…-setup.exe`, `dmg` =
+    `…-macos-arm64.dmg`, `deb` = `…_amd64.deb`, scripts/package.sh's names); `check` says why not per kind ("Release
+    v… has no Windows setup to install.") and gives a package its `download`. `channel()` is stable for a package.
+  - **Windows:** the `update` job downloads the setup, checks its SHA-256, writes an update record (no files) and
+    `updates/install.json` (`setup`, `sha256`, `from`, `to`). The page's restart then stops the server, which checks the
+    file again and starts `setup.exe /SILENT /SUPPRESSMSGBOXES /NORESTART /starterargs=--no-open` detached and ends
+    with 0 (so the starter ends too); `install.json` only counts while the installed version is its `from`, so an old
+    one never runs. setup.iss passes `{param:starterargs|}` to the starter, which takes `--no-open` (the page reloads
+    itself, no second tab). Going back runs the earlier release's setup the same way.
+  - **macOS:** the job mounts the checked `.dmg` read-only and hidden (`hdiutil attach -nobrowse`), copies its app with
+    ditto to `.<name>.app.new` beside this one, checks its version, moves this app into `app-backups/<from>-to-<to>-…/`
+    (only the newest kept app stays: an app is large) and the new one into place; the old one goes back if that fails.
+    The starter runs the binary by its path, so the restart runs the new one. Going back swaps the kept app in again.
+    A copy macOS runs from a temporary place (App Translocation) or a folder it can't write to gets a why-not and the
+    `.dmg`'s link. curl sets no quarantine flag (nor Mark-of-the-Web on Windows), so neither the swap nor the silent
+    setup meets Gatekeeper or SmartScreen.
+  - **.deb:** the card links the `.deb` with `sudo apt install ./…deb` and a Copy button. The page remembers the
+    version it started with (`running` when the one on disk differs: "Version … is installed, but this page still runs
+    …" with Restart) and, for going back, the version before (settings `version_ran`, `version_before`): the card
+    links that release with the same apt line.
+  - The page says how this copy starts (`INSTALL_KIND`, written into core.js by `page_html`): the Start menu,
+    Applications or the apps menu instead of the launcher in the stopped card, the "can't reach" error and the restart
+    dialog, which no longer says 1.x's "installing its packages first".
+  - dev.yml calls app.yml as release.yml does and puts `bin/<system>/` in the dev zip: it was `git archive` only, so
+    once 2.0 is on main a Dev update would have kept the old binary (bugs.md).
+  - Checked here: unit tests (each kind's check, a release's assets, the app swap and going back, and on macOS a real
+    `.dmg` update and undo through hdiutil); the `update` and `page_setup` end-to-end tests; the card as a `.deb` copy
+    in Chrome at 1100 and 390 px (overflow check: none) before and after a stand-in install; `cargo check` for
+    Windows. Not yet: a real setup.exe run on Windows and a real Linux install, 15b-5's gate.

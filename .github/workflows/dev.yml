@@ -1,6 +1,7 @@
 # The dev build: every push to main (after the same tests as a release) rebuilds one rolling prerelease tagged `dev`.
-# Its zip is made exactly like a release's (the repo as checked in) and also holds a file COMMIT with
-# the commit it was built from; the notes list the commits since the last v* release. The tag `dev` is moved to the
+# Its zip is made exactly like a release's (the repo as checked in, and app.yml's binaries in bin/<system>/, so a
+# copy on the Dev channel updates its binary too) and also holds a file COMMIT with the commit it was built from;
+# no installers (an installed copy stays on Stable: IDEAS.md); the notes list the commits since the last v* release. The tag `dev` is moved to the
 # new commit and the zip replaced, so there is only ever one dev build. It never becomes "Latest".
 name: dev
 
@@ -23,8 +24,13 @@ jobs:
     with:
       os: '["windows-latest", "ubuntu-latest"]'
 
+  app:
+    uses: ./.github/workflows/app.yml
+    with:
+      profile: release  # the binaries a release ships
+
   dev:
-    needs: tests
+    needs: [tests, app]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
@@ -42,6 +48,7 @@ jobs:
           # the repo as checked in (.bat with CRLF, launchers executable; .gitattributes keeps .github out) and COMMIT
           git archive --format=zip --prefix="puppi3s-track-analyzer-$v-dev-$short/" \
             --add-file=COMMIT -o "$ZIP" HEAD
+          echo "TOP=puppi3s-track-analyzer-$v-dev-$short" >> "$GITHUB_ENV"
           last=$(git describe --tags --abbrev=0 --match 'v*' HEAD 2>/dev/null || true)
           {
             echo "Dev build from main: not a release, may have bugs. Newest commit first."
@@ -52,6 +59,17 @@ jobs:
             git log --no-merges --format='- %s (%h)' ${last:+"$last..HEAD"} -- . ':!.github' | head -200
           } > notes.md
           echo "TITLE=dev $short · Puppi3's Track Analyzer" >> "$GITHUB_ENV"
+      # the Rust binaries with FFmpeg's libraries beside them (app.yml) in bin/<system>/, as release.yml adds them
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: app-*
+          path: bin-in
+      - name: Binaries into the zip
+        run: |
+          mkdir -p "stage/$TOP/bin"
+          for d in bin-in/app-*; do mv "$d" "stage/$TOP/bin/${d#bin-in/app-}"; done
+          chmod +x stage/*/bin/*/dj-track-analyzer 2>/dev/null || true
+          (cd stage && zip -qr "../$ZIP" .)
       - name: Publish the dev prerelease
         run: |
           if ! gh release view dev >/dev/null 2>&1; then

@@ -18,7 +18,7 @@ on:
             "scripts/app-build.sh", "scripts/dsp-rust-mac.sh", "scripts/tf-check.sh",
             "scripts/package.sh", "packaging/**", ".github/workflows/app.yml"]
   workflow_dispatch:
-  workflow_call:  # release.yml, with profile: release for the zip's binaries
+  workflow_call:  # release.yml and dev.yml, with profile: release for the zips' binaries
     inputs:
       profile:
         description: The Cargo profile (scripts/app-build.sh's APP_PROFILE)

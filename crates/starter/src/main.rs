@@ -18,8 +18,12 @@ const TITLE: &str = "Puppi3's Track Analyzer";
 const EXE: &str = if cfg!(windows) { "dj-track-analyzer.exe" } else { "dj-track-analyzer" };
 
 fn main() -> ExitCode {
+    // `--no-open`: the page is open already and reloads itself (the Windows setup an update ran starts this again)
+    let no_open = std::env::args().skip(1).any(|a| a == "--no-open");
     if page_answers() {
-        open_page();
+        if !no_open {
+            open_page();
+        }
         return ExitCode::SUCCESS;
     }
     if detached() {
@@ -36,7 +40,7 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let mut first = true;
+    let mut first = !no_open;
     loop {
         let out = match std::fs::OpenOptions::new().append(true).create(true).open(&log) {
             Ok(f) => f,
@@ -93,7 +97,7 @@ fn detached() -> bool {
         return false;
     }
     let Ok(me) = std::env::current_exe() else { return false };
-    Command::new(me).env(MARK, "1").process_group(0)
+    Command::new(me).args(std::env::args_os().skip(1)).env(MARK, "1").process_group(0)
         .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok()
 }
 

@@ -26,6 +26,11 @@ const parseScores = s => (s || "").split(";").map(x => x.trim()).filter(Boolean)
 
 const SNAP = window.SNAPSHOT || null;
 const LAUNCHER = `Start Puppi3's Track Analyzer.${/Windows/.test(navigator.userAgent) ? "bat" : "command"}`;
+// How this copy was installed (the server writes it in: git, zip, win-installer, mac-app, deb), and so how it starts
+const INSTALL_KIND = /* install kind */ "zip";
+const PACKAGED = ["win-installer", "mac-app", "deb"].includes(INSTALL_KIND);
+const START_HOW = { "win-installer": "open Puppi3's Track Analyzer from the Start menu", "mac-app": "open Puppi3's Track Analyzer from Applications",
+  deb: "open Puppi3's Track Analyzer from your apps menu" }[INSTALL_KIND] || `double-click ${LAUNCHER} in its folder`;
 // A message the CLI also prints, with its terminal hints swapped for this page's controls
 const forPage = m => String(m ?? "")
   .replace(/\b(Rubber Band|ffmpeg) isn't installed(?:: [^.()]*| \([^)]*\))/g, "$1 isn't installed: install it on the Setup tab")
@@ -106,7 +111,7 @@ async function api(path, params = {}, { signal } = {}) {
     try { r = await fetch(`/api/${path}${q.toString() ? "?" + q : ""}`, { signal }); break; }
     catch (e) { // no answer at all: the server is restarting, or was stopped
       if (e.name === "AbortError") throw e;  // given up on by the page (another track opened)
-      if (attempt >= 2) throw new Error(`Can't reach Puppi3's Track Analyzer: it was stopped or is restarting. Start it again: double-click ${LAUNCHER} in its folder, then press Retry.`);
+      if (attempt >= 2) throw new Error(`Can't reach Puppi3's Track Analyzer: it was stopped or is restarting. Start it again: ${START_HOW}, then press Retry.`);
       await new Promise(ok => setTimeout(ok, 600 * (attempt + 1)));
     }
   }

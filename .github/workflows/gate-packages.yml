@@ -1,0 +1,64 @@
+# Stage 15b-5's gate (docs/RUST.md plan "Stage 15b"): this commit's installer on its own system, installed, updated,
+# taken back, uninstalled and installed again the way a user's would be (scripts/gate_packages.py): setup.exe on
+# Windows (a real /SILENT update run by the page's restart), the .deb on Linux (apt, and the page's Restart), the .app
+# from the .dmg on macOS (the swap). The update is between two packages of the same build (2.0.0 and 2.0.1), as no
+# earlier release has installers. A Mac also runs it locally: python3 scripts/gate_packages.py --build --models <a
+# models folder with TensorFlow in it>.
+# Runs on a push to rust-rewrite that changes the gate itself (Linux and Windows), or by hand:
+# gh workflow run gate-packages.yml --ref <branch> [-f macos=true]. macOS is off unless asked: its arm64 runners can
+# queue for long.
+name: gate-packages
+
+on:
+  push:
+    branches: [rust-rewrite]
+    paths: [".github/workflows/gate-packages.yml", "scripts/gate_packages.py"]
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Also on macOS arm64 (its runners can queue for long)
+        type: boolean
+        default: false
+
+jobs:
+  app:
+    uses: ./.github/workflows/app.yml
+    with:  # macOS only when asked (a push has no inputs: Linux and Windows)
+      systems: ${{ inputs.macos && '[{"os":"macos-latest","name":"macos-arm64"},{"os":"ubuntu-24.04","name":"linux-x86_64"},{"os":"windows-latest","name":"windows-x86_64"}]' || '[{"os":"ubuntu-24.04","name":"linux-x86_64"},{"os":"windows-latest","name":"windows-x86_64"}]' }}
+
+  gate:
+    needs: app
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.macos && '[{"os":"macos-latest","name":"macos-arm64","py":"python3"},{"os":"ubuntu-24.04","name":"linux-x86_64","py":"python3"},{"os":"windows-latest","name":"windows-x86_64","py":"python"}]' || '[{"os":"ubuntu-24.04","name":"linux-x86_64","py":"python3"},{"os":"windows-latest","name":"windows-x86_64","py":"python"}]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-${{ matrix.name }}
+          path: target/app-dist
+      # an artifact comes back without the executable bit, and package.sh copies the files' modes as they are
+      - name: Executable again
+        if: runner.os != 'Windows'
+        run: chmod +x target/app-dist/dj-track-analyzer target/app-dist/puppi3s-track-analyzer
+      - name: Inno Setup
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          command -v iscc >/dev/null || [ -f "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ] \
+            || choco install innosetup -y --no-progress
+      - name: The gate
+        shell: bash
+        run: ${{ matrix.py }} -u scripts/gate_packages.py --work "$RUNNER_TEMP/gate"
+      - name: Its logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-packages-${{ matrix.name }}
+          path: |
+            ${{ runner.temp }}/gate/*.log
+            ${{ runner.temp }}/gate/home/**/logs/*.log
+          if-no-files-found: ignore

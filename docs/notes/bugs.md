@@ -498,3 +498,7 @@ names the Python one it ports in its doc comment (`grep -rn resolve_audio crates
   `block` as a template: a `\` in a playlist's or folder's name raised re.error (and `\1` or `\n` would have changed
   the text). The Rust code handed that case back to Python; it now puts the node in as it is. Found by stage 15-8's
   goldens. Test: library traktor.rs `backslash_node_goes_in_as_it_is`, tests/goldens_nml.rs.
+- **The dev build's zip had no binaries (Rust only, not shipped)**: dev.yml zipped `git archive HEAD`, as for 1.x, while
+  release.yml adds app.yml's `bin/<system>/`. Once 2.0 was on main, a copy on the Dev channel would have updated the
+  page's files and kept its old binary. dev.yml now calls app.yml and adds `bin/` as release.yml does. The restart
+  dialog also still said 1.x's "installing its packages first". Found while settling 15b-4.

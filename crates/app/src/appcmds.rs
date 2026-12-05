@@ -328,9 +328,10 @@ fn sha256(p: &Path) -> Result<String, Error> {
     Ok(library::model_files::sha256_file(p)?)
 }
 
-/// update._download(rel): the release's zip in data/updates/, checked by its SHA-256.
-fn download(rel: &Json) -> Result<PathBuf, Error> {
-    let z = field(rel, "zip").cloned().unwrap_or(Json::Null);
+/// update._download(rel): a release's asset (its zip, or the installer this copy came from) in data/updates/, checked
+/// by its SHA-256.
+fn download(asset: &Json) -> Result<PathBuf, Error> {
+    let z = asset.clone();
     let (name, url) = (jstr(&z, "name"), jstr(&z, "url"));
     let want = match field(&z, "sha256") { Some(Json::Str(x)) if !x.is_empty() => Some(x.clone()), _ => None };
     let downloads = host::home().join("updates");
@@ -886,10 +887,17 @@ fn do_update(dry: bool) -> Result<Row, Error> {
                                ("dry_run".into(), Json::Bool(dry)), ("note".into(), s(format!("Already the newest release ({i}).")))]);
             }
             if !field(&st, "can_update").is_some_and(Json::truthy) {
-                return tk::exit(jstr(&st, "why_not"));
+                let why = jstr(&st, "why_not");
+                return tk::exit(if why.is_empty() && kind == "deb" { DEB_NOTE.to_string() } else { why });
             }
-            let z = download(field(&st, "target").unwrap_or(&Json::Null))?;
-            if dry {
+            let target = field(&st, "target").cloned().unwrap_or(Json::Null);
+            let z = download(field(&target, wj::asset_key(kind)).unwrap_or(&Json::Null))?;
+            let (from, to) = (jstr(&st, "installed"), jstr(&target, "version"));
+            if kind == "win-installer" {
+                setup_update(&z, &from, &to, dry, Some(&backups_dir()))?
+            } else if kind == "mac-app" {
+                mac_update(&z, &app, &from, &to, dry, &backups_dir())?
+            } else if dry {
                 let mut r = counts(&plan(&z, &app)?);
                 r.push(("dry_run".into(), Json::Bool(true)));
                 r.push(("changed".into(), Json::Bool(true)));
@@ -913,14 +921,144 @@ fn do_update(dry: bool) -> Result<Row, Error> {
         put(&mut res, "note", s(BUILD_NOTE));
     } else if !dry && changed {
         put(&mut res, "restart", Json::Bool(true));
-        put(&mut res, "note", s(RESTART_NOTE));
+        if kind != "win-installer" {
+            put(&mut res, "note", s(RESTART_NOTE));
+        }
     }
     if changed {
-        let to = if kind == "zip" { text_k(&res, "to") } else { version_at(&app)? };
+        let to = if kind == "git" { version_at(&app)? } else { text_k(&res, "to") };
         let steps = after_steps(&text_k(&res, "from"), &to);
         put(&mut res, "after_steps", steps);
     }
     Ok(res)
+}
+
+/// A .deb copy's update: apt installs it (it needs sudo), so the job doesn't.
+const DEB_NOTE: &str = "This copy was installed from the .deb: download the new one on the Setup tab's update card and \
+                        install it as the card shows, then press Restart there.";
+
+/// Stage 15b-4, a copy installed with setup.exe: the release's setup, downloaded and checked, is left for the page's
+/// restart (webjobs::run_setup runs it once the server has stopped). The update record has no files: going back runs
+/// the earlier release's setup. `backups` None: going back, which records nothing.
+fn setup_update(setup: &Path, from: &str, to: &str, dry: bool, backups: Option<&Path>) -> Result<Row, Error> {
+    let name = setup.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let mut r: Row = vec![("from".into(), s(from)), ("to".into(), s(to)), ("changed".into(), Json::Bool(true)), ("installer".into(), s(&name))];
+    let next = format!("the analyzer stops, the setup installs version {to} (a small window shows its progress) and starts the \
+                        analyzer again");
+    if dry {
+        r.push(("dry_run".into(), Json::Bool(true)));
+        r.push(("note".into(), s(format!("Downloaded and checked {name}. Next {next}."))));
+        return Ok(r);
+    }
+    if let Some(b) = backups {
+        let bdir = b.join(format!("{from}-to-{to}-{}", local_time(true)));
+        std::fs::create_dir_all(&bdir)?;
+        write_record(&bdir, &vec![("kind".into(), s("win-installer")), ("from".into(), s(from)), ("to".into(), s(to)),
+                                  ("at".into(), s(local_time(false)))])?;
+        prune(b);
+    }
+    let mark = vec![("setup".to_string(), s(ps(setup))), ("sha256".into(), s(sha256(setup)?)), ("from".into(), s(from)), ("to".into(), s(to))];
+    std::fs::write(wj::setup_marker(), pyjson::dumps_indent_n(&Json::Object(mark), true, 1))?;
+    host::log(&format!("{name} is checked and waits for the page's restart."));
+    r.push(("note".into(), s(format!("Downloaded and checked. Now {next}."))));
+    Ok(r)
+}
+
+/// Stage 15b-4, the macOS app: the .dmg's app copied next to this one, this one moved into app-backups (for going
+/// back; only the newest such copy is kept, an app is large), the new one moved into its place; then the page's
+/// restart runs it (the starter runs the binary by its path).
+fn mac_update(dmg: &Path, app: &Path, from: &str, to: &str, dry: bool, backups: &Path) -> Result<Row, Error> {
+    let Some(bundle) = wj::mac_app_of(app) else { return tk::exit("Can't find the app this copy runs from.") };
+    let name = bundle.file_name().unwrap().to_string_lossy().to_string();
+    let mut r: Row = vec![("from".into(), s(from)), ("to".into(), s(to)), ("changed".into(), Json::Bool(true)), ("app".into(), s(ps(&bundle)))];
+    if dry {
+        r.push(("dry_run".into(), Json::Bool(true)));
+        r.push(("note".into(), s(format!("Downloaded and checked {}. Next {name} in {} is replaced by version {to}'s and the page \
+            starts again with it. The old app is kept, to go back to.", dmg.file_name().unwrap().to_string_lossy(), ps(bundle.parent().unwrap())))));
+        return Ok(r);
+    }
+    let new = bundle.with_file_name(format!(".{name}.new"));
+    app_from_dmg(dmg, &new)?;
+    match version_at(&new.join("Contents/Resources")) {
+        Ok(v) if v == to => {}
+        got => {
+            let _ = std::fs::remove_dir_all(&new);
+            return tk::exit(format!("The .dmg holds version {}, not {to}: nothing was changed.", got.unwrap_or_else(|_| "?".into())));
+        }
+    }
+    let bdir = backups.join(format!("{from}-to-{to}-{}", local_time(true)));
+    if let Err(e) = swap_in(&new, &bundle, &bdir.join(&name)) {
+        let _ = std::fs::remove_dir_all(&new);
+        let _ = std::fs::remove_dir_all(&bdir);
+        return tk::exit(format!("Couldn't replace the app, so nothing was changed: {}", oserr(&e, &bundle)));
+    }
+    write_record(&bdir, &vec![("kind".into(), s("mac-app")), ("from".into(), s(from)), ("to".into(), s(to)), ("at".into(), s(local_time(false))),
+                              ("app".into(), s(ps(&bundle)))])?;
+    for d in backup_dirs(backups) {
+        // an earlier update's app (a zip's or a setup's records hold no app)
+        if d != bdir && read_text(&d.join("update.json")).is_ok_and(|t| t.contains("\"mac-app\"")) {
+            let _ = std::fs::remove_dir_all(&d);
+        }
+    }
+    prune(backups);
+    host::log(&format!("Updated {from} → {to}: {} swapped. The old app: {}", ps(&bundle), ps(&bdir)));
+    r.push(("backup".into(), s(ps(&bdir))));
+    Ok(r)
+}
+
+/// The app inside a .dmg copied to `dest`: mounted read-only where Finder doesn't show it, copied with ditto (which
+/// keeps the signature's attributes), unmounted.
+fn app_from_dmg(dmg: &Path, dest: &Path) -> Result<(), Error> {
+    let mnt = dmg.with_extension("mount");
+    let run = |prog: &str, args: &[&std::ffi::OsStr]| -> Result<(), String> {
+        let o = std::process::Command::new(prog).args(args).stdin(std::process::Stdio::null()).output().map_err(|e| format!("{prog}: {e}"))?;
+        if o.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) }
+    };
+    let detach = |force: bool| {
+        let mut a: Vec<&std::ffi::OsStr> = vec!["detach".as_ref(), mnt.as_os_str(), "-quiet".as_ref()];
+        if force {
+            a.push("-force".as_ref());
+        }
+        run("hdiutil", &a)
+    };
+    if mnt.exists() {
+        let _ = detach(true); // an earlier run's, if it stopped halfway
+        let _ = std::fs::remove_dir(&mnt);
+    }
+    std::fs::create_dir_all(&mnt)?;
+    let attach: [&std::ffi::OsStr; 8] = ["attach".as_ref(), "-nobrowse".as_ref(), "-readonly".as_ref(), "-noautoopen".as_ref(),
+                                         "-noverify".as_ref(), "-mountpoint".as_ref(), mnt.as_os_str(), dmg.as_os_str()];
+    if let Err(e) = run("hdiutil", &attach) {
+        let _ = std::fs::remove_dir(&mnt);
+        return tk::exit(format!("Couldn't open {}: {e}", ps(dmg)));
+    }
+    let copied = (|| -> Result<(), String> {
+        let src = std::fs::read_dir(&mnt).map_err(|e| oserr(&e, &mnt))?.flatten().map(|e| e.path())
+            .find(|p| p.extension().is_some_and(|x| x == "app")).ok_or("there's no app in it")?;
+        let _ = std::fs::remove_dir_all(dest);
+        run("ditto", &[src.as_os_str(), dest.as_os_str()])
+    })();
+    if detach(false).is_err() {
+        let _ = detach(true);
+    }
+    let _ = std::fs::remove_dir(&mnt);
+    copied.or_else(|e| {
+        let _ = std::fs::remove_dir_all(dest);
+        tk::exit(format!("Couldn't copy the app out of {}: {e}", ps(dmg)))
+    })
+}
+
+/// `new` into `cur`'s place, `cur` moved to `keep` first; if `new` can't go in, `cur` goes back.
+fn swap_in(new: &Path, cur: &Path, keep: &Path) -> std::io::Result<()> {
+    if let Some(d) = keep.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    shmove(cur, keep)?;
+    if let Err(e) = std::fs::rename(new, cur) {
+        let _ = shmove(keep, cur);
+        return Err(e);
+    }
+    Ok(())
 }
 
 /// update.undo(dry_run): back to the version before the last update.
@@ -938,7 +1076,41 @@ fn undo_at(dry: bool, app: &Path, backups: &Path) -> Result<Row, Error> {
         return tk::exit(format!("This is version {now}, not the {} the last update installed: nothing to undo.", super::webread::py_str(&to)));
     }
     let mut out: Row;
-    if f("kind")? == s("git") {
+    let kind = f("kind")?;
+    if kind == s("mac-app") || kind == s("win-installer") {
+        let back = super::webread::py_str(&f("from")?);
+        out = vec![("from".into(), s(&now)), ("to".into(), s(&back)), ("changed".into(), Json::Bool(true))];
+        if kind == s("mac-app") {
+            let cur = PathBuf::from(super::webread::py_str(&f("app")?));
+            let name = cur.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+            let kept = bdir.join(&name);
+            if !kept.is_dir() {
+                return tk::exit(format!("The app from version {back} isn't in {} any more: nothing to go back to.", ps(&bdir)));
+            }
+            out.push(("note".into(), s(format!("Puts back the app of version {back}, kept from before the update."))));
+            if !dry {
+                let aside = cur.with_file_name(format!(".{}.old", name.to_string_lossy()));
+                let _ = std::fs::remove_dir_all(&aside);
+                swap_in(&kept, &cur, &aside).map_err(|e| Error::Py(oserr(&e, &cur)))?;
+                let _ = std::fs::remove_dir_all(&aside);
+            }
+        } else {
+            // the earlier release's setup, run as an update's is
+            let rels = wj::releases(false)?;
+            let rel = rels.iter().find(|r| wj::jstr(r, "version") == back);
+            let Some(asset) = rel.and_then(|r| field(r, "setup")).filter(|a| a.truthy()) else {
+                return tk::exit(format!("Release {back} has no Windows setup on GitHub to go back with."));
+            };
+            if dry {
+                out.push(("note".into(), s(format!("Downloads release {back}'s Windows setup; then the analyzer stops, the setup \
+                    puts version {back} back (a small window shows its progress) and starts the analyzer again."))));
+            } else {
+                let z = download(asset)?;
+                let r = setup_update(&z, &now, &back, false, None)?;
+                out.push(("note".into(), get_k(&r, "note").cloned().unwrap_or(Json::Null)));
+            }
+        }
+    } else if kind == s("git") {
         if let Some(why) = wj::git_blocker_at(app) {
             return tk::exit(why);
         }
@@ -1376,5 +1548,86 @@ mod tests {
         assert_eq!(std::fs::read(&exe).unwrap(), b"new");
         assert!(dir.join("ping.exe.old").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A macOS package's app (stage 15b-4): `<dir>/<name>.app/Contents/Resources` holding version `v`.
+    fn make_bundle(dir: &Path, v: &str) -> PathBuf {
+        let res = dir.join("Puppi3's Track Analyzer.app/Contents/Resources");
+        write_all(&res, &[("pyproject.toml", &format!("version = \"{v}\"\n")), ("INSTALL_KIND", "mac-app\n")]);
+        write_all(&dir.join("Puppi3's Track Analyzer.app/Contents/MacOS"), &[("dj-track-analyzer", v)]);
+        res
+    }
+
+    /// The new app goes in with the old one kept; when the new one can't go in, the old one is back where it was.
+    #[test]
+    fn an_app_swap_keeps_the_old_one_or_puts_it_back() {
+        let t = Tmp::new("swap");
+        let (cur, new, keep) = (t.0.join("A.app"), t.0.join(".A.app.new"), t.0.join("backups/x/A.app"));
+        write_all(&cur, &[("v", "old")]);
+        write_all(&new, &[("v", "new")]);
+        swap_in(&new, &cur, &keep).unwrap();
+        assert_eq!(std::fs::read_to_string(cur.join("v")).unwrap(), "new");
+        assert_eq!(std::fs::read_to_string(keep.join("v")).unwrap(), "old");
+        assert!(!new.exists());
+        // no new app to put in: the current one stays
+        let keep2 = t.0.join("backups/y/A.app");
+        assert!(swap_in(&t.0.join("missing.app"), &cur, &keep2).is_err());
+        assert_eq!(std::fs::read_to_string(cur.join("v")).unwrap(), "new");
+        assert!(!keep2.exists());
+    }
+
+    /// Going back on the Mac swaps the kept app in again; the newer one is removed, with the backup.
+    #[test]
+    fn going_back_puts_the_kept_app_back() {
+        let t = Tmp::new("app-undo");
+        let res = make_bundle(&t.0.join("Applications"), "2.1.0");
+        let bundle = res.parent().unwrap().parent().unwrap().to_path_buf();
+        let backups = t.0.join("app-backups");
+        let bdir = backups.join("2.0.0-to-2.1.0-x");
+        make_bundle(&bdir, "2.0.0");
+        write_record(&bdir, &vec![("kind".into(), s("mac-app")), ("from".into(), s("2.0.0")), ("to".into(), s("2.1.0")),
+                                  ("at".into(), s("x")), ("app".into(), s(ps(&bundle)))]).unwrap();
+        let dry = undo_at(true, &res, &backups).unwrap();
+        assert_eq!((text(&dry, "to"), version_at(&res).unwrap()), ("2.0.0".into(), "2.1.0".into()));
+        let done = undo_at(false, &res, &backups).unwrap();
+        assert_eq!(text(&done, "to"), "2.0.0");
+        assert_eq!(version_at(&res).unwrap(), "2.0.0");
+        assert!(!bdir.exists());
+        let left: Vec<String> = std::fs::read_dir(t.0.join("Applications")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(left, ["Puppi3's Track Analyzer.app"]); // the newer one isn't left aside
+    }
+
+    /// The whole Mac update from a real .dmg (hdiutil): the old app kept in app-backups, only the newest kept app
+    /// stays, and a .dmg of another version changes nothing.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_dmg_update_swaps_the_app() {
+        let t = Tmp::new("dmg");
+        let res = make_bundle(&t.0.join("Applications"), "2.0.0");
+        let backups = t.0.join("app-backups");
+        let old_kept = backups.join("1.9.0-to-2.0.0-x");
+        make_bundle(&old_kept, "1.9.0");
+        write_record(&old_kept, &vec![("kind".into(), s("mac-app")), ("from".into(), s("1.9.0")), ("to".into(), s("2.0.0"))]).unwrap();
+        let src = t.0.join("dmg-src");
+        make_bundle(&src, "2.1.0");
+        let dmg = t.0.join("updates/x-2.1.0-macos-arm64.dmg");
+        std::fs::create_dir_all(dmg.parent().unwrap()).unwrap();
+        let ok = std::process::Command::new("hdiutil").args(["create", "-quiet", "-fs", "HFS+", "-format", "UDZO", "-srcfolder"])
+            .arg(&src).arg(&dmg).status().unwrap().success();
+        assert!(ok);
+        // the wrong version: nothing changes
+        assert!(message(mac_update(&dmg, &res, "2.0.0", "2.2.0", false, &backups)).contains("holds version 2.1.0, not 2.2.0"));
+        assert_eq!(version_at(&res).unwrap(), "2.0.0");
+        let dry = mac_update(&dmg, &res, "2.0.0", "2.1.0", true, &backups).unwrap();
+        assert!(text(&dry, "note").contains("replaced by version 2.1.0's"));
+        let r = mac_update(&dmg, &res, "2.0.0", "2.1.0", false, &backups).unwrap();
+        assert_eq!(version_at(&res).unwrap(), "2.1.0");
+        let kept = PathBuf::from(text(&r, "backup"));
+        assert_eq!(version_at(&kept.join("Puppi3's Track Analyzer.app/Contents/Resources")).unwrap(), "2.0.0");
+        assert!(!old_kept.exists()); // one kept app is enough
+        assert!(!dmg.with_extension("mount").exists());
+        assert_eq!(std::fs::read_dir(t.0.join("Applications")).unwrap().count(), 1); // no .new left
+        undo_at(false, &res, &backups).unwrap();
+        assert_eq!(version_at(&res).unwrap(), "2.0.0");
     }
 }

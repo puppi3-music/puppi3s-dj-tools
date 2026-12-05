@@ -56,8 +56,8 @@ Name: "{autoprograms}\Puppi3's Track Analyzer"; Filename: "{app}\bin\puppi3s-tra
 Name: "{autodesktop}\Puppi3's Track Analyzer"; Filename: "{app}\bin\puppi3s-track-analyzer.exe"; IconFilename: "{app}\icon.ico"; Tasks: desktopicon
 
 [Run]
-; also after a silent update: the page comes back by itself
-Filename: "{app}\bin\puppi3s-track-analyzer.exe"; Description: "Open Puppi3's Track Analyzer"; Flags: nowait postinstall
+; also after a silent update, which passes /starterargs=--no-open: the page that started it reloads itself (15b-4)
+Filename: "{app}\bin\puppi3s-track-analyzer.exe"; Parameters: "{param:starterargs|}"; Description: "Open Puppi3's Track Analyzer"; Flags: nowait postinstall
 
 [UninstallDelete]
 Type: dirifempty; Name: "{app}"

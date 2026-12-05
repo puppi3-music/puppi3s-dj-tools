@@ -6,13 +6,14 @@
 #   Linux:   puppi3s-track-analyzer_<version>_amd64.deb  (dpkg-deb)
 # Each holds the binaries and FFmpeg's libraries (target/app-dist/), and an app folder with what the binary reads
 # from it (resources/, pyproject.toml for the version, the licences) and an INSTALL_KIND file naming the package
-# (webjobs::install_kind). The version is pyproject.toml's.
+# (webjobs::install_kind). The version is pyproject.toml's, or PACKAGE_VERSION's (scripts/gate_packages.py builds an
+# older and a newer one from the same build; the app folder's pyproject.toml then says that version).
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 dist="${APP_DIST:-$root/target/app-dist}"
 out="$root/target/packages"
 stage="$root/target/package-stage"
-v=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$root/pyproject.toml" | head -1)
+v="${PACKAGE_VERSION:-$(sed -n 's/^version = "\(.*\)"$/\1/p' "$root/pyproject.toml" | head -1)}"
 [ -n "$v" ] || { echo "no version in pyproject.toml" >&2; exit 1; }
 case "$(uname -s)" in
   Darwin) os=macos; x= ;;
@@ -32,6 +33,11 @@ app_folder() {
   git -C "$root" -c core.quotepath=false ls-files -- resources licenses LICENSE THIRD-PARTY.md pyproject.toml \
     | tar -C "$root" -cf - -T - | tar -C "$1" -xf -
   [ -f "$1/resources/dj_genres.json" ] || { echo "resources/ didn't copy into $1" >&2; exit 1; }
+  if [ -n "${PACKAGE_VERSION:-}" ]; then
+    sed "s/^version = \".*\"$/version = \"$v\"/" "$1/pyproject.toml" > "$1/pyproject.toml.new"
+    mv "$1/pyproject.toml.new" "$1/pyproject.toml"
+    grep -q "^version = \"$v\"$" "$1/pyproject.toml" || { echo "couldn't stamp version $v" >&2; exit 1; }
+  fi
   printf '%s\n' "$2" > "$1/INSTALL_KIND"
 }
 

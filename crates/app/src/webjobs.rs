@@ -737,8 +737,12 @@ fn save_setting(k: &str, v: Option<Json>) -> Result<(), Error> {
     store::settings::save(&tk::settings(), k, v).map_err(|e| Error::Unsupported(format!("{e:?}")))
 }
 
-/// update.channel(): 'stable' (the default) or 'dev'.
+/// update.channel(): 'stable' (the default) or 'dev'. An installed copy is always on stable: the dev build has no
+/// installers (stage 15b-4; IDEAS.md).
 pub(crate) fn channel() -> Result<String, Error> {
+    if PACKAGE_KINDS.contains(&install_kind()) {
+        return Ok("stable".into());
+    }
     Ok(match setting("update_channel")? {
         Some(Json::Str(c)) if CHANNELS.contains(&c.as_str()) => c,
         _ => "stable".into(),
@@ -866,8 +870,18 @@ fn date10(r: &Json) -> Result<Json, Error> {
     Ok(s(text_of(r, "published_at")?.chars().take(10).collect::<String>()))
 }
 
-/// update._asset(r): the release's zip.
-fn asset(r: &Json) -> Result<Json, Error> {
+/// The release asset each install kind updates from (stage 15b-4): its field in a release, how the page names it, and
+/// the end of its file name (scripts/package.sh's names).
+const ASSETS: [(&str, &str, &str, &str); 4] = [("zip", "zip", "zip", ".zip"), ("win-installer", "setup", "Windows setup", "-setup.exe"),
+                                               ("mac-app", "dmg", ".dmg", "-macos-arm64.dmg"), ("deb", "deb", ".deb", "_amd64.deb")];
+
+/// The release field of `kind`'s asset (a clone's and a zip's: "zip").
+pub(crate) fn asset_key(kind: &str) -> &'static str {
+    ASSETS.iter().find(|a| a.0 == kind).map_or("zip", |a| a.1)
+}
+
+/// update._asset(r): the release's zip (or, with another `ends`, the installer whose name ends so).
+fn asset(r: &Json, ends: &str) -> Result<Json, Error> {
     let assets = match field(r, "assets") {
         Some(Json::List(l)) => l.clone(),
         Some(v) if v.truthy() => return Err(Error::Unsupported("assets that aren't a list".into())),
@@ -878,7 +892,7 @@ fn asset(r: &Json) -> Result<Json, Error> {
         let Json::Object(_) = a else { return Err(Error::Py(format!("AttributeError: '{}' object has no attribute 'get'", type_name(a)))) };
         match field(a, "name") {
             None => {}
-            Some(Json::Str(n)) => if n.ends_with(".zip") { zips.push(a) },
+            Some(Json::Str(n)) => if n.ends_with(ends) { zips.push(a) },
             Some(_) => return Err(Error::Unsupported("an asset name that isn't text".into())),
         }
     }
@@ -909,7 +923,7 @@ fn dev_entry(r: &Json) -> Result<Option<Json>, Error> {
     let version = BASE.captures(&notes).map_or("0".to_string(), |m| m[1].to_string());
     Ok(Some(obj(vec![("version", s(version)), ("tag", s(DEV_TAG)), ("dev", Json::Bool(true)), ("commit", s(&sha)),
                      ("label", s(format!("dev {}", &sha[..7]))), ("notes", s(notes)), ("url", field(r, "html_url").cloned().unwrap_or(Json::Null)),
-                     ("published", date10(r)?), ("zip", asset(r)?)])))
+                     ("published", date10(r)?), ("zip", asset(r, ".zip")?)])))
 }
 
 pub(crate) fn jstr(v: &Json, k: &str) -> String {
@@ -962,8 +976,13 @@ fn releases_with(dev: bool, get: impl Fn(&str) -> Result<Vec<u8>, Error>) -> Res
         if field(r, "prerelease").is_some_and(Json::truthy) || !TAG.is_match(&tag) {
             continue;
         }
-        out.push(obj(vec![("version", s(&tag[1..])), ("tag", s(&tag)), ("label", s(&tag[1..])), ("notes", s(text_of(r, "body")?)),
-                          ("url", field(r, "html_url").cloned().unwrap_or(Json::Null)), ("published", date10(r)?), ("zip", asset(r)?)]));
+        let mut e = vec![("version".to_string(), s(&tag[1..])), ("tag".into(), s(&tag)), ("label".into(), s(&tag[1..])),
+                         ("notes".into(), s(text_of(r, "body")?)), ("url".into(), field(r, "html_url").cloned().unwrap_or(Json::Null)),
+                         ("published".into(), date10(r)?)];
+        for (_, key, _, ends) in ASSETS {
+            e.push((key.into(), asset(r, ends)?));
+        }
+        out.push(Json::Object(e));
     }
     out.sort_by_key(|r| std::cmp::Reverse(version_key(&jstr(r, "version"))));
     out.extend(extra);
@@ -1018,18 +1037,61 @@ fn check_at(app: &Path, chan: impl FnOnce() -> Result<String, Error>, rel: impl 
                ("published".into(), f("published")), ("target".into(), target.clone().unwrap_or(Json::Null)),
                ("notes".into(), Json::List(shown.iter().map(|r| obj(vec![("version", label_of(r)),
                    ("notes", field(r, "notes").cloned().unwrap_or(Json::Null)), ("url", field(r, "url").cloned().unwrap_or(Json::Null))])).collect()))]);
-    let why: Option<String> = match kind {
-        "git" => git_blocker_at(app),
-        // 15b-4 gives each package its own update; until then the page doesn't unpack a zip over one
-        "win-installer" | "mac-app" | "deb" => target.as_ref().map(|t| format!(
-            "This copy was installed from {}: download release {}'s and install it over this one.",
-            match kind { "win-installer" => "the Windows setup", "mac-app" => "the .dmg", _ => "the .deb" }, jstr(t, "tag"))),
-        _ => target.as_ref().filter(|t| !field(t, "zip").is_some_and(Json::truthy))
-            .map(|t| format!("Release {} has no zip to install.", jstr(t, "tag"))),
+    // each kind updates from its own asset (stage 15b-4): a zip unpacked, setup.exe run, the .dmg's app swapped in;
+    // a .deb is installed by the user (apt needs sudo), so the card only links it
+    let key = asset_key(kind);
+    let download = target.as_ref().and_then(|t| field(t, key)).filter(|a| a.truthy()).cloned();
+    let why: Option<String> = match (kind, &target) {
+        ("git", _) => git_blocker_at(app),
+        (_, None) => None,
+        (_, Some(t)) if download.is_none() => Some(format!("Release {} has no {} to install.", jstr(t, "tag"),
+            ASSETS.iter().find(|a| a.1 == key).unwrap().2)),
+        ("mac-app", _) => mac_app_blocker(app),
+        _ => None,
     };
-    st.push(("can_update".into(), Json::Bool(why.is_none())));
+    if PACKAGE_KINDS.contains(&kind) {
+        st.push(("download".into(), download.unwrap_or(Json::Null)));
+    }
+    st.push(("can_update".into(), Json::Bool(why.is_none() && kind != "deb")));
     st.push(("why_not".into(), opt_s(why)));
     Ok(Json::Object(st))
+}
+
+/// The .app a macOS package runs from: its app folder is the bundle's Contents/Resources.
+pub(crate) fn mac_app_of(app: &Path) -> Option<PathBuf> {
+    let b = app.parent()?.parent()?;
+    (b.extension().is_some_and(|e| e == "app") && app.ends_with("Contents/Resources")).then(|| b.to_path_buf())
+}
+
+/// Why the .app can't swap itself for the new one: macOS runs it from a temporary copy (App Translocation: it was
+/// opened where it was downloaded, still flagged), or from a folder (or disk image) it can't write to.
+fn mac_app_blocker(app: &Path) -> Option<String> {
+    let Some(bundle) = mac_app_of(app) else { return Some("Can't find the app this copy runs from: download the .dmg and drag the app into Applications.".into()) };
+    if bundle.to_string_lossy().contains("/AppTranslocation/") {
+        return Some("macOS runs this copy from a temporary place, because it wasn't moved out of the download first. \
+                     Quit it, drag Puppi3's Track Analyzer into Applications, open it from there, then update.".into());
+    }
+    let dir = bundle.parent().unwrap_or(&bundle);
+    if !writable(dir) || !writable(&bundle) {
+        return Some(format!("The analyzer can't replace itself in {}: download the .dmg and drag the app into Applications \
+                             over the old one.", dir.display()));
+    }
+    None
+}
+
+/// The folder can be written to (a bundle moved to another folder needs that too, for its `..`).
+fn writable(p: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let Ok(c) = std::ffi::CString::new(p.as_os_str().as_bytes()) else { return false };
+        // SAFETY: a valid NUL-terminated path
+        unsafe { libc::access(c.as_ptr(), libc::W_OK) == 0 }
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::metadata(p).is_ok_and(|m| !m.permissions().readonly())
+    }
 }
 
 /// update.steps_between(old, new): the AFTER steps of every release after `old` up to `new`, in STEPS' order.
@@ -1093,7 +1155,16 @@ fn update_status(force: bool, auto: bool) -> J {
     let mut st: Vec<(String, Json)> = vec![("installed".into(), s(&installed)), ("commit".into(), opt_s(installed_commit())),
         ("channel".into(), s(channel()?)), ("kind".into(), s(install_kind())), ("auto".into(), Json::Bool(on)),
         ("pending".into(), pending_steps()?), ("restart".into(), Json::Bool(can_restart())), ("page".into(), s(page()))];
-    if let Some(b) = last_backup()?
+    if let Some(r) = RUNNING.get()
+        && *r != installed
+    {
+        st.push(("running".into(), s(r))); // a .deb installed under the running page: restart to use it
+    }
+    if install_kind() == "deb" {
+        if let Some(p) = deb_previous(&installed)? {
+            st.push(("previous".into(), s(p)));
+        }
+    } else if let Some(b) = last_backup()?
         && field(&b, "to") == Some(&s(&installed))
     {
         st.push(("previous".into(), field(&b, "from").cloned().ok_or_else(|| Error::Py("KeyError: 'from'".into()))?));
@@ -1129,6 +1200,33 @@ fn update_status(force: bool, auto: bool) -> J {
         }
     }
     Ok(Json::Object(out))
+}
+
+/// The version this page started with (stage 15b-4): a .deb installed while it runs is on disk, not running yet.
+static RUNNING: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// The web page's start: remembers the version it runs.
+pub(crate) fn note_running_version() {
+    if let Ok(v) = installed_version() {
+        let _ = RUNNING.set(v);
+    }
+}
+
+/// The version a .deb copy had before this one. apt installs it, so no update record says; the page remembers the
+/// version it last saw (`version_ran`) and, when that changes, the one before (`version_before`). Only an older one
+/// is offered to go back to.
+fn deb_previous(installed: &str) -> Result<Option<String>, Error> {
+    let ran = setting("version_ran")?.map(|v| wr::py_str(&v));
+    if ran.as_deref() != Some(installed) {
+        if let Some(r) = &ran {
+            save_setting("version_before", Some(s(r)))?;
+        }
+        save_setting("version_ran", Some(s(installed)))?;
+    }
+    Ok(match setting("version_before")? {
+        Some(Json::Str(b)) if version_key(&b) < version_key(installed) => Some(b),
+        _ => None,
+    })
 }
 
 /// update_status's `except (OSError, ValueError, SystemExit)`.
@@ -1179,11 +1277,17 @@ pub fn restart(_: &Ctx, _: &Body) -> J {
     if busy() {
         return tk::exit("Wait for the job that's running to finish, then restart.");
     }
-    if !can_restart() {
+    let setup = pending_setup();
+    if setup.is_none() && !can_restart() {
         return tk::exit("Close the analyzer's window and double-click its launcher again to start the new version.");
     }
     RESTART.store(true, Ordering::SeqCst);
-    host::log("Restarting with the new version…");
+    if let Some(p) = setup {
+        host::log(&format!("Stopping, so the setup can install version {}…", jstr(&p, "to")));
+        *INSTALL.lock().unwrap_or_else(|e| e.into_inner()) = Some(p);
+    } else {
+        host::log("Restarting with the new version…");
+    }
     std::thread::spawn(|| {
         std::thread::sleep(Duration::from_millis(300)); // after this answer is sent
         crate::web::SHUTDOWN.notify_one();
@@ -1205,9 +1309,67 @@ pub fn quit(_: &Ctx, _: &Body) -> J {
     Ok(obj(vec![("quitting", Json::Bool(true))]))
 }
 
+/// The Windows setup an update (or going back) downloaded and checked, to run once the server has stopped: written by
+/// appcmds' `setup_update` as `{setup, sha256, from, to}`. Only while this is still the version it was downloaded
+/// from, so an old one never runs again.
+pub(crate) fn setup_marker() -> PathBuf {
+    host::home().join("updates").join("install.json")
+}
+
+fn pending_setup() -> Option<Json> {
+    if install_kind() != "win-installer" {
+        return None;
+    }
+    let rec = pyjson::loads(&std::fs::read_to_string(setup_marker()).ok()?).ok()?;
+    (Some(jstr(&rec, "from")) == installed_version().ok() && Path::new(&jstr(&rec, "setup")).is_file()).then_some(rec)
+}
+
+/// The setup /api/restart chose: run by start_again.
+static INSTALL: Mutex<Option<Json>> = Mutex::new(None);
+
+/// The server has stopped: the setup installs the new version over this one (`/SILENT`: its progress window, no
+/// questions; setup.iss's [Run] starts the starter after it, `--no-open` as the page reloads itself) and this process
+/// ends with 0, so the starter's loop ends too. The file is checked again first; if it can't run, the page starts
+/// again on this version.
+fn run_setup(rec: &Json) -> Option<std::process::ExitCode> {
+    let _ = std::fs::remove_file(setup_marker());
+    let path = PathBuf::from(jstr(rec, "setup"));
+    match library::model_files::sha256_file(&path) {
+        Ok(got) if got == jstr(rec, "sha256") => {}
+        _ => {
+            host::log(&format!("{} isn't the file that was checked: not run.", path.display()));
+            return None;
+        }
+    }
+    let mut cmd = std::process::Command::new(&path);
+    cmd.args(["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/starterargs=--no-open"])
+        .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x8;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
+        cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP); // outlives this process and the starter
+    }
+    match cmd.spawn() {
+        Ok(_) => {
+            host::log(&format!("The setup installs version {} and starts the analyzer again.", jstr(rec, "to")));
+            Some(std::process::ExitCode::SUCCESS)
+        }
+        Err(e) => {
+            host::log(&format!("Couldn't run {}: {e}", path.display()));
+            None
+        }
+    }
+}
+
 /// web._start_again(argv): after the server stopped for a restart, the launcher starts it again; without one, this
-/// process is replaced with the new version's page.
+/// process is replaced with the new version's page. A Windows setup waiting to run goes first.
 pub fn start_again() -> std::process::ExitCode {
+    let setup = INSTALL.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(code) = setup.as_ref().and_then(run_setup) {
+        return code;
+    }
     if std::env::var("TRACK_ANALYZER_LAUNCHER").is_ok_and(|v| !v.is_empty()) {
         return std::process::ExitCode::from(RESTART_CODE);
     }
@@ -1473,16 +1635,59 @@ mod tests {
         let _ = std::fs::remove_dir_all(&app);
     }
 
-    /// Until 15b-4, a packaged copy sees the newer release but doesn't unpack its zip over itself.
+    /// Stage 15b-4: each package updates from its own asset; a release without it says so; a .deb is only linked
+    /// (apt installs it); a Mac app outside an .app, or run from a temporary place, can't swap itself.
     #[test]
-    fn a_package_isnt_updated_from_the_zip_yet() {
-        let app = tmp("check-pkg");
-        std::fs::write(app.join("pyproject.toml"), "name = \"x\"\nversion = \"1.0.0\"\n").unwrap();
-        std::fs::write(app.join("INSTALL_KIND"), "deb\n").unwrap();
-        let rels = vec![rel("1.0.1", false, "")];
-        let st = check_at(&app, || Ok("stable".into()), |_| Ok(rels.clone())).unwrap();
-        assert!(field(&st, "newer").unwrap().truthy() && !field(&st, "can_update").unwrap().truthy());
-        assert!(jstr(&st, "why_not").starts_with("This copy was installed from the .deb"), "{}", jstr(&st, "why_not"));
-        let _ = std::fs::remove_dir_all(&app);
+    fn each_package_updates_from_its_own_installer() {
+        let root = tmp("check-pkg");
+        let at = |app: &Path, kind: &str, assets: &[&str]| {
+            std::fs::create_dir_all(app).unwrap();
+            std::fs::write(app.join("pyproject.toml"), "name = \"x\"\nversion = \"1.0.0\"\n").unwrap();
+            std::fs::write(app.join("INSTALL_KIND"), format!("{kind}\n")).unwrap();
+            let mut r = rel("1.0.1", false, "");
+            if let Json::Object(o) = &mut r {
+                for a in assets {
+                    o.push((a.to_string(), j(&format!(r#"{{"name": "x.{a}", "url": "https://x/x.{a}", "size": 1, "sha256": null}}"#))));
+                }
+            }
+            let st = check_at(app, || Ok("stable".into()), |_| Ok(vec![r.clone()])).unwrap();
+            (field(&st, "can_update").unwrap().truthy(), jstr(&st, "why_not"), field(&st, "download").map(|d| jstr(d, "name")))
+        };
+        let win = root.join("win");
+        assert_eq!(at(&win, "win-installer", &["setup"]), (true, String::new(), Some("x.setup".into())));
+        assert_eq!(at(&win, "win-installer", &[]), (false, "Release v1.0.1 has no Windows setup to install.".into(), Some(String::new())));
+        assert_eq!(at(&root.join("deb"), "deb", &["deb"]), (false, String::new(), Some("x.deb".into())));
+        let mac = root.join("Apps/A.app/Contents/Resources");
+        assert_eq!(at(&mac, "mac-app", &["dmg"]), (true, String::new(), Some("x.dmg".into())));
+        assert!(at(&root.join("loose"), "mac-app", &["dmg"]).1.starts_with("Can't find the app"));
+        let moved = root.join("AppTranslocation/X/d/A.app/Contents/Resources");
+        assert!(at(&moved, "mac-app", &["dmg"]).1.starts_with("macOS runs this copy from a temporary place"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let apps = root.join("Apps");
+            std::fs::set_permissions(&apps, std::fs::Permissions::from_mode(0o555)).unwrap();
+            let why = at(&mac, "mac-app", &["dmg"]).1;
+            std::fs::set_permissions(&apps, std::fs::Permissions::from_mode(0o755)).unwrap();
+            if unsafe { libc::geteuid() } != 0 {
+                assert!(why.starts_with("The analyzer can't replace itself in"), "{why}");
+            }
+        }
+        // a zip copy is as before: only its zip
+        assert!(at(&root.join("zip"), "zip", &["setup"]).0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_release_lists_each_installer() {
+        let r = format!(r#"[{{"tag_name": "v2.1.0", "assets": [{}]}}]"#, ["puppi3s-track-analyzer-2.1.0.zip", "puppi3s-track-analyzer-2.1.0-setup.exe",
+            "puppi3s-track-analyzer-2.1.0-macos-arm64.dmg", "puppi3s-track-analyzer_2.1.0_amd64.deb"].iter()
+            .map(|n| format!(r#"{{"name": "{n}", "browser_download_url": "https://x/{n}", "digest": "sha256:ab"}}"#)).collect::<Vec<_>>().join(", "));
+        let got = releases_with(false, |_| Ok(r.clone().into_bytes())).unwrap();
+        let name = |k: &str| jstr(field(&got[0], k).unwrap(), "name");
+        assert_eq!([name("zip"), name("setup"), name("dmg"), name("deb")], ["puppi3s-track-analyzer-2.1.0.zip",
+            "puppi3s-track-analyzer-2.1.0-setup.exe", "puppi3s-track-analyzer-2.1.0-macos-arm64.dmg", "puppi3s-track-analyzer_2.1.0_amd64.deb"]);
+        assert_eq!(jstr(field(&got[0], "dmg").unwrap(), "sha256"), "ab");
+        assert_eq!(["zip", "win-installer", "mac-app", "deb", "git"].map(asset_key), ["zip", "setup", "dmg", "deb", "zip"]);
     }
 }

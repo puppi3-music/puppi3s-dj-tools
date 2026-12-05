@@ -458,7 +458,8 @@ pub fn page_html() -> Result<String, Error> {
         last = m.end();
     }
     out.push_str(&page[last..]);
-    Ok(out)
+    // how this copy was installed (core.js' INSTALL_KIND): how to start it again, said the way it starts
+    Ok(out.replacen("/* install kind */ \"zip\"", &format!("\"{}\"", crate::native::webjobs::install_kind()), 1))
 }
 
 // ---- trusted hosts (TrustedHostMiddleware) -----------------------------------------------------------------------
@@ -740,6 +741,7 @@ fn export_file(out: &str, dirs: &[PathBuf]) -> ExitCode {
 fn serve(host: &str, port: i64, dirs: Vec<PathBuf>, open_browser: bool) -> ExitCode {
     let url = format!("http://{host}:{port}/");
     crate::host::log(&format!("Puppi3's Track Analyzer web page on {url}  (Ctrl-C to stop)"));
+    crate::native::webjobs::note_running_version();
     let shared = Arc::new(Shared { dirs, hosts: allowed_hosts(host) });
     let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().max_blocking_threads(40).build() {
         Ok(rt) => rt,

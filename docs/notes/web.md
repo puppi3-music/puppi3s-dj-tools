@@ -79,6 +79,16 @@ browser (and Export snapshot) still gets one document with one script scope. Edi
   osascript, zenity/kdialog/notify-send) with the log's last 12 lines. POST /api/quit (`webjobs::quit`, refused while
   a job runs) stops the server with 0; the Setup tab's footer has its button (`quitApp`, jobs-update.js), and the page
   then shows a "stopped" card with the tabs hidden.
+- Updates per install kind (stage 15b-4): a release lists `zip`, `setup`, `dmg` and `deb` (`webjobs::ASSETS`);
+  `check` gives a package its `download` and why not; packages stay on Stable. win-installer: the `update` job
+  downloads and checks setup.exe and writes `updates/install.json`; /api/restart then stops the server, which runs it
+  `/SILENT … /starterargs=--no-open` detached (`run_setup`, the SHA-256 checked again, only while the installed
+  version is the marker's `from`) and ends with 0; setup.iss starts the starter after it. mac-app: the job swaps the
+  `.dmg`'s app in (hdiutil, ditto; the old one in app-backups, only the newest kept; `appcmds::mac_update`, undo swaps
+  it back); a translocated or read-only copy gets a why-not. deb: the card links the `.deb` with the apt line; `running`
+  (the version the server started with, when the disk has another) offers Restart; `version_ran`/`version_before`
+  settings give the version to go back to. core.js' `INSTALL_KIND` (written in by `page_html`) and `START_HOW` word
+  "start it again" for the kind: Start menu, Applications, apps menu, or the launcher.
 - "Loading…" line: `web.doing(text)` names a step while it runs (the yielded `say` renames it for progress), and
   `respond()` names the requests in `ASKED` as "Getting …". `/api/doing` is a plain async route (not the thread
   pool), so it answers while the pool's threads are busy; `core.js` asks it every 700 ms only while a `.loading`

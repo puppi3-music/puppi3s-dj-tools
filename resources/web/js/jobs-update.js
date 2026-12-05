@@ -244,9 +244,15 @@ async function restartApp(show, r = {}) {
   const st = UPD || await getUpdate(false, true).catch(() => null);
   const to = r.to && r.to !== "main" ? ` ${esc(r.to)}` : "";
   const steps = (r.after_steps || []).length ? `<div class="note">After it starts, the Setup tab offers what this update needs: ${esc(r.after_steps.join("; "))}.</div>` : "";
-  const manual = why => show(`<div style="color:var(--good)"><b>✓ Version${to} is installed.</b></div><div style="margin-top:8px">${esc(why)}</div>${steps}`);
-  if (st && !st.restart) return manual(`To start it, close the analyzer's window and double-click ${LAUNCHER} again.`);
-  show(`<div style="color:var(--good)"><b>✓ Version${to} is installed.</b></div><div class="muted" style="margin-top:8px">Starting the page again with it: installing its packages first, which can take a minute…</div>${steps}`);
+  // a Windows setup installs it after the page stops (stage 15b-4): its own small window shows the progress
+  const setup = INSTALL_KIND === "win-installer" && r.installer;
+  const done = setup ? `✓ Version${to} is downloaded and checked.` : `✓ Version${to} is installed.`;
+  const manual = why => show(`<div style="color:var(--good)"><b>${done}</b></div><div style="margin-top:8px">${esc(why)}</div>${steps}`);
+  if (st && !st.restart && !setup) return manual(PACKAGED ? `To start it, quit the analyzer (Quit, at the bottom of the Setup tab) and ${START_HOW}.`
+    : `To start it, close the analyzer's window and ${START_HOW} again.`);
+  show(`<div style="color:var(--good)"><b>${done}</b></div><div class="muted" style="margin-top:8px">${setup
+    ? "The analyzer stops now and the setup installs it (a small window shows its progress), then starts it again. This page reloads by itself in a minute or so…"
+    : "Starting the page again with it…"}</div>${steps}`);
   try { await postJSON("/api/restart", {}); } catch (e) { return manual(e.message); }
   let gone = false;
   for (const t0 = Date.now(); Date.now() - t0 < 5 * 60e3;) {
@@ -254,7 +260,9 @@ async function restartApp(show, r = {}) {
     try { const res = await fetch("/api/libraries", { cache: "no-store" }); if (res.ok && gone) { location.hash = "setup"; location.reload(); return; } gone ||= !res.ok; }
     catch (e) { gone = true; }
   }
-  manual(`It's taking a while. Look at the analyzer's window for what it's doing; if it stopped, double-click ${LAUNCHER} again.`);
+  manual(setup ? `It's taking a while. If the setup's window is gone and this page doesn't come back, ${START_HOW}.`
+    : PACKAGED ? `It's taking a while. If this page doesn't come back, ${START_HOW}.`
+    : `It's taking a while. Look at the analyzer's window for what it's doing; if it stopped, ${START_HOW} again.`);
 }
 // The Setup tab's Quit (stage 15b): an installed copy has no window to close. The server refuses while a job runs.
 async function quitApp() {
@@ -262,7 +270,7 @@ async function quitApp() {
   try { await postJSON("/api/quit", {}); }
   catch (e) { if (btn) btn.disabled = false; $("#jobpanel").innerHTML = `<div class="err" style="margin-bottom:16px">${esc(e.message)}</div>`; return; }
   document.querySelector("main").innerHTML = `<div class="card" style="max-width:560px;margin:40px auto"><h3>The analyzer has stopped</h3>
-    <div class="muted">Your data is saved. To start it again, open Puppi3's Track Analyzer from the Start menu, the Dock or your apps menu (or double-click ${esc(LAUNCHER)} in its folder): the page opens by itself.</div></div>`;
+    <div class="muted">Your data is saved. To start it again, ${esc(START_HOW)}: the page opens by itself.</div></div>`;
   const nav = $("#nav"); if (nav) nav.style.display = "none";  // the tabs lead nowhere now (CSS display beats [hidden])
 }
 // What each step after an update runs (update.STEPS' keys)
@@ -281,7 +289,20 @@ async function updateCard(force = false) {
       <div class="filters" style="margin-top:6px"><button id="up-seen">Done, hide this</button></div></div>` : "";
   const notes = (u.notes || []).map(n => `<details ${u.notes.length === 1 ? "open" : ""} style="margin-top:6px"><summary style="cursor:pointer"><b>What's new in ${esc(n.version)}</b></summary><div style="margin:4px 0 0 4px">${notesHtml(n.notes)}</div></details>`).join("");
   const kind = u.kind === "git" ? " (a git clone: updates with git pull)"
+    : u.kind === "win-installer" ? " (installed with its Windows setup)" : u.kind === "mac-app" ? " (the Mac app)" : u.kind === "deb" ? " (installed from its .deb)"
     : u.commit ? ` (dev build ${u.commit.slice(0, 7)})` : "";
+  // a .deb is installed with apt (it needs sudo): the card links it and shows the line to type (stage 15b-4)
+  const dl = u.download?.url ? `<a href="${esc(u.download.url)}" target="_blank" rel="noopener">Download ${esc(u.download.name)}</a>` : "";
+  const aptLine = name => `<div class="filters" style="margin-top:4px"><span class="mono small" style="user-select:all;overflow-wrap:anywhere;min-width:0">sudo apt install ./${esc(name)}</span><button class="mini" data-copy="sudo apt install ./${esc(name)}">Copy</button></div>`;
+  const deb = u.kind === "deb" && u.newer && u.download?.name ? `<div class="note" style="margin-top:8px">${dl}, then install it in a terminal, in the folder it went to (usually Downloads):${aptLine(u.download.name)}
+      <div class="small muted">Your scans, models and training stay. Then press Restart here to use it.</div></div>` : "";
+  // installed while this page runs (the .deb, by apt): it runs the version it started with until it starts again
+  const running = u.running ? `<div class="warnbox" style="margin-top:8px">Version ${esc(u.installed)} is installed, but this page still runs ${esc(u.running)}.
+      <button class="primary" id="up-restart" ${b}>Restart</button></div>` : "";
+  const prevDeb = `puppi3s-track-analyzer_${u.previous}_amd64.deb`;
+  const back = !u.previous ? "" : u.kind === "deb"
+    ? `<div class="small muted" style="margin-top:8px">Updated from ${esc(u.previous)}. To go back, download ${esc(prevDeb)} from <a href="${esc(u.page.replace(/\/?$/, `/tag/v${u.previous}`))}" target="_blank" rel="noopener">release ${esc(u.previous)}</a> and install it the same way:${aptLine(prevDeb)}</div>`
+    : `<div class="small muted" style="margin-top:8px">Updated from ${esc(u.previous)}. <a href="#" id="up-back">Go back to ${esc(u.previous)}…</a></div>`;
   // Stable or Dev: only a release-zip install chooses (a clone follows main anyway)
   const dev = u.channel === "dev";
   const chan = u.kind !== "zip" ? "" : `<div class="filters" style="margin-top:8px"><span class="small">Updates:</span>
@@ -298,13 +319,21 @@ async function updateCard(force = false) {
       <button id="up-check">Check now</button></div>
     <div>${state}</div>${chan}
     ${u.newer && u.can_update ? `<div class="filters" style="margin-top:8px"><button class="primary" id="up-go" ${b}>Update now…</button><span class="small muted">Shows what changes first. Your scans, models and training stay.</span></div>` : ""}
-    ${u.newer && !u.can_update && u.why_not ? `<div class="note">${esc(u.why_not)} <a href="${esc(u.url || u.page)}" target="_blank" rel="noopener">The release on GitHub</a></div>` : ""}
-    ${notes}${pending}
-    ${u.previous ? `<div class="small muted" style="margin-top:8px">Updated from ${esc(u.previous)}. <a href="#" id="up-back">Go back to ${esc(u.previous)}…</a></div>` : ""}</div>`;
+    ${u.newer && !u.can_update && u.why_not ? `<div class="note">${esc(u.why_not)} ${dl ? dl + " · " : ""}<a href="${esc(u.url || u.page)}" target="_blank" rel="noopener">The release on GitHub</a></div>` : ""}
+    ${deb}${running}${notes}${pending}${back}</div>`;
   const on = (id, fn) => { const el = $("#" + id); if (el) el.onclick = fn; };
   on("up-check", async e => { e.currentTarget.disabled = true; e.currentTarget.textContent = "Checking…"; await updateCard(true); updateDot(); });
   on("up-go", () => writeDialog("update"));
   on("up-back", e => { e.preventDefault(); writeDialog("update_undo"); });
+  on("up-restart", () => {  // in a dialog like the update's, which shows the restart's progress
+    const dlg = document.createElement("dialog"); dlg.className = "write"; document.body.appendChild(dlg);
+    dlg.addEventListener("close", () => dlg.remove());
+    const show = (html, buttons = "") => { dlg.innerHTML = `<h3>Restart</h3>${html}<div class="filters" style="margin-top:12px">${buttons}<button data-close>Close</button></div>`;
+      dlg.querySelector("[data-close]").onclick = () => dlg.close(); };
+    dlg.showModal(); restartApp(show, { to: u.installed });
+  });
+  box.querySelectorAll("[data-copy]").forEach(el => el.onclick = () => navigator.clipboard.writeText(el.dataset.copy)
+    .then(() => { el.textContent = "Copied"; setTimeout(() => { el.textContent = "Copy"; }, 1500); }));
   const saved = async (body, el) => {  // a setting that didn't save says so instead of looking saved
     try { await postJSON("/api/update/settings", body); await updateCard(); updateDot(); }
     catch (err) { if (el.type === "checkbox") el.checked = !el.checked; el.closest(".card").insertAdjacentHTML("beforeend", `<div class="err small">${esc(err.message)}</div>`); }
