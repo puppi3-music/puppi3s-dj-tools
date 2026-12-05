@@ -312,13 +312,42 @@ def on_disk(db: Path) -> tuple[set[str], set[str], set[str], set[str]]:
     return {r[0] for r in rows}, unchanged, changed, gone
 
 
+def glibc_needs(data: bytes) -> tuple[int, int]:
+    """The newest GLIBC_x.y an ELF file's version needs (.gnu.version_r) require, (0, 0) for none or not ELF.
+    A need flagged weak (VER_FLG_WEAK) doesn't count: ld.so starts the file without it and its weak symbols are
+    null. Rust's std links pidfd_spawnp and pidfd_getpid that way (GLIBC_2.39 on ubuntu-24.04), falling back to
+    posix_spawn on an older glibc."""
+    if data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:  # 64-bit little-endian only (x86_64)
+        return (0, 0)
+    shoff, = struct.unpack_from("<Q", data, 0x28)
+    shentsize, shnum = struct.unpack_from("<HH", data, 0x3A)
+    secs = [struct.unpack_from("<IIQQQQII", data, shoff + i * shentsize) for i in range(shnum)]
+    top = (0, 0)
+    for s in secs:
+        if s[1] != 0x6FFFFFFE:  # SHT_GNU_verneed
+            continue
+        strtab, p = secs[s[6]][4], s[4]
+        while True:
+            _, cnt, _, aux, nxt = struct.unpack_from("<HHIII", data, p)
+            q = p + aux
+            for _ in range(cnt):
+                _, flags, _, name, anext = struct.unpack_from("<IHHII", data, q)
+                m = re.fullmatch(rb"GLIBC_(\d+)\.(\d+)(?:\.\d+)?", data[strtab + name:data.index(b"\0", strtab + name)])
+                if m and not flags & 2:
+                    top = max(top, (int(m.group(1)), int(m.group(2))))
+                q += anext
+            if not nxt:
+                break
+            p += nxt
+    return top
+
+
 def glibc_floor(app: Path) -> None:
     """No file in bin/linux-x86_64/ asks for a newer glibc than README's Linux line promises (a binary built on a
     newer system than that runs only on as new a one: CI's ubuntu-latest moved to 26.04's glibc 2.43)."""
     promise = re.search(r"glibc (\d+)\.(\d+) or newer", (g.REPO / "README.md").read_text(encoding="utf-8"))
     floor = (int(promise.group(1)), int(promise.group(2))) if promise else (2, 38)
-    need = {f.name: max(((int(a), int(b)) for a, b in re.findall(rb"GLIBC_(\d+)\.(\d+)", f.read_bytes())), default=(0, 0))
-            for f in (app / "bin" / g.SYSTEM).iterdir() if f.is_file()}
+    need = {f.name: glibc_needs(f.read_bytes()) for f in (app / "bin" / g.SYSTEM).iterdir() if f.is_file()}
     over = {k: f"{v[0]}.{v[1]}" for k, v in need.items() if v > floor}
     top = max(need.values(), default=(0, 0))
     g.check(not over, f"bin/{g.SYSTEM}/ needs glibc {top[0]}.{top[1]} at most; README promises {floor[0]}.{floor[1]}"
