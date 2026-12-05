@@ -1067,7 +1067,7 @@ pub(crate) fn mac_app_of(app: &Path) -> Option<PathBuf> {
 /// opened where it was downloaded, still flagged), or from a folder (or disk image) it can't write to.
 fn mac_app_blocker(app: &Path) -> Option<String> {
     let Some(bundle) = mac_app_of(app) else { return Some("Can't find the app this copy runs from: download the .dmg and drag the app into Applications.".into()) };
-    if bundle.to_string_lossy().contains("/AppTranslocation/") {
+    if bundle.components().any(|c| c.as_os_str() == "AppTranslocation") {
         return Some("macOS runs this copy from a temporary place, because it wasn't moved out of the download first. \
                      Quit it, drag Puppi3's Track Analyzer into Applications, open it from there, then update.".into());
     }

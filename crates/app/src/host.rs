@@ -135,7 +135,8 @@ fn user_home_from(os: &str, var: impl Fn(&str) -> Option<PathBuf>) -> Option<Pat
         "windows" => var("LOCALAPPDATA").or_else(|| var("USERPROFILE").map(|h| h.join("AppData").join("Local")))
             .map(|d| d.join("Puppi3's Track Analyzer")),
         "macos" => var("HOME").map(|h| h.join("Library").join("Application Support").join("Puppi3's Track Analyzer")),
-        _ => var("XDG_DATA_HOME").filter(|d| d.is_absolute()).or_else(|| var("HOME").map(|h| h.join(".local").join("share")))
+        // has_root: the spec's absolute path, also where the unit test runs on Windows (no drive letter)
+        _ => var("XDG_DATA_HOME").filter(|d| d.has_root()).or_else(|| var("HOME").map(|h| h.join(".local").join("share")))
             .map(|d| d.join("puppi3s-track-analyzer")),
     }
 }

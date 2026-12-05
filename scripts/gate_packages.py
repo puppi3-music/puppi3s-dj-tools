@@ -15,7 +15,7 @@ scripts/package.sh run twice with PACKAGE_VERSION, an older 2.0.0 and a newer 2.
                 2.0.1. Linux: the Update job refuses and says to use apt; the card's apt line installs 2.0.1; the
                 page says it still runs 2.0.0 and Restart brings 2.0.1. Then a scan finds nothing to analyse.
   3. go back:   Windows and macOS: Go back's job and Restart; Linux: the card's apt line for 2.0.0 (a downgrade:
-                apt asks when typed, the gate passes --allow-downgrades). The page is at 2.0.0 again.
+                apt asks, and the gate types y as a user would). The page is at 2.0.0 again.
   4. quit and uninstall: the page's Quit stops everything; the uninstaller (Windows), the app moved away (macOS) or
                 apt remove (Linux) leaves the data folder as it was.
   5. reinstall: 2.0.1 installed again over that data folder (as a zip's data, moved by 2.0's first start, is met by
@@ -112,7 +112,7 @@ def mac_app(work: Path) -> Path:
     return work / "Applications" / f"{APP_NAME}.app"
 
 
-def install(pkg: Path, work: Path, env: dict, downgrade: bool = False) -> None:
+def install(pkg: Path, work: Path, env: dict) -> None:
     """The package installed as a user installs it. Windows' setup starts the app itself (as after a real install)."""
     if WIN:
         g.run([str(pkg), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/starterargs=--no-open"],
@@ -131,8 +131,10 @@ def install(pkg: Path, work: Path, env: dict, downgrade: bool = False) -> None:
         g.check(subprocess.run(["codesign", "--verify", "--strict", str(app)], capture_output=True).returncode == 0,
                 "the installed app's ad-hoc signature verifies")
     else:
-        g.run([*SUDO, "apt-get", "install", "-y", "-qq", *(["--allow-downgrades"] if downgrade else []), str(pkg)],
-              "30 s (apt, as the card's line does)")
+        # the card's line as a user types it, in the folder the .deb went to; going back is a downgrade, which apt
+        # asks about ("Do you want to continue? [Y/n]"): answered y, as typed
+        g.run([*SUDO, "apt", "install", f"./{pkg.name}"], "30 s (the card's apt line, typed)", cwd=pkg.parent,
+              input="y\n", text=True)
 
 
 def start(env: dict, work: Path) -> subprocess.Popen | None:
@@ -326,7 +328,7 @@ def gate(work: Path, models: Path | None) -> None:
 
         g.log(f"== 3. go back to {OLD}")
         if KIND == "deb":
-            install(pkgs[OLD], work, env, downgrade=True)
+            install(pkgs[OLD], work, env)
         else:
             j = job("update_undo", {}, work, 900, "30 s")
             g.check(j.get("returncode") == 0, f"Go back's job: exit {j.get('returncode')}")
